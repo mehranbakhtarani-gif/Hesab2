@@ -1,4 +1,5 @@
 import {
+  AutoAccountMapping,
   BankLoanRecord,
   BankTransaction,
   BomFormulaRecord,
@@ -32,12 +33,32 @@ import {
   isDateInShamsiRange,
   normalizeDigitsToAscii,
   normalizeFuzzyText,
-  REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
 } from './accountingData';
-import { normalizeBalancedLines, parseShamsiParts } from './accountingPrimitives';
+import {
+  assertBalancedJournal,
+  getFiscalYearEndDate,
+  isShamsiDateLocked,
+  normalizeBalancedLines,
+  normalizeShamsiDatePadded,
+  parseShamsiParts,
+  resolveAccountCode,
+} from './accountingPrimitives';
 
-export { normalizeBalancedLines, parseShamsiParts } from './accountingPrimitives';
+export {
+  assertBalancedJournal,
+  DEFAULT_AUTO_ACCOUNT_MAPPING,
+  getFiscalYearEndDate,
+  getShamsiMonthDays,
+  isShamsiDateLocked,
+  isShamsiLeapYear,
+  isValidShamsiDate,
+  normalizeBalancedLines,
+  normalizeShamsiDatePadded,
+  parseShamsiParts,
+  resolveAccountCode,
+  validateJournalForPosting,
+} from './accountingPrimitives';
 export {
   type MoadianValidationResult,
   validateMoadianInvoice,
@@ -79,13 +100,47 @@ export interface FifoInvoiceResult {
   totalCogsIrr: number;
 }
 
+export function allocateInvoiceLandedCostsToLines(invoice: InvoiceRecord): number[] {
+  const count = invoice.items.length;
+  if (count === 0) return [];
+  const totalLanded = Math.max(0, Math.round(invoice.landedCosts?.totalLandedIrr ?? 0));
+  if (totalLanded <= 0) return invoice.items.map(() => 0);
+
+  const method = invoice.landedCosts?.allocationMethod ?? 'value';
+  const weights = invoice.items.map((it) => {
+    if (method === 'qty') return Math.max(0, Number(it.quantity) || 0);
+    const raw = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
+    const net = raw * (1 - (Number(it.discountPct) || 0) / 100);
+    return Math.max(0, net);
+  });
+  const totalWeight = weights.reduce((s, w) => s + w, 0);
+  if (totalWeight <= 0) return invoice.items.map(() => 0);
+
+  let remaining = totalLanded;
+  return weights.map((w, idx) => {
+    if (idx === count - 1) return remaining;
+    const share = Math.min(remaining, Math.round((totalLanded * w) / totalWeight));
+    remaining -= share;
+    return share;
+  });
+}
+
 export function applyInvoiceInventoryAndFifo(params: {
   invoice: InvoiceRecord;
   inventory: InventoryItem[];
   fifoLayers: FifoCostLayer[];
   costingMethod?: 'fifo' | 'weighted_avg';
+  allowNegativeInventory?: boolean;
+  strictWarehouseIsolation?: boolean;
 }): FifoInvoiceResult {
-  const { invoice, inventory, fifoLayers, costingMethod = 'fifo' } = params;
+  const {
+    invoice,
+    inventory,
+    fifoLayers,
+    costingMethod = 'fifo',
+    allowNegativeInventory = false,
+    strictWarehouseIsolation = true,
+  } = params;
 
   // Proforma invoices do not alter physical stock or FIFO cost layers until converted
   if (invoice.invoiceType === 'proforma' || invoice.status === 'ابطال‌شده') {
@@ -98,7 +153,10 @@ export function applyInvoiceInventoryAndFifo(params: {
   }
 
   const nextLayers = fifoLayers.map((l) => ({ ...l }));
-  const nextInventory = inventory.map((i) => ({ ...i }));
+  const nextInventory = inventory.map((i) => ({
+    ...i,
+    warehouseBalances: i.warehouseBalances ? { ...i.warehouseBalances } : undefined,
+  }));
   const newMovements: WarehouseMovement[] = [];
   let totalCogsIrr = 0;
 
@@ -107,6 +165,9 @@ export function applyInvoiceInventoryAndFifo(params: {
     invoice.invoiceType === 'sale' ||
     invoice.invoiceType === 'waste' ||
     invoice.invoiceType === 'purchase_return';
+
+  const allocatedLanded =
+    invoice.invoiceType === 'purchase' ? allocateInvoiceLandedCostsToLines(invoice) : [];
 
   for (let idx = 0; idx < invoice.items.length; idx += 1) {
     const line = invoice.items[idx];
@@ -119,19 +180,55 @@ export function applyInvoiceInventoryAndFifo(params: {
     );
     const invItem = invIdx >= 0 ? nextInventory[invIdx] : null;
     const targetSku = invItem?.sku ?? line.sku;
+    const targetWarehouse = (invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO').trim();
 
     if (isOutbound) {
+      // Strictly isolate FIFO layers by (SKU + warehouse)
+      const warehouseMatchingLayers = nextLayers.filter(
+        (l) =>
+          l.sku === targetSku &&
+          l.remainingQty > 0 &&
+          (l.warehouse || '').trim() === targetWarehouse
+      );
+
+      // For purchase returns, prioritize consuming the exact original purchase lot/document
+      const candidateLayers =
+        strictWarehouseIsolation || warehouseMatchingLayers.length > 0
+          ? warehouseMatchingLayers
+          : nextLayers.filter((l) => l.sku === targetSku && l.remainingQty > 0);
+
+      const orderedLayers = [...candidateLayers].sort((a, b) => {
+        if (invoice.invoiceType === 'purchase_return') {
+          const aMatch =
+            (line.sourceDocRef && a.sourceDoc === line.sourceDocRef) ||
+            (line.lotNumber && a.lotNumber === line.lotNumber);
+          const bMatch =
+            (line.sourceDocRef && b.sourceDoc === line.sourceDocRef) ||
+            (line.lotNumber && b.lotNumber === line.lotNumber);
+          if (aMatch && !bMatch) return -1;
+          if (!aMatch && bMatch) return 1;
+        }
+        return normalizeShamsiDatePadded(a.date).localeCompare(
+          normalizeShamsiDatePadded(b.date),
+          'en'
+        );
+      });
+
+      const availableInWarehouse = orderedLayers.reduce((s, l) => s + l.remainingQty, 0);
+      if (!allowNegativeInventory && availableInWarehouse < line.quantity) {
+        if (invItem) {
+          throw new Error(
+            `موجودی کافی برای کالای «${invItem.name} (${targetSku})» در «${targetWarehouse}» وجود ندارد. موجودی قابل خروج: ${toPersianDigits(
+              availableInWarehouse
+            )} ${invItem.unit}، مقدار درخواستی: ${toPersianDigits(line.quantity)} ${invItem.unit}.`
+          );
+        }
+      }
+
       let qtyRemainingToIssue = line.quantity;
       let lineCogs = 0;
 
-      // Consume oldest active layers matching SKU (chronological FIFO order)
-      const matchingLayers = nextLayers
-        .filter((l) => l.sku === targetSku && l.remainingQty > 0)
-        .sort((a, b) =>
-          normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en')
-        );
-
-      for (const layer of matchingLayers) {
+      for (const layer of orderedLayers) {
         if (qtyRemainingToIssue <= 0) break;
         const take = Math.min(layer.remainingQty, qtyRemainingToIssue);
         layer.remainingQty -= take;
@@ -139,10 +236,17 @@ export function applyInvoiceInventoryAndFifo(params: {
         lineCogs += take * layer.unitCost;
       }
 
-      // If requested qty exceeds tracked FIFO layers, value remainder at latest FIFO/fallback unit cost
+      // Only permit fallback valuation when allowNegativeInventory is explicitly true
       if (qtyRemainingToIssue > 0) {
+        if (!allowNegativeInventory && invItem) {
+          throw new Error(
+            `لایه بهای تمام‌شده FIFO برای خروج ${toPersianDigits(line.quantity)} واحد از «${targetSku}» در «${targetWarehouse}» کافی نیست.`
+          );
+        }
         const fallbackUnitCost =
-          invItem?.fifoUnitCost || Math.round(line.unitPrice * 0.78);
+          line.originalUnitCostIrr ??
+          invItem?.fifoUnitCost ??
+          Math.round(line.unitPrice * 0.78);
         lineCogs += qtyRemainingToIssue * fallbackUnitCost;
       }
 
@@ -155,12 +259,9 @@ export function applyInvoiceInventoryAndFifo(params: {
         const remainingSkuLayers = nextLayers.filter(
           (l) => l.sku === targetSku && l.remainingQty > 0
         );
-        const nextValue =
-          remainingSkuLayers.length > 0
-            ? Math.round(
-                remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0)
-              )
-            : nextQty * invItem.fifoUnitCost;
+        const nextValue = Math.round(
+          remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0)
+        );
         const nextUnitCost =
           remainingSkuLayers.length > 0
             ? remainingSkuLayers[0].unitCost
@@ -170,12 +271,19 @@ export function applyInvoiceInventoryAndFifo(params: {
           invItem.cartonCount - (line.cartonCount ?? Math.round(line.quantity / 25))
         );
 
+        const nextWhBalances = { ...(invItem.warehouseBalances ?? {}) };
+        if (nextWhBalances[targetWarehouse] !== undefined || Object.keys(nextWhBalances).length > 0) {
+          const prevWhQty = nextWhBalances[targetWarehouse] ?? invItem.qtyOnHand;
+          nextWhBalances[targetWarehouse] = Math.max(0, prevWhQty - line.quantity);
+        }
+
         nextInventory[invIdx] = {
           ...invItem,
           qtyOnHand: nextQty,
           cartonCount: nextCartons,
           fifoUnitCost: nextUnitCost,
-          totalValue: nextValue,
+          totalValue: remainingSkuLayers.length > 0 ? nextValue : nextQty * invItem.fifoUnitCost,
+          warehouseBalances: Object.keys(nextWhBalances).length > 0 ? nextWhBalances : undefined,
           lastBatchDate: invoice.date || getTodayShamsi(),
         };
       }
@@ -189,19 +297,43 @@ export function applyInvoiceInventoryAndFifo(params: {
         qty: line.quantity,
         unitCost: avgLineCost,
         referenceDoc: invoice.invoiceNumber,
-        warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
+        warehouse: targetWarehouse,
       });
     } else if (isInbound) {
-      const unitCost =
-        invoice.invoiceType === 'sale_return'
-          ? invItem?.fifoUnitCost || Math.round(line.unitPrice * 0.78)
-          : Math.round(line.unitPrice * (1 - (line.discountPct || 0) / 100));
+      let unitCost = 0;
+      if (invoice.invoiceType === 'sale_return') {
+        // Recover true original lot cost if linked, otherwise item FIFO cost from same warehouse
+        const refLayer = nextLayers.find(
+          (l) =>
+            l.sku === targetSku &&
+            ((line.sourceDocRef && l.sourceDoc === line.sourceDocRef) ||
+              (line.lotNumber && l.lotNumber === line.lotNumber))
+        );
+        const whLayer = nextLayers
+          .filter((l) => l.sku === targetSku && (l.warehouse || '').trim() === targetWarehouse)
+          .sort((a, b) =>
+            normalizeShamsiDatePadded(b.date).localeCompare(normalizeShamsiDatePadded(a.date), 'en')
+          )[0];
+        unitCost =
+          (line.originalUnitCostIrr && line.originalUnitCostIrr > 0
+            ? Math.round(line.originalUnitCostIrr)
+            : undefined) ??
+          refLayer?.unitCost ??
+          whLayer?.unitCost ??
+          invItem?.fifoUnitCost ??
+          Math.round(line.unitPrice * 0.78);
+      } else {
+        const netLinePurchase =
+          line.quantity * line.unitPrice * (1 - (line.discountPct || 0) / 100);
+        const landedShare = allocatedLanded[idx] ?? 0;
+        unitCost = Math.round((netLinePurchase + landedShare) / Math.max(1, line.quantity));
+      }
 
       nextLayers.push({
         id: `fifo-${invoice.invoiceNumber}-${idx}-${Date.now()}`,
         sku: targetSku,
         productName: line.productName,
-        warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
+        warehouse: targetWarehouse,
         date: invoice.date || getTodayShamsi(),
         lotNumber: line.lotNumber || invItem?.lotNumber || `LOT-${String(Date.now()).slice(-4)}`,
         initialQty: line.quantity,
@@ -238,6 +370,11 @@ export function applyInvoiceInventoryAndFifo(params: {
             ? remainingSkuLayers[0].unitCost
             : unitCost;
 
+        const nextWhBalances = { ...(invItem.warehouseBalances ?? {}) };
+        if (nextWhBalances[targetWarehouse] !== undefined || Object.keys(nextWhBalances).length > 0) {
+          nextWhBalances[targetWarehouse] = (nextWhBalances[targetWarehouse] ?? 0) + line.quantity;
+        }
+
         nextInventory[invIdx] = {
           ...invItem,
           qtyOnHand: nextQty,
@@ -246,6 +383,7 @@ export function applyInvoiceInventoryAndFifo(params: {
           fifoUnitCost: nextUnitCost,
           purchasePrice: invoice.invoiceType === 'purchase' ? unitCost : invItem.purchasePrice,
           totalValue: nextValue,
+          warehouseBalances: Object.keys(nextWhBalances).length > 0 ? nextWhBalances : undefined,
           lastBatchDate: invoice.date || getTodayShamsi(),
         };
       }
@@ -259,7 +397,7 @@ export function applyInvoiceInventoryAndFifo(params: {
         qty: line.quantity,
         unitCost,
         referenceDoc: invoice.invoiceNumber,
-        warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
+        warehouse: targetWarehouse,
       });
     }
   }
@@ -280,12 +418,30 @@ export function buildInvoiceAutoJournal(params: {
   invoice: InvoiceRecord;
   docNumber: string;
   totalCogsIrr: number;
+  accountMapping?: AutoAccountMapping;
 }): JournalEntry | null {
-  const { invoice, docNumber, totalCogsIrr } = params;
+  const { invoice, docNumber, totalCogsIrr, accountMapping } = params;
   if (invoice.invoiceType === 'proforma' || invoice.status === 'ابطال‌شده') {
     return null;
   }
 
+  const accCash = resolveAccountCode('cash', accountMapping);
+  const accBank = resolveAccountCode('bank', accountMapping);
+  const accAr = resolveAccountCode('ar', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
+  const accInv = resolveAccountCode('inventory', accountMapping);
+  const accRev = resolveAccountCode('revenue', accountMapping);
+  const accSaleRet = resolveAccountCode('salesReturn', accountMapping);
+  const accVatSale = resolveAccountCode('vatSale', accountMapping);
+  const accVatPur = resolveAccountCode('vatPurchase', accountMapping);
+  const accCogs = resolveAccountCode('cogs', accountMapping);
+  const accWaste = resolveAccountCode('wasteExpense', accountMapping);
+  const accFreight = resolveAccountCode('freightExpense', accountMapping);
+
+  const landedTotal =
+    invoice.invoiceType === 'purchase'
+      ? Math.max(0, Math.round(invoice.landedCosts?.totalLandedIrr ?? 0))
+      : 0;
   const netSaleOrPurchase = Math.max(0, invoice.amount - invoice.vatAmount);
   const vat = Math.max(0, invoice.vatAmount);
   const paid = Math.min(invoice.amount, Math.max(0, invoice.paidAmount));
@@ -293,12 +449,16 @@ export function buildInvoiceAutoJournal(params: {
   const descPrefix = `${invoice.invoiceNumber} — ${invoice.partyName}`;
   const rawLines: NonNullable<JournalEntry['lineItems']> = [];
 
+  const paidAccountCode = invoice.paymentChannel === 'cash' ? accCash : accBank;
+  const paidAccountTitle = invoice.paymentChannel === 'cash' ? 'صندوق مرکزی' : 'بانک‌ها و خزانه';
+  const primarySku = invoice.items.length === 1 ? invoice.items[0].sku : undefined;
+
   if (invoice.invoiceType === 'sale') {
     if (paid > 0) {
       rawLines.push({
-        accountCode: '10201',
-        accountName: 'بانک‌ها و خزانه',
-        description: `دریافت نقدی/بانکی ${descPrefix}`,
+        accountCode: paidAccountCode,
+        accountName: paidAccountTitle,
+        description: `دریافت ${descPrefix}`,
         partyName: invoice.partyName,
         debit: paid,
         credit: 0,
@@ -306,7 +466,7 @@ export function buildInvoiceAutoJournal(params: {
     }
     if (unpaid > 0) {
       rawLines.push({
-        accountCode: '10401',
+        accountCode: accAr,
         accountName: 'حساب‌های دریافتنی تجاری',
         description: `بدهکار نسیه فروش ${descPrefix}`,
         partyName: invoice.partyName,
@@ -316,61 +476,67 @@ export function buildInvoiceAutoJournal(params: {
     }
     if (netSaleOrPurchase > 0) {
       rawLines.push({
-        accountCode: '60101',
+        accountCode: accRev,
         accountName: 'درآمد فروش کالا و خدمات',
         description: `فروش خالص ${descPrefix}`,
         partyName: invoice.partyName,
+        itemSku: primarySku,
         debit: 0,
         credit: netSaleOrPurchase,
       });
     }
     if (vat > 0) {
       rawLines.push({
-        accountCode: '30401',
+        accountCode: accVatSale,
         accountName: 'مالیات بر ارزش افزوده فروش',
         description: `مالیات ارزش افزوده مودیان ${descPrefix}`,
+        partyName: invoice.partyName,
         debit: 0,
         credit: vat,
       });
     }
     if (totalCogsIrr > 0) {
       rawLines.push({
-        accountCode: '70101',
+        accountCode: accCogs,
         accountName: 'بهای تمام‌شده کالای فروش‌رفته (COGS)',
         description: `شناسایی بهای تمام‌شده FIFO ${invoice.invoiceNumber}`,
+        itemSku: primarySku,
         debit: totalCogsIrr,
         credit: 0,
       });
       rawLines.push({
-        accountCode: '10501',
+        accountCode: accInv,
         accountName: 'موجودی کالا (FIFO)',
         description: `خروج موجودی انبار بابت ${invoice.invoiceNumber}`,
+        itemSku: primarySku,
         debit: 0,
         credit: totalCogsIrr,
       });
     }
   } else if (invoice.invoiceType === 'purchase') {
     rawLines.push({
-      accountCode: '10501',
+      accountCode: accInv,
       accountName: 'موجودی کالا (FIFO)',
-      description: `ورود خرید کالا ${descPrefix}`,
+      description: `ورود خرید کالا${landedTotal > 0 ? ' (شامل هزینه حمل/جانبی)' : ''} ${descPrefix}`,
       partyName: invoice.partyName,
-      debit: netSaleOrPurchase,
+      itemSku: primarySku,
+      debit: netSaleOrPurchase + landedTotal,
       credit: 0,
     });
     if (vat > 0) {
       rawLines.push({
-        accountCode: '10405',
+        accountCode: accVatPur,
         accountName: 'مالیات ارزش افزوده خرید (اعتبار مالیاتی)',
         description: `ارزش افزوده خرید ${descPrefix}`,
+        partyName: invoice.partyName,
         debit: vat,
         credit: 0,
       });
     }
     if (paid > 0) {
       rawLines.push({
-        accountCode: '10201',
-        accountName: 'بانک‌ها و خزانه',
+        accountCode: paidAccountCode,
+        accountName: paidAccountTitle,
         description: `پرداخت وجه خرید ${descPrefix}`,
         partyName: invoice.partyName,
         debit: 0,
@@ -379,7 +545,7 @@ export function buildInvoiceAutoJournal(params: {
     }
     if (unpaid > 0) {
       rawLines.push({
-        accountCode: '30101',
+        accountCode: accAp,
         accountName: 'حساب‌های پرداختنی تجاری',
         description: `بستانکاری تامین‌کننده ${descPrefix}`,
         partyName: invoice.partyName,
@@ -387,26 +553,38 @@ export function buildInvoiceAutoJournal(params: {
         credit: unpaid,
       });
     }
+    if (landedTotal > 0) {
+      rawLines.push({
+        accountCode: accFreight,
+        accountName: 'هزینه‌های حمل و کرایه خرید (تسهیم‌شده)',
+        description: `کرایه، تخلیه و هزینه جانبی خرید ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: 0,
+        credit: landedTotal,
+      });
+    }
   } else if (invoice.invoiceType === 'sale_return') {
     rawLines.push({
-      accountCode: '60102',
+      accountCode: accSaleRet,
       accountName: 'برگشت از فروش و تخفیفات',
       description: `برگشت از فروش ${descPrefix}`,
       partyName: invoice.partyName,
+      itemSku: primarySku,
       debit: netSaleOrPurchase,
       credit: 0,
     });
     if (vat > 0) {
       rawLines.push({
-        accountCode: '30401',
+        accountCode: accVatSale,
         accountName: 'مالیات بر ارزش افزوده فروش',
         description: `برگشت مالیات ارزش افزوده ${descPrefix}`,
+        partyName: invoice.partyName,
         debit: vat,
         credit: 0,
       });
     }
     rawLines.push({
-      accountCode: '10401',
+      accountCode: accAr,
       accountName: 'حساب‌های دریافتنی تجاری',
       description: `کاهش مانده بدهی مشتری بابت مرجوعی ${descPrefix}`,
       partyName: invoice.partyName,
@@ -415,23 +593,25 @@ export function buildInvoiceAutoJournal(params: {
     });
     if (totalCogsIrr > 0) {
       rawLines.push({
-        accountCode: '10501',
+        accountCode: accInv,
         accountName: 'موجودی کالا (FIFO)',
         description: `بازگشت کالا به انبار ${invoice.invoiceNumber}`,
+        itemSku: primarySku,
         debit: totalCogsIrr,
         credit: 0,
       });
       rawLines.push({
-        accountCode: '70101',
+        accountCode: accCogs,
         accountName: 'بهای تمام‌شده کالای فروش‌رفته (COGS)',
         description: `اصلاح بهای تمام‌شده بابت مرجوعی ${invoice.invoiceNumber}`,
+        itemSku: primarySku,
         debit: 0,
         credit: totalCogsIrr,
       });
     }
   } else if (invoice.invoiceType === 'purchase_return') {
     rawLines.push({
-      accountCode: '30101',
+      accountCode: accAp,
       accountName: 'حساب‌های پرداختنی تجاری',
       description: `کاهش بدهی تامین‌کننده بابت برگشت از خرید ${descPrefix}`,
       partyName: invoice.partyName,
@@ -439,17 +619,19 @@ export function buildInvoiceAutoJournal(params: {
       credit: 0,
     });
     rawLines.push({
-      accountCode: '10501',
+      accountCode: accInv,
       accountName: 'موجودی کالا (FIFO)',
       description: `خروج مرجوعی خرید ${descPrefix}`,
+      itemSku: primarySku,
       debit: 0,
       credit: netSaleOrPurchase,
     });
     if (vat > 0) {
       rawLines.push({
-        accountCode: '10405',
+        accountCode: accVatPur,
         accountName: 'مالیات ارزش افزوده خرید',
         description: `برگشت اعتبار مالیاتی خرید ${descPrefix}`,
+        partyName: invoice.partyName,
         debit: 0,
         credit: vat,
       });
@@ -457,16 +639,18 @@ export function buildInvoiceAutoJournal(params: {
   } else if (invoice.invoiceType === 'waste') {
     const wasteCost = totalCogsIrr > 0 ? totalCogsIrr : invoice.amount;
     rawLines.push({
-      accountCode: '70204',
+      accountCode: accWaste,
       accountName: 'هزینه ضایعات و کسری انبار',
       description: `ثبت ضایعات ${descPrefix}`,
+      itemSku: primarySku,
       debit: wasteCost,
       credit: 0,
     });
     rawLines.push({
-      accountCode: '10501',
+      accountCode: accInv,
       accountName: 'موجودی کالا (FIFO)',
       description: `کسر ضایعات از موجودی ${invoice.invoiceNumber}`,
+      itemSku: primarySku,
       debit: 0,
       credit: wasteCost,
     });
@@ -506,78 +690,483 @@ export function buildInvoiceAutoJournal(params: {
 export function buildInvoiceVoidReversalJournal(params: {
   invoice: InvoiceRecord;
   docNumber: string;
+  effectiveDate?: string;
+  totalCogsIrr?: number;
+  originalJournals?: JournalEntry[];
+  accountMapping?: AutoAccountMapping;
 }): JournalEntry | null {
-  const { invoice, docNumber } = params;
+  const {
+    invoice,
+    docNumber,
+    effectiveDate,
+    totalCogsIrr = 0,
+    originalJournals,
+    accountMapping,
+  } = params;
   if (invoice.invoiceType === 'proforma') return null;
-  const amount = Math.max(0, invoice.amount);
-  if (amount <= 0) return null;
 
-  const isPurchaseSide = invoice.invoiceType === 'purchase';
+  const reversalDate = effectiveDate || invoice.date || getTodayShamsi();
   const desc = `سند معکوس ابطال فاکتور ${invoice.invoiceNumber} — ${invoice.partyName}`;
-  const lines = isPurchaseSide
-    ? [
-        {
-          accountCode: '30101',
-          accountName: 'حساب‌های پرداختنی تجاری',
-          description: desc,
-          partyName: invoice.partyName,
-          debit: amount,
-          credit: 0,
-        },
-        {
-          accountCode: '10501',
-          accountName: 'موجودی کالا (FIFO)',
-          description: desc,
-          debit: 0,
-          credit: amount,
-        },
-      ]
-    : [
-        {
-          accountCode: '60101',
+
+  // If original posted journal(s) for this invoice exist, reverse every exact line item atomically
+  const matchedOriginals = (originalJournals ?? []).filter(
+    (j) =>
+      j.reference === invoice.invoiceNumber &&
+      !(j.reference || '').startsWith('VOID-') &&
+      !(j.reference || '').startsWith('REV-')
+  );
+
+  let rawLines: NonNullable<JournalEntry['lineItems']> = [];
+
+  if (matchedOriginals.length > 0) {
+    for (const orig of matchedOriginals) {
+      const srcLines =
+        orig.lineItems && orig.lineItems.length > 0
+          ? orig.lineItems
+          : [
+              {
+                accountCode: orig.accountCode,
+                accountName: orig.accountName,
+                description: orig.description,
+                partyName: orig.partyName,
+                debit: orig.debit,
+                credit: orig.credit,
+              },
+            ];
+      for (const l of srcLines) {
+        rawLines.push({
+          accountCode: l.accountCode,
+          accountName: l.accountName,
+          description: `ابطال عطف ${orig.docNumber}: ${l.description}`,
+          partyName: l.partyName ?? invoice.partyName,
+          itemSku: l.itemSku,
+          costCenter: l.costCenter,
+          debit: l.credit,
+          credit: l.debit,
+        });
+      }
+    }
+  } else {
+    const amount = Math.max(0, invoice.amount);
+    if (amount <= 0) return null;
+
+    const accCash = resolveAccountCode('cash', accountMapping);
+    const accBank = resolveAccountCode('bank', accountMapping);
+    const accAr = resolveAccountCode('ar', accountMapping);
+    const accAp = resolveAccountCode('ap', accountMapping);
+    const accInv = resolveAccountCode('inventory', accountMapping);
+    const accRev = resolveAccountCode('revenue', accountMapping);
+    const accSaleRet = resolveAccountCode('salesReturn', accountMapping);
+    const accVatSale = resolveAccountCode('vatSale', accountMapping);
+    const accVatPur = resolveAccountCode('vatPurchase', accountMapping);
+    const accCogs = resolveAccountCode('cogs', accountMapping);
+    const accWaste = resolveAccountCode('wasteExpense', accountMapping);
+    const accFreight = resolveAccountCode('freightExpense', accountMapping);
+
+    const vat = Math.max(0, invoice.vatAmount);
+    const net = Math.max(0, amount - vat);
+    const paid = Math.min(amount, Math.max(0, invoice.paidAmount));
+    const unpaid = Math.max(0, amount - paid);
+    const paidCode = invoice.paymentChannel === 'cash' ? accCash : accBank;
+    const paidTitle = invoice.paymentChannel === 'cash' ? 'صندوق مرکزی' : 'بانک‌ها و خزانه';
+    const landedTotal =
+      invoice.invoiceType === 'purchase'
+        ? Math.max(0, Math.round(invoice.landedCosts?.totalLandedIrr ?? 0))
+        : 0;
+
+    if (invoice.invoiceType === 'sale') {
+      if (net > 0) {
+        rawLines.push({
+          accountCode: accRev,
           accountName: 'درآمد فروش کالا و خدمات',
           description: desc,
           partyName: invoice.partyName,
-          debit: Math.max(0, invoice.amount - invoice.vatAmount),
+          debit: net,
           credit: 0,
-        },
-        ...(invoice.vatAmount > 0
-          ? [
-              {
-                accountCode: '30401',
-                accountName: 'مالیات بر ارزش افزوده فروش',
-                description: desc,
-                debit: invoice.vatAmount,
-                credit: 0,
-              },
-            ]
-          : []),
-        {
-          accountCode: '10401',
+        });
+      }
+      if (vat > 0) {
+        rawLines.push({
+          accountCode: accVatSale,
+          accountName: 'مالیات بر ارزش افزوده فروش',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: vat,
+          credit: 0,
+        });
+      }
+      if (paid > 0) {
+        rawLines.push({
+          accountCode: paidCode,
+          accountName: paidTitle,
+          description: `برگشت وجه پرداختی ${desc}`,
+          partyName: invoice.partyName,
+          debit: 0,
+          credit: paid,
+        });
+      }
+      if (unpaid > 0) {
+        rawLines.push({
+          accountCode: accAr,
           accountName: 'حساب‌های دریافتنی تجاری',
           description: desc,
           partyName: invoice.partyName,
           debit: 0,
-          credit: amount,
-        },
-      ];
+          credit: unpaid,
+        });
+      }
+      if (totalCogsIrr > 0) {
+        rawLines.push({
+          accountCode: accInv,
+          accountName: 'موجودی کالا (FIFO)',
+          description: `بازگشت موجودی ابطال ${invoice.invoiceNumber}`,
+          debit: totalCogsIrr,
+          credit: 0,
+        });
+        rawLines.push({
+          accountCode: accCogs,
+          accountName: 'بهای تمام‌شده کالای فروش‌رفته (COGS)',
+          description: `معکوس COGS ابطال ${invoice.invoiceNumber}`,
+          debit: 0,
+          credit: totalCogsIrr,
+        });
+      }
+    } else if (invoice.invoiceType === 'purchase') {
+      if (paid > 0) {
+        rawLines.push({
+          accountCode: paidCode,
+          accountName: paidTitle,
+          description: `برگشت وجه خرید ${desc}`,
+          partyName: invoice.partyName,
+          debit: paid,
+          credit: 0,
+        });
+      }
+      if (unpaid > 0) {
+        rawLines.push({
+          accountCode: accAp,
+          accountName: 'حساب‌های پرداختنی تجاری',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: unpaid,
+          credit: 0,
+        });
+      }
+      if (landedTotal > 0) {
+        rawLines.push({
+          accountCode: accFreight,
+          accountName: 'هزینه‌های حمل و کرایه خرید',
+          description: `برگشت هزینه جانبی ابطال ${invoice.invoiceNumber}`,
+          partyName: invoice.partyName,
+          debit: landedTotal,
+          credit: 0,
+        });
+      }
+      rawLines.push({
+        accountCode: accInv,
+        accountName: 'موجودی کالا (FIFO)',
+        description: desc,
+        debit: 0,
+        credit: net + landedTotal,
+      });
+      if (vat > 0) {
+        rawLines.push({
+          accountCode: accVatPur,
+          accountName: 'مالیات ارزش افزوده خرید',
+          description: `ابطال اعتبار مالیاتی ${desc}`,
+          partyName: invoice.partyName,
+          debit: 0,
+          credit: vat,
+        });
+      }
+    } else if (invoice.invoiceType === 'sale_return') {
+      rawLines.push({
+        accountCode: accAr,
+        accountName: 'حساب‌های دریافتنی تجاری',
+        description: desc,
+        partyName: invoice.partyName,
+        debit: amount,
+        credit: 0,
+      });
+      if (net > 0) {
+        rawLines.push({
+          accountCode: accSaleRet,
+          accountName: 'برگشت از فروش و تخفیفات',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: 0,
+          credit: net,
+        });
+      }
+      if (vat > 0) {
+        rawLines.push({
+          accountCode: accVatSale,
+          accountName: 'مالیات بر ارزش افزوده فروش',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: 0,
+          credit: vat,
+        });
+      }
+      if (totalCogsIrr > 0) {
+        rawLines.push({
+          accountCode: accCogs,
+          accountName: 'بهای تمام‌شده کالای فروش‌رفته (COGS)',
+          description: `معکوس اصلاح COGS ابطال مرجوعی ${invoice.invoiceNumber}`,
+          debit: totalCogsIrr,
+          credit: 0,
+        });
+        rawLines.push({
+          accountCode: accInv,
+          accountName: 'موجودی کالا (FIFO)',
+          description: `کسر موجودی ابطال مرجوعی ${invoice.invoiceNumber}`,
+          debit: 0,
+          credit: totalCogsIrr,
+        });
+      }
+    } else if (invoice.invoiceType === 'purchase_return') {
+      rawLines.push({
+        accountCode: accInv,
+        accountName: 'موجودی کالا (FIFO)',
+        description: desc,
+        debit: net,
+        credit: 0,
+      });
+      if (vat > 0) {
+        rawLines.push({
+          accountCode: accVatPur,
+          accountName: 'مالیات ارزش افزوده خرید',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: vat,
+          credit: 0,
+        });
+      }
+      rawLines.push({
+        accountCode: accAp,
+        accountName: 'حساب‌های پرداختنی تجاری',
+        description: desc,
+        partyName: invoice.partyName,
+        debit: 0,
+        credit: amount,
+      });
+    } else if (invoice.invoiceType === 'waste') {
+      const wasteCost = totalCogsIrr > 0 ? totalCogsIrr : amount;
+      rawLines.push({
+        accountCode: accInv,
+        accountName: 'موجودی کالا (FIFO)',
+        description: `برگشت موجودی ابطال ضایعات ${invoice.invoiceNumber}`,
+        debit: wasteCost,
+        credit: 0,
+      });
+      rawLines.push({
+        accountCode: accWaste,
+        accountName: 'هزینه ضایعات و کسری انبار',
+        description: desc,
+        debit: 0,
+        credit: wasteCost,
+      });
+    }
+  }
 
-  const { lines: balanced, total } = normalizeBalancedLines(lines);
+  const { lines: balanced, total } = normalizeBalancedLines(rawLines);
+  if (total <= 0 || balanced.length === 0) return null;
+
   return {
     id: `j-void-${invoice.id}-${Date.now()}`,
     docNumber,
-    date: getTodayShamsi(),
+    date: reversalDate,
     description: desc,
     accountCode: balanced[0].accountCode,
     accountName: balanced[0].accountName,
     partyName: invoice.partyName,
     costCenter: invoice.costCenter ?? 'ستاد مرکزی',
-    voucherType: isPurchaseSide ? 'خرید' : 'فروش',
+    voucherType:
+      invoice.invoiceType === 'purchase' || invoice.invoiceType === 'purchase_return'
+        ? 'خرید'
+        : 'فروش',
     debit: total,
     credit: total,
     status: 'قطعی',
     reference: `VOID-${invoice.invoiceNumber}`,
+    reversalOfDocNumber: matchedOriginals[0]?.docNumber,
     lineItems: balanced,
+  };
+}
+
+export interface AtomicInvoiceVoidResult {
+  voidedInvoice: InvoiceRecord;
+  reversalJournal: JournalEntry | null;
+  nextInventory: InventoryItem[];
+  nextFifoLayers: FifoCostLayer[];
+  nextCheques: ChequeItem[];
+  newMovements: WarehouseMovement[];
+  voidedChequeCount: number;
+}
+
+export function executeInvoiceVoidAtomically(params: {
+  invoice: InvoiceRecord;
+  journals: JournalEntry[];
+  inventory: InventoryItem[];
+  fifoLayers: FifoCostLayer[];
+  cheques: ChequeItem[];
+  docNumber: string;
+  effectiveDate?: string;
+  lockedPeriodUntilShamsi?: string;
+  accountMapping?: AutoAccountMapping;
+}): AtomicInvoiceVoidResult {
+  const {
+    invoice,
+    journals,
+    inventory,
+    fifoLayers,
+    cheques,
+    docNumber,
+    effectiveDate,
+    lockedPeriodUntilShamsi,
+    accountMapping,
+  } = params;
+
+  const voidDate = effectiveDate || invoice.date || getTodayShamsi();
+  if (invoice.invoiceType !== 'proforma' && isShamsiDateLocked(voidDate, lockedPeriodUntilShamsi)) {
+    throw new Error(
+      `دوره مالی تا تاریخ ${lockedPeriodUntilShamsi} قفل است و امکان ابطال فاکتور ${invoice.invoiceNumber} در تاریخ ${voidDate} وجود ندارد.`
+    );
+  }
+
+  // Reverse physical stock & FIFO layers for non-proforma invoices
+  const reverseMap: Partial<Record<InvoiceRecord['invoiceType'], InvoiceRecord['invoiceType']>> = {
+    sale: 'sale_return',
+    purchase: 'purchase_return',
+    sale_return: 'sale',
+    purchase_return: 'purchase',
+  };
+  let nextInventory = inventory;
+  let nextFifoLayers = fifoLayers;
+  let newMovements: WarehouseMovement[] = [];
+  let reversedCogs = 0;
+
+  if (invoice.invoiceType !== 'proforma' && invoice.items.length > 0) {
+    if (invoice.invoiceType === 'waste') {
+      // Restore waste quantity directly back to inventory & FIFO layers
+      const cloneInv = inventory.map((i) => ({ ...i }));
+      const cloneLayers = fifoLayers.map((l) => ({ ...l }));
+      for (const line of invoice.items) {
+        const idx = cloneInv.findIndex((it) => it.sku === line.sku);
+        const unitCost =
+          line.originalUnitCostIrr ??
+          (idx >= 0 ? cloneInv[idx].fifoUnitCost : Math.round(line.unitPrice));
+        reversedCogs += Math.round(line.quantity * unitCost);
+        cloneLayers.push({
+          id: `fifo-void-waste-${invoice.invoiceNumber}-${Date.now()}`,
+          sku: line.sku,
+          productName: line.productName,
+          warehouse: invoice.warehouse || (idx >= 0 ? cloneInv[idx].warehouse : 'انبار مرکزی FIFO'),
+          date: voidDate,
+          lotNumber: line.lotNumber || 'VOID-WASTE',
+          initialQty: line.quantity,
+          remainingQty: line.quantity,
+          unitCost,
+          sourceDoc: `VOID-${invoice.invoiceNumber}`,
+        });
+        if (idx >= 0) {
+          cloneInv[idx] = {
+            ...cloneInv[idx],
+            qtyOnHand: cloneInv[idx].qtyOnHand + line.quantity,
+            totalValue: cloneInv[idx].totalValue + Math.round(line.quantity * unitCost),
+          };
+        }
+        newMovements.push({
+          id: `m-void-${Date.now()}-${line.sku}`,
+          date: voidDate,
+          type: 'ورود',
+          sku: line.sku,
+          itemName: `برگشت ابطال ضایعات ${line.productName}`,
+          qty: line.quantity,
+          unitCost,
+          referenceDoc: `VOID-${invoice.invoiceNumber}`,
+          warehouse: invoice.warehouse || 'انبار مرکزی FIFO',
+        });
+      }
+      nextInventory = cloneInv;
+      nextFifoLayers = cloneLayers;
+    } else if (reverseMap[invoice.invoiceType]) {
+      // Compute exact COGS from existing journals if present to pass into FIFO restore
+      const matched = journals.filter((j) => j.reference === invoice.invoiceNumber);
+      for (const j of matched) {
+        for (const l of j.lineItems ?? []) {
+          if (l.accountCode === '70101' && l.debit > 0) reversedCogs += l.debit;
+        }
+      }
+      const pseudoInvoice: InvoiceRecord = {
+        ...invoice,
+        id: `void-stock-${invoice.id}`,
+        invoiceNumber: `VOID-${invoice.invoiceNumber}`,
+        invoiceType: reverseMap[invoice.invoiceType]!,
+        date: voidDate,
+        status: 'تایید شده',
+        items: invoice.items.map((it) => ({
+          ...it,
+          sourceDocRef: invoice.invoiceNumber,
+          originalUnitCostIrr:
+            it.originalUnitCostIrr ??
+            (reversedCogs > 0 && invoice.items.length === 1
+              ? Math.round(reversedCogs / Math.max(1, it.quantity))
+              : undefined),
+        })),
+      };
+      const invRes = applyInvoiceInventoryAndFifo({
+        invoice: pseudoInvoice,
+        inventory,
+        fifoLayers,
+        allowNegativeInventory: true,
+        strictWarehouseIsolation: false,
+      });
+      nextInventory = invRes.nextInventory;
+      nextFifoLayers = invRes.nextFifoLayers;
+      newMovements = invRes.newMovements;
+      if (reversedCogs === 0) reversedCogs = invRes.totalCogsIrr;
+    }
+  }
+
+  // Cancel un-cleared cheques linked to this voided invoice
+  let voidedChequeCount = 0;
+  const nextCheques = cheques.map((chk) => {
+    const linkedMatch =
+      chk.linkedInvoiceNumber === invoice.invoiceNumber ||
+      (chk.notes || '').includes(invoice.invoiceNumber) ||
+      chk.id.includes(invoice.id);
+    if (linkedMatch && chk.status !== 'پاس شده' && chk.status !== 'باطل شده') {
+      voidedChequeCount += 1;
+      return { ...chk, status: 'باطل شده' as const };
+    }
+    return chk;
+  });
+
+  const reversalJournal = buildInvoiceVoidReversalJournal({
+    invoice,
+    docNumber,
+    effectiveDate: voidDate,
+    totalCogsIrr: reversedCogs,
+    originalJournals: journals,
+    accountMapping,
+  });
+
+  const voidedInvoice: InvoiceRecord = {
+    ...invoice,
+    status: 'ابطال‌شده',
+    creditAmount: 0,
+    notes: `${invoice.notes ? `${invoice.notes} · ` : ''}ابطال‌شده در تاریخ ${voidDate}`,
+  };
+
+  return {
+    voidedInvoice,
+    reversalJournal,
+    nextInventory,
+    nextFifoLayers,
+    nextCheques,
+    newMovements,
+    voidedChequeCount,
   };
 }
 
@@ -587,20 +1176,58 @@ export function buildInvoiceSettlementJournal(params: {
   bankIrr: number;
   chequeIrr: number;
   docNumber: string;
+  effectiveDate?: string;
+  cashAccountCode?: string;
+  cashAccountTitle?: string;
+  bankAccountCode?: string;
+  bankAccountTitle?: string;
+  accountMapping?: AutoAccountMapping;
 }): JournalEntry | null {
-  const { invoice, cashIrr, bankIrr, chequeIrr, docNumber } = params;
+  const {
+    invoice,
+    cashIrr,
+    bankIrr,
+    chequeIrr,
+    docNumber,
+    effectiveDate,
+    accountMapping,
+  } = params;
   const sum = Math.round(cashIrr + bankIrr + chequeIrr);
   if (sum <= 0) return null;
 
-  const isAp = invoice.invoiceType === 'purchase' || invoice.invoiceType === 'sale_return';
+  const accCash = params.cashAccountCode?.trim() || resolveAccountCode('cash', accountMapping);
+  const accCashTitle = params.cashAccountTitle?.trim() || 'صندوق مرکزی';
+  const accBank = params.bankAccountCode?.trim() || resolveAccountCode('bank', accountMapping);
+  const accBankTitle = params.bankAccountTitle?.trim() || 'بانک‌ها و خزانه';
+  const accChkRec = resolveAccountCode('chequeReceivable', accountMapping);
+  const accChkPay = resolveAccountCode('chequePayable', accountMapping);
+  const accAr = resolveAccountCode('ar', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
+
+  // TRUE ACCOUNTING NATURE:
+  // - sale: Customer pays us -> Dr Cash/Bank/ChkRec, Cr AR (10401)
+  // - purchase_return: Vendor refunds us -> Dr Cash/Bank/ChkRec, Cr AP (30101)
+  // - purchase: We pay vendor -> Dr AP (30101), Cr Cash/Bank/ChkPay
+  // - sale_return: We refund customer -> Dr AR (10401), Cr Cash/Bank/ChkPay
+  const isCashInflow =
+    invoice.invoiceType === 'sale' || invoice.invoiceType === 'purchase_return';
+  const controlAccountCode =
+    invoice.invoiceType === 'purchase' || invoice.invoiceType === 'purchase_return'
+      ? accAp
+      : accAr;
+  const controlAccountName =
+    controlAccountCode === accAp
+      ? 'حساب‌های پرداختنی تجاری'
+      : 'حساب‌های دریافتنی تجاری';
+
   const desc = `تسویه فاکتور ${invoice.invoiceNumber} — ${invoice.partyName}`;
   const rawLines: NonNullable<JournalEntry['lineItems']> = [];
 
-  if (!isAp) {
+  if (isCashInflow) {
     if (cashIrr > 0) {
       rawLines.push({
-        accountCode: '10101',
-        accountName: 'صندوق مرکزی',
+        accountCode: accCash,
+        accountName: accCashTitle,
         description: `دریافت نقدی ${desc}`,
         partyName: invoice.partyName,
         debit: cashIrr,
@@ -609,8 +1236,8 @@ export function buildInvoiceSettlementJournal(params: {
     }
     if (bankIrr > 0) {
       rawLines.push({
-        accountCode: '10201',
-        accountName: 'بانک‌ها و خزانه',
+        accountCode: accBank,
+        accountName: accBankTitle,
         description: `دریافت کارتخوان/حواله ${desc}`,
         partyName: invoice.partyName,
         debit: bankIrr,
@@ -619,7 +1246,7 @@ export function buildInvoiceSettlementJournal(params: {
     }
     if (chequeIrr > 0) {
       rawLines.push({
-        accountCode: '10301',
+        accountCode: accChkRec,
         accountName: 'اسناد دریافتنی (چک صیادی)',
         description: `دریافت چک بابت ${desc}`,
         partyName: invoice.partyName,
@@ -628,8 +1255,8 @@ export function buildInvoiceSettlementJournal(params: {
       });
     }
     rawLines.push({
-      accountCode: '10401',
-      accountName: 'حساب‌های دریافتنی تجاری',
+      accountCode: controlAccountCode,
+      accountName: controlAccountName,
       description: desc,
       partyName: invoice.partyName,
       debit: 0,
@@ -637,8 +1264,8 @@ export function buildInvoiceSettlementJournal(params: {
     });
   } else {
     rawLines.push({
-      accountCode: '30101',
-      accountName: 'حساب‌های پرداختنی تجاری',
+      accountCode: controlAccountCode,
+      accountName: controlAccountName,
       description: desc,
       partyName: invoice.partyName,
       debit: sum,
@@ -646,27 +1273,30 @@ export function buildInvoiceSettlementJournal(params: {
     });
     if (cashIrr > 0) {
       rawLines.push({
-        accountCode: '10101',
-        accountName: 'صندوق مرکزی',
+        accountCode: accCash,
+        accountName: accCashTitle,
         description: `پرداخت نقدی ${desc}`,
+        partyName: invoice.partyName,
         debit: 0,
         credit: cashIrr,
       });
     }
     if (bankIrr > 0) {
       rawLines.push({
-        accountCode: '10201',
-        accountName: 'بانک‌ها و خزانه',
+        accountCode: accBank,
+        accountName: accBankTitle,
         description: `پرداخت بانکی ${desc}`,
+        partyName: invoice.partyName,
         debit: 0,
         credit: bankIrr,
       });
     }
     if (chequeIrr > 0) {
       rawLines.push({
-        accountCode: '30201',
+        accountCode: accChkPay,
         accountName: 'اسناد پرداختنی (چک‌ها)',
         description: `صدور چک پرداختنی ${desc}`,
+        partyName: invoice.partyName,
         debit: 0,
         credit: chequeIrr,
       });
@@ -677,7 +1307,7 @@ export function buildInvoiceSettlementJournal(params: {
   return {
     id: `j-stl-${invoice.id}-${Date.now()}`,
     docNumber,
-    date: getTodayShamsi(),
+    date: effectiveDate || invoice.date || getTodayShamsi(),
     description: desc,
     accountCode: lines[0].accountCode,
     accountName: lines[0].accountName,
@@ -826,16 +1456,25 @@ export function buildChequeLifecycleJournal(params: {
   cheque: ChequeItem;
   nextStatus: ChequeItem['status'];
   docNumber: string;
+  effectiveDate?: string;
   endorsedToParty?: string;
   bankAccountCode?: string;
   bankAccountTitle?: string;
+  discountFeeIrr?: number;
+  accountMapping?: AutoAccountMapping;
 }): JournalEntry | null {
-  const { cheque, nextStatus, docNumber } = params;
-  const amt = Math.max(0, cheque.amount);
+  const { cheque, nextStatus, docNumber, effectiveDate, accountMapping } = params;
+  const amt = Math.max(0, Math.round(cheque.amount));
   if (amt <= 0) return null;
 
-  const targetBankCode = params.bankAccountCode?.trim() || '10201';
+  const targetBankCode = params.bankAccountCode?.trim() || resolveAccountCode('bank', accountMapping);
   const targetBankTitle = params.bankAccountTitle?.trim() || 'بانک‌ها و خزانه';
+  const accChkRec = resolveAccountCode('chequeReceivable', accountMapping);
+  const accChkTransit = resolveAccountCode('chequeInTransit', accountMapping);
+  const accChkPay = resolveAccountCode('chequePayable', accountMapping);
+  const accAr = resolveAccountCode('ar', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
+  const accDiscFee = resolveAccountCode('discountFeeExpense', accountMapping);
   const endorsedParty = (params.endorsedToParty ?? cheque.endorsedToParty ?? '').trim();
 
   let lines: NonNullable<JournalEntry['lineItems']> = [];
@@ -844,30 +1483,32 @@ export function buildChequeLifecycleJournal(params: {
 
   if (nextStatus === 'پاس شده') {
     if (cheque.type === 'دریافتنی') {
+      const sourceChkCode = cheque.status === 'در جریان' ? accChkTransit : accChkRec;
       title = `وصول و پاس شدن چک دریافتنی ${cheque.chequeNumber} — ${cheque.party}`;
       lines = [
         { accountCode: targetBankCode, accountName: targetBankTitle, description: title, partyName: cheque.party, debit: amt, credit: 0 },
-        { accountCode: '10301', accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
+        { accountCode: sourceChkCode, accountName: sourceChkCode === accChkTransit ? 'اسناد در جریان وصول' : 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
       ];
     } else {
       title = `پاس شدن چک پرداختنی ${cheque.chequeNumber} — ${cheque.party}`;
       lines = [
-        { accountCode: '30201', accountName: 'اسناد پرداختنی (چک‌ها)', description: title, partyName: cheque.party, debit: amt, credit: 0 },
+        { accountCode: accChkPay, accountName: 'اسناد پرداختنی (چک‌ها)', description: title, partyName: cheque.party, debit: amt, credit: 0 },
         { accountCode: targetBankCode, accountName: targetBankTitle, description: title, partyName: cheque.party, debit: 0, credit: amt },
       ];
     }
   } else if (nextStatus === 'برگشتی') {
     if (cheque.type === 'دریافتنی') {
+      const sourceChkCode = cheque.status === 'در جریان' ? accChkTransit : accChkRec;
       title = `برگشت چک دریافتنی ${cheque.chequeNumber} و انتقال به حساب بدهکاران — ${cheque.party}`;
       lines = [
-        { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری', description: title, partyName: cheque.party, debit: amt, credit: 0 },
-        { accountCode: '10301', accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
+        { accountCode: accAr, accountName: 'حساب‌های دریافتنی تجاری', description: title, partyName: cheque.party, debit: amt, credit: 0 },
+        { accountCode: sourceChkCode, accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
       ];
     } else {
       title = `برگشت چک پرداختنی ${cheque.chequeNumber} و بازگشت به بستانکاران — ${cheque.party}`;
       lines = [
-        { accountCode: '30201', accountName: 'اسناد پرداختنی (چک‌ها)', description: title, partyName: cheque.party, debit: amt, credit: 0 },
-        { accountCode: '30101', accountName: 'حساب‌های پرداختنی تجاری', description: title, partyName: cheque.party, debit: 0, credit: amt },
+        { accountCode: accChkPay, accountName: 'اسناد پرداختنی (چک‌ها)', description: title, partyName: cheque.party, debit: amt, credit: 0 },
+        { accountCode: accAp, accountName: 'حساب‌های پرداختنی تجاری', description: title, partyName: cheque.party, debit: 0, credit: amt },
       ];
     }
   } else if (nextStatus === 'خرج شده' && cheque.type === 'دریافتنی') {
@@ -875,34 +1516,54 @@ export function buildChequeLifecycleJournal(params: {
     headerParty = recipient;
     title = `خرج / واگذاری چک دریافتنی ${cheque.chequeNumber} (از ${cheque.party}) به ${recipient}`;
     lines = [
-      { accountCode: '30101', accountName: 'حساب‌های پرداختنی تجاری', description: title, partyName: recipient, debit: amt, credit: 0 },
-      { accountCode: '10301', accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
+      { accountCode: accAp, accountName: 'حساب‌های پرداختنی تجاری', description: title, partyName: recipient, debit: amt, credit: 0 },
+      { accountCode: accChkRec, accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
     ];
-  } else if (nextStatus === 'در جریان' && cheque.type === 'دریافتنی' && cheque.status === 'نزد صندوق') {
+  } else if (nextStatus === 'در جریان' && cheque.type === 'دریافتنی' && (cheque.status === 'نزد صندوق' || cheque.status === 'برگشتی')) {
     title = `واگذاری چک دریافتنی ${cheque.chequeNumber} به حساب وصول (${targetBankTitle})`;
     lines = [
-      { accountCode: '10302', accountName: `اسناد در جریان وصول — ${targetBankTitle}`, description: title, partyName: cheque.party, debit: amt, credit: 0 },
-      { accountCode: '10301', accountName: 'اسناد دریافتنی نزد صندوق', description: title, partyName: cheque.party, debit: 0, credit: amt },
+      { accountCode: accChkTransit, accountName: `اسناد در جریان وصول — ${targetBankTitle}`, description: title, partyName: cheque.party, debit: amt, credit: 0 },
+      { accountCode: cheque.status === 'برگشتی' ? accAr : accChkRec, accountName: cheque.status === 'برگشتی' ? 'حساب‌های دریافتنی تجاری' : 'اسناد دریافتنی نزد صندوق', description: title, partyName: cheque.party, debit: 0, credit: amt },
+    ];
+  } else if (nextStatus === 'تضمینی' && cheque.type === 'دریافتنی') {
+    title = `ثبت چک دریافتنی تضمینی ${cheque.chequeNumber} — ${cheque.party}`;
+    lines = [
+      { accountCode: '10303', accountName: 'اسناد دریافتنی تضمینی', description: title, partyName: cheque.party, debit: amt, credit: 0 },
+      { accountCode: accChkRec, accountName: 'اسناد دریافتنی نزد صندوق', description: title, partyName: cheque.party, debit: 0, credit: amt },
+    ];
+  } else if (nextStatus === 'تنزیل شده' && cheque.type === 'دریافتنی') {
+    const fee = Math.min(amt, Math.max(0, Math.round(params.discountFeeIrr ?? cheque.discountFeeIrr ?? 0)));
+    const proceeds = amt - fee;
+    title = `تنزیل چک دریافتنی ${cheque.chequeNumber} نزد ${targetBankTitle} — ${cheque.party}`;
+    lines = [
+      ...(proceeds > 0
+        ? [{ accountCode: targetBankCode, accountName: targetBankTitle, description: title, partyName: cheque.party, debit: proceeds, credit: 0 }]
+        : []),
+      ...(fee > 0
+        ? [{ accountCode: accDiscFee, accountName: 'هزینه تنزیل اسناد و چک‌ها', description: `کارمزد تنزیل ${cheque.chequeNumber}`, partyName: cheque.party, debit: fee, credit: 0 }]
+        : []),
+      { accountCode: cheque.status === 'در جریان' ? accChkTransit : accChkRec, accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
     ];
   } else {
     return null;
   }
 
+  const { lines: balanced, total } = normalizeBalancedLines(lines);
   return {
     id: `j-chk-${cheque.id}-${Date.now()}`,
     docNumber,
-    date: getTodayShamsi(),
+    date: effectiveDate || getTodayShamsi(),
     description: title,
-    accountCode: lines[0].accountCode,
-    accountName: lines[0].accountName,
+    accountCode: balanced[0].accountCode,
+    accountName: balanced[0].accountName,
     partyName: headerParty,
     costCenter: 'خزانه‌داری',
     voucherType: 'خزانه‌داری',
-    debit: amt,
-    credit: amt,
+    debit: total,
+    credit: total,
     status: 'قطعی',
     reference: cheque.chequeNumber,
-    lineItems: lines,
+    lineItems: balanced,
   };
 }
 
@@ -910,23 +1571,73 @@ export function buildDepreciationJournal(params: {
   assets: FixedAsset[];
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
 }): { journal: JournalEntry | null; monthlyByAssetId: Record<string, number> } {
-  const { assets, docNumber, date } = params;
+  const { assets, docNumber, date, accountMapping } = params;
+  const accDepExp = resolveAccountCode('depreciationExpense', accountMapping);
+  const accAccumDep = resolveAccountCode('accumulatedDepreciation', accountMapping);
+  const dStr = date || getTodayShamsi();
+  const runParts = parseShamsiParts(dStr);
+  const runMonthIndex = runParts.year * 12 + runParts.month;
+
   const monthlyByAssetId: Record<string, number> = {};
+  const assetLines: NonNullable<JournalEntry['lineItems']> = [];
   let totalDep = 0;
 
   for (const a of assets) {
     if (a.status !== 'فعال') continue;
-    const remaining = Math.max(0, a.cost - a.accumulatedDepreciation);
+    // Skip assets not yet in service at the depreciation run date
+    const serviceDate = a.inServiceDate || a.acquisitionDate;
+    if (serviceDate) {
+      const svcParts = parseShamsiParts(serviceDate);
+      const svcMonthIndex = svcParts.year * 12 + svcParts.month;
+      if (svcMonthIndex > runMonthIndex) continue;
+    }
+
+    const salvage = Math.max(0, Math.min(a.cost, Math.round(a.salvageValue ?? 0)));
+    const depreciableBase = Math.max(0, a.cost - salvage);
+    const remaining = Math.max(0, depreciableBase - a.accumulatedDepreciation);
     if (remaining <= 0) continue;
-    const monthlyRaw =
-      a.method === 'خط مستقیم'
-        ? Math.round(a.cost / Math.max(1, a.usefulLifeYears * 12))
-        : Math.round((remaining * 0.25) / 12);
+
+    const lifeMonths = Math.max(1, a.usefulLifeYears * 12);
+    const bookValue = Math.max(0, a.cost - a.accumulatedDepreciation);
+
+    let monthlyRaw = 0;
+    if (a.method === 'خط مستقیم') {
+      monthlyRaw = Math.round(depreciableBase / lifeMonths);
+    } else if (a.method === 'نزولی مضاعف') {
+      const annualRate = 2 / Math.max(1, a.usefulLifeYears);
+      monthlyRaw = Math.round((bookValue * annualRate) / 12);
+    } else {
+      const annualRate =
+        a.decliningRatePct && a.decliningRatePct > 0
+          ? a.decliningRatePct / 100
+          : Math.min(0.5, 1.5 / Math.max(1, a.usefulLifeYears));
+      monthlyRaw = Math.round((bookValue * annualRate) / 12);
+    }
+
+    // Prorate first month if in-service date is mid-month in the exact run month
+    if (serviceDate) {
+      const svcParts = parseShamsiParts(serviceDate);
+      if (svcParts.year === runParts.year && svcParts.month === runParts.month && svcParts.day > 1) {
+        const monthDays = svcParts.month <= 6 ? 31 : svcParts.month <= 11 ? 30 : 29;
+        const activeDays = Math.max(1, monthDays - svcParts.day + 1);
+        monthlyRaw = Math.round((monthlyRaw * activeDays) / monthDays);
+      }
+    }
+
     const inc = Math.min(remaining, Math.max(0, monthlyRaw));
     if (inc > 0) {
       monthlyByAssetId[a.id] = inc;
       totalDep += inc;
+      assetLines.push({
+        accountCode: accDepExp,
+        accountName: 'هزینه استهلاک اموال و ماشین‌آلات',
+        description: `استهلاک ${a.code} — ${a.name} (${a.method})`,
+        costCenter: a.costCenter || 'ستاد مرکزی',
+        debit: inc,
+        credit: 0,
+      });
     }
   }
 
@@ -934,25 +1645,28 @@ export function buildDepreciationJournal(params: {
     return { journal: null, monthlyByAssetId };
   }
 
-  const dStr = date || getTodayShamsi();
   const desc = `شناسایی استهلاک ماهانه دارایی‌های ثابت (${dStr})`;
-  const lines = [
-    { accountCode: '70402', accountName: 'هزینه استهلاک اموال و ماشین‌آلات', description: desc, debit: totalDep, credit: 0 },
-    { accountCode: '20199', accountName: 'استهلاک انباشته دارایی‌های ثابت', description: desc, debit: 0, credit: totalDep },
-  ];
+  assetLines.push({
+    accountCode: accAccumDep,
+    accountName: 'استهلاک انباشته دارایی‌های ثابت',
+    description: desc,
+    debit: 0,
+    credit: totalDep,
+  });
 
+  const { lines, total } = normalizeBalancedLines(assetLines);
   return {
     journal: {
       id: `j-dep-${Date.now()}`,
       docNumber,
       date: dStr,
       description: desc,
-      accountCode: '70402',
+      accountCode: accDepExp,
       accountName: 'هزینه استهلاک اموال و ماشین‌آلات',
       costCenter: 'ستاد مرکزی',
       voucherType: 'استهلاک',
-      debit: totalDep,
-      credit: totalDep,
+      debit: total,
+      credit: total,
       status: 'قطعی',
       lineItems: lines,
     },
@@ -1006,62 +1720,139 @@ export function buildLoanInstallmentJournal(params: {
   };
 }
 
+export interface PayrollStatutoryTable {
+  employeeInsuranceRate: number;
+  employerInsuranceRate: number;
+  monthlyInsuranceCeilingIrr: number;
+  childAllowancePerChildIrr: number;
+  overtimeMultiplier: number;
+  monthlyWorkHours: number;
+  monthlyAbsenceDivisor: number;
+  taxBrackets: Array<{ upToIrr: number | null; rate: number }>;
+}
+
+export const DEFAULT_PAYROLL_STATUTORY_1404: PayrollStatutoryTable = {
+  employeeInsuranceRate: 0.07,
+  employerInsuranceRate: 0.23,
+  monthlyInsuranceCeilingIrr: 727_641_600,
+  childAllowancePerChildIrr: 7_166_184,
+  overtimeMultiplier: 1.4,
+  monthlyWorkHours: 220,
+  monthlyAbsenceDivisor: 30,
+  taxBrackets: [
+    { upToIrr: 240_000_000, rate: 0 },
+    { upToIrr: 300_000_000, rate: 0.1 },
+    { upToIrr: 380_000_000, rate: 0.15 },
+    { upToIrr: 500_000_000, rate: 0.2 },
+    { upToIrr: null, rate: 0.3 },
+  ],
+};
+
+function computeBracketTax(taxableIrr: number, brackets: PayrollStatutoryTable['taxBrackets']): number {
+  let prev = 0;
+  let tax = 0;
+  for (const b of brackets) {
+    if (taxableIrr <= prev) break;
+    const cap = b.upToIrr ?? Number.POSITIVE_INFINITY;
+    const slice = Math.min(taxableIrr, cap) - prev;
+    if (slice > 0) tax += slice * b.rate;
+    prev = cap;
+  }
+  return Math.round(tax);
+}
+
 export function buildPayrollRunJournal(params: {
   employees: EmployeeRecord[];
   docNumber: string;
   date?: string;
+  statutoryTable?: PayrollStatutoryTable;
+  accountMapping?: AutoAccountMapping;
 }): JournalEntry | null {
-  const { employees, docNumber, date } = params;
+  const {
+    employees,
+    docNumber,
+    date,
+    statutoryTable = DEFAULT_PAYROLL_STATUTORY_1404,
+    accountMapping,
+  } = params;
   const activeEmps = employees.filter((e) => e.active);
   if (activeEmps.length === 0) return null;
 
+  const accPayrollExp = resolveAccountCode('payrollExpense', accountMapping);
+  const accPayrollPay = resolveAccountCode('payrollPayable', accountMapping);
+  const accInsurance = resolveAccountCode('socialInsurancePayable', accountMapping);
+  const accTax = resolveAccountCode('salaryTaxPayable', accountMapping);
+
   let totalEmployerExpense = 0;
-  let totalNetPayable = 0;
   let totalTamin30 = 0;
   let totalIncomeTax = 0;
+  let totalLoanAdvances = 0;
+  const employeePayableLines: NonNullable<JournalEntry['lineItems']> = [];
 
   for (const emp of activeEmps) {
-    const gross =
+    const hourlyRate = emp.baseMonthlySalaryIrr / Math.max(1, statutoryTable.monthlyWorkHours);
+    const overtimePay = Math.round((emp.overtimeHours ?? 0) * hourlyRate * statutoryTable.overtimeMultiplier);
+    const absenceDeduction = Math.round(
+      (emp.absenceDays ?? 0) * (emp.baseMonthlySalaryIrr / Math.max(1, statutoryTable.monthlyAbsenceDivisor))
+    );
+    const childBonus = emp.childrenCount * statutoryTable.childAllowancePerChildIrr;
+    const otherBenefits = Math.round(emp.otherBenefitsIrr ?? 0);
+
+    const gross = Math.max(
+      0,
       emp.baseMonthlySalaryIrr +
-      emp.housingAllowanceIrr +
-      emp.groceryBonusIrr +
-      emp.childrenCount * 7_166_184;
-    const empTamin7 = Math.round(gross * 0.07);
-    const empEmployer23 = Math.round(gross * 0.23);
+        emp.housingAllowanceIrr +
+        emp.groceryBonusIrr +
+        childBonus +
+        overtimePay +
+        otherBenefits -
+        absenceDeduction
+    );
+    const insurableBase = Math.min(gross, statutoryTable.monthlyInsuranceCeilingIrr);
+    const empTamin7 = Math.round(insurableBase * statutoryTable.employeeInsuranceRate);
+    const empEmployer23 = Math.round(insurableBase * statutoryTable.employerInsuranceRate);
     const taxable = Math.max(0, gross - empTamin7);
-    const taxExemptFloor = 120_000_000;
     const tax =
-      taxable <= taxExemptFloor
-        ? 0
-        : taxable <= 180_000_000
-        ? Math.round((taxable - taxExemptFloor) * 0.1)
-        : Math.round(6_000_000 + (taxable - 180_000_000) * 0.15);
-    const net = Math.max(0, gross - empTamin7 - tax);
+      emp.taxExemptionOverrideIrr !== undefined
+        ? computeBracketTax(
+            Math.max(0, taxable - emp.taxExemptionOverrideIrr),
+            [{ upToIrr: null, rate: 0.1 }]
+          )
+        : computeBracketTax(taxable, statutoryTable.taxBrackets);
+    const loanAdvance = Math.round(
+      (emp.loanInstallmentDeductionIrr ?? 0) + (emp.advanceDeductionIrr ?? 0)
+    );
+    const net = Math.max(0, gross - empTamin7 - tax - loanAdvance);
 
     totalEmployerExpense += gross + empEmployer23;
-    totalNetPayable += net;
     totalTamin30 += empTamin7 + empEmployer23;
     totalIncomeTax += tax;
+    totalLoanAdvances += loanAdvance;
+
+    if (net > 0) {
+      employeePayableLines.push({
+        accountCode: accPayrollPay,
+        accountName: 'حقوق و دستمزد پرداختنی پرسنل',
+        description: `خالص پرداختی ${emp.fullName} (${emp.personnelCode})`,
+        partyName: emp.fullName,
+        debit: 0,
+        credit: net,
+      });
+    }
   }
 
   const desc = `سند لیست حقوق و دستمزد ماهانه (${activeEmps.length} نفر پرسنل فعال)`;
-  const rawLines = [
+  const rawLines: NonNullable<JournalEntry['lineItems']> = [
     {
-      accountCode: '70301',
+      accountCode: accPayrollExp,
       accountName: 'هزینه حقوق، مزایا و بیمه ۲۳٪ کارفرما',
       description: desc,
       debit: totalEmployerExpense,
       credit: 0,
     },
+    ...employeePayableLines,
     {
-      accountCode: '30501',
-      accountName: 'حقوق و دستمزد پرداختنی پرسنل',
-      description: `خالص پرداختی پرسنل (${activeEmps.length} نفر)`,
-      debit: 0,
-      credit: totalNetPayable,
-    },
-    {
-      accountCode: '30502',
+      accountCode: accInsurance,
       accountName: 'سازمان تامین اجتماعی پرداختنی (۳۰٪)',
       description: 'حق بیمه ۷٪ سهم کارگر + ۲۳٪ سهم کارفرما',
       debit: 0,
@@ -1070,11 +1861,22 @@ export function buildPayrollRunJournal(params: {
     ...(totalIncomeTax > 0
       ? [
           {
-            accountCode: '30503',
+            accountCode: accTax,
             accountName: 'مالیات حقوق پرداختنی (TTMS)',
             description: 'مالیات تکلیفی حقوق پرسنل',
             debit: 0,
             credit: totalIncomeTax,
+          },
+        ]
+      : []),
+    ...(totalLoanAdvances > 0
+      ? [
+          {
+            accountCode: '10403',
+            accountName: 'مساعده و وام کارکنان',
+            description: 'کسر اقساط وام و مساعده پرسنل',
+            debit: 0,
+            credit: totalLoanAdvances,
           },
         ]
       : []),
@@ -1086,7 +1888,7 @@ export function buildPayrollRunJournal(params: {
     docNumber,
     date: date || getTodayShamsi(),
     description: desc,
-    accountCode: '70301',
+    accountCode: accPayrollExp,
     accountName: 'هزینه حقوق، مزایا و بیمه ۲۳٪ کارفرما',
     costCenter: 'ستاد مرکزی',
     voucherType: 'حقوق',
@@ -1119,74 +1921,105 @@ function inferAccountGroup(code: string): TrialBalanceRow['group'] {
 
 export function computeLiveTrialBalance(
   journals: JournalEntry[],
-  options?: { includeDrafts?: boolean; dateFrom?: string; dateTo?: string }
+  options?: {
+    includeDrafts?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
+    /** Opt-in legacy seed baseline (disabled by default — reports are strictly GL-driven). */
+    useSeedOpeningBaseline?: boolean;
+  }
 ): TrialBalanceRow[] {
-  const includeDrafts = options?.includeDrafts ?? true;
-  const dateFrom = options?.dateFrom ? normalizeDigitsToAscii(options.dateFrom).trim() : '';
-  const dateTo = options?.dateTo ? normalizeDigitsToAscii(options.dateTo).trim() : '';
-  const hasNarrowDateFilter =
-    Boolean(dateFrom && dateFrom > '1404/01/01') ||
-    Boolean(dateTo && dateTo < '1404/09/25');
+  const includeDrafts = options?.includeDrafts ?? false;
+  const dateFrom = options?.dateFrom ? normalizeShamsiDatePadded(options.dateFrom) : '';
+  const dateTo = options?.dateTo ? normalizeShamsiDatePadded(options.dateTo) : '';
+  const useSeedBaseline = options?.useSeedOpeningBaseline ?? false;
 
   const map = new Map<string, TrialBalanceRow>();
 
-  for (const row of INITIAL_TRIAL_BALANCE) {
-    if (hasNarrowDateFilter) {
+  if (useSeedBaseline) {
+    for (const row of INITIAL_TRIAL_BALANCE) {
       map.set(row.code, {
         ...row,
+        turnoverDebit: 0,
+        turnoverCredit: 0,
+      });
+    }
+  }
+
+  const getOrCreate = (codeRaw: string, titleRaw: string): TrialBalanceRow => {
+    const code = normalizeDigitsToAscii(codeRaw || '10101').trim();
+    let existing = map.get(code);
+    if (!existing) {
+      existing = {
+        code,
+        title: titleRaw || `حساب ${code}`,
+        group: inferAccountGroup(code),
         openingDebit: 0,
         openingCredit: 0,
         turnoverDebit: 0,
         turnoverCredit: 0,
         closingDebit: 0,
         closingCredit: 0,
-      });
-    } else {
-      map.set(row.code, { ...row });
+      };
+      map.set(code, existing);
     }
-  }
+    return existing;
+  };
 
-  const addDelta = (codeRaw: string, titleRaw: string, dr: number, cr: number) => {
-    const code = normalizeDigitsToAscii(codeRaw || '10101').trim();
-    const existing = map.get(code) ?? {
-      code,
-      title: titleRaw || `حساب ${code}`,
-      group: inferAccountGroup(code),
-      openingDebit: 0,
-      openingCredit: 0,
-      turnoverDebit: 0,
-      turnoverCredit: 0,
-      closingDebit: 0,
-      closingCredit: 0,
-    };
-    existing.turnoverDebit += Math.round(dr);
-    existing.turnoverCredit += Math.round(cr);
-    map.set(code, existing);
+  const applyPosting = (
+    bucket: 'opening' | 'turnover',
+    codeRaw: string,
+    titleRaw: string,
+    dr: number,
+    cr: number
+  ) => {
+    const row = getOrCreate(codeRaw, titleRaw);
+    if (bucket === 'opening') {
+      row.openingDebit += Math.round(dr);
+      row.openingCredit += Math.round(cr);
+    } else {
+      row.turnoverDebit += Math.round(dr);
+      row.turnoverCredit += Math.round(cr);
+    }
   };
 
   for (const j of journals) {
-    if (!hasNarrowDateFilter && SEED_JOURNAL_ID_SET.has(j.id)) continue;
+    if (useSeedBaseline && SEED_JOURNAL_ID_SET.has(j.id)) continue;
     if (!includeDrafts && j.status === 'پیش‌نویس') continue;
-    if ((dateFrom || dateTo) && !isDateInShamsiRange(j.date, dateFrom || undefined, dateTo || undefined)) {
-      continue;
+
+    const jDate = normalizeShamsiDatePadded(j.date || '');
+    let bucket: 'opening' | 'turnover' | 'skip' = 'turnover';
+    if (dateFrom && jDate && jDate < dateFrom) {
+      // Carry prior-period activity cleanly into opening balances!
+      bucket = 'opening';
+    } else if (dateTo && jDate && jDate > dateTo) {
+      bucket = 'skip';
+    }
+    if (bucket === 'skip') continue;
+
+    if (j.isOpeningEntry) {
+      bucket = 'opening';
     }
 
     if (j.lineItems && j.lineItems.length > 0) {
       for (const line of j.lineItems) {
-        addDelta(line.accountCode, line.accountName, line.debit, line.credit);
+        applyPosting(bucket, line.accountCode, line.accountName, line.debit, line.credit);
       }
     } else {
-      addDelta(j.accountCode, j.accountName, j.debit, j.credit);
+      applyPosting(bucket, j.accountCode, j.accountName, j.debit, j.credit);
     }
   }
 
   const rows = Array.from(map.values()).map((r) => {
-    const net =
+    const netOpening = r.openingDebit - r.openingCredit;
+    const netClosing =
       r.openingDebit + r.turnoverDebit - (r.openingCredit + r.turnoverCredit);
     return {
       ...r,
-      closingDebit: net > 0 ? net : 0,
-      closingCredit: net < 0 ? Math.abs(net) : 0,
+      openingDebit: netOpening > 0 ? netOpening : 0,
+      openingCredit: netOpening < 0 ? Math.abs(netOpening) : 0,
+      closingDebit: netClosing > 0 ? netClosing : 0,
+      closingCredit: netClosing < 0 ? Math.abs(netClosing) : 0,
     };
   });
 
@@ -1211,8 +2044,51 @@ export function computeFiscalYearClosing(params: {
   nextFiscalYear: string;
   closingDocNumber: string;
   openingDocNumber: string;
+  allowDraftsPending?: boolean;
 }): FiscalClosingPreview {
-  const { journals, company, nextFiscalYear, closingDocNumber, openingDocNumber } = params;
+  const {
+    journals,
+    company,
+    nextFiscalYear,
+    closingDocNumber,
+    openingDocNumber,
+    allowDraftsPending = true,
+  } = params;
+
+  const fiscalYearAscii = normalizeDigitsToAscii(company.fiscalYear || '').trim();
+  const nextYearAscii = normalizeDigitsToAscii(nextFiscalYear || '').trim();
+
+  // Re-run protection
+  if (
+    (company.closedFiscalYears ?? []).some(
+      (y) => normalizeDigitsToAscii(y).trim() === fiscalYearAscii
+    ) ||
+    journals.some(
+      (j) =>
+        j.isClosingEntry &&
+        normalizeDigitsToAscii(j.reference || '').includes(`CLOSE-${fiscalYearAscii}`)
+    ) ||
+    journals.some(
+      (j) => normalizeDigitsToAscii(j.reference || '') === `CLOSE-${fiscalYearAscii}`
+    )
+  ) {
+    throw new Error(
+      `سال مالی ${company.fiscalYear} قبلاً بسته شده است و امکان اجرای مجدد بستن سال مالی وجود ندارد.`
+    );
+  }
+
+  if (!allowDraftsPending) {
+    const pendingDrafts = journals.filter((j) => j.status === 'پیش‌نویس');
+    if (pendingDrafts.length > 0) {
+      throw new Error(
+        `پیش از بستن سال مالی، باید تمام ${toPersianDigits(pendingDrafts.length)} سند پیش‌نویس قطعی یا ابطال شوند.`
+      );
+    }
+  }
+
+  const closingDate =
+    company.fiscalYearEndDate?.trim() || getFiscalYearEndDate(company.fiscalYear);
+
   const trial = computeLiveTrialBalance(journals, { includeDrafts: false });
 
   const closingLines: NonNullable<JournalEntry['lineItems']> = [];
@@ -1221,11 +2097,14 @@ export function computeFiscalYearClosing(params: {
   let tempAccountsClosed = 0;
 
   for (const row of trial) {
-    const isTemp = row.group === 'درآمد' || row.group === 'هزینه' || row.code.startsWith('6') || row.code.startsWith('7');
+    const isTemp =
+      row.group === 'درآمد' ||
+      row.group === 'هزینه' ||
+      row.code.startsWith('6') ||
+      row.code.startsWith('7');
     if (!isTemp) continue;
 
     if (row.closingCredit > 0) {
-      // Zero credit-balance revenue/gain accounts with a debit
       closingLines.push({
         accountCode: row.code,
         accountName: row.title,
@@ -1236,7 +2115,6 @@ export function computeFiscalYearClosing(params: {
       totalRevenueIrr += row.closingCredit;
       tempAccountsClosed += 1;
     } else if (row.closingDebit > 0) {
-      // Zero debit-balance expense/COGS/contra-revenue accounts with a credit
       closingLines.push({
         accountCode: row.code,
         accountName: row.title,
@@ -1272,7 +2150,7 @@ export function computeFiscalYearClosing(params: {
   const closingTempVoucher: JournalEntry = {
     id: `j-close-${Date.now()}`,
     docNumber: closingDocNumber,
-    date: `${company.fiscalYear}/12/29`,
+    date: closingDate,
     description: `سند بستن حساب‌های موقت سال مالی ${company.fiscalYear} و انتقال سود/زیان به ۵۰۱۰۲`,
     accountCode: balancedCloseLines[0]?.accountCode ?? '50102',
     accountName: balancedCloseLines[0]?.accountName ?? 'سود و زیان انباشته دوره جاری',
@@ -1281,9 +2159,14 @@ export function computeFiscalYearClosing(params: {
     debit: closeTotal,
     credit: closeTotal,
     status: 'قطعی',
-    reference: `CLOSE-${company.fiscalYear}`,
+    isClosingEntry: true,
+    reference: `CLOSE-${fiscalYearAscii}`,
     lineItems: balancedCloseLines,
   };
+
+  if (balancedCloseLines.length > 0) {
+    assertBalancedJournal(closingTempVoucher);
+  }
 
   // Opening voucher for next fiscal year carries forward all permanent accounts (1*-5*) + closed netIncome into 50102
   const openingLines: NonNullable<JournalEntry['lineItems']> = [];
@@ -1330,7 +2213,7 @@ export function computeFiscalYearClosing(params: {
   const openingNextYearVoucher: JournalEntry = {
     id: `j-open-${Date.now() + 1}`,
     docNumber: openingDocNumber,
-    date: `${nextFiscalYear}/01/01`,
+    date: `${nextYearAscii}/01/01`,
     description: `سند افتتاحیه سال مالی ${nextFiscalYear} (نقل تراز حساب‌های دائمی و سود انباشته)`,
     accountCode: balancedOpenLines[0]?.accountCode ?? '10101',
     accountName: balancedOpenLines[0]?.accountName ?? 'صندوق مرکزی',
@@ -1339,9 +2222,14 @@ export function computeFiscalYearClosing(params: {
     debit: openTotal,
     credit: openTotal,
     status: 'قطعی',
-    reference: `OPEN-${nextFiscalYear}`,
+    isOpeningEntry: true,
+    reference: `OPEN-${nextYearAscii}`,
     lineItems: balancedOpenLines,
   };
+
+  if (balancedOpenLines.length > 0) {
+    assertBalancedJournal(openingNextYearVoucher);
+  }
 
   return {
     closingTempVoucher,
@@ -1927,12 +2815,26 @@ export function computeOverviewMetrics(params: {
     };
   });
 
-  // 6-Month Debit/Credit Turnover (combining analytical baseline + live extra journal turnover)
-  const monthTurnoverDelta = new Map<number, { dr: number; cr: number }>();
+  // 6-Month Debit/Credit Turnover — 100% pure GL driven (zero hardcoded synthetic baselines)
+  const PERSIAN_MONTHS = [
+    'فروردین',
+    'اردیبهشت',
+    'خرداد',
+    'تیر',
+    'مرداد',
+    'شهریور',
+    'مهر',
+    'آبان',
+    'آذر',
+    'دی',
+    'بهمن',
+    'اسفند',
+  ];
+  const monthTurnover = new Map<number, { dr: number; cr: number }>();
   for (const j of journals) {
-    if (SEED_JOURNAL_ID_SET.has(j.id)) continue;
+    if (j.status === 'پیش‌نویس') continue;
     const { month } = parseShamsiParts(j.date);
-    const cur = monthTurnoverDelta.get(month) ?? { dr: 0, cr: 0 };
+    const cur = monthTurnover.get(month) ?? { dr: 0, cr: 0 };
     if (j.lineItems && j.lineItems.length > 0) {
       for (const l of j.lineItems) {
         cur.dr += l.debit;
@@ -1942,15 +2844,14 @@ export function computeOverviewMetrics(params: {
       cur.dr += j.debit;
       cur.cr += j.credit;
     }
-    monthTurnoverDelta.set(month, cur);
+    monthTurnover.set(month, cur);
   }
-  const sixMonthTurnover = REPORTS_12MONTH_ANALYTICS.slice(5, 11).map((pt, idx) => {
-    const monthNum = 6 + idx; // شهریور (6) تا بهمن (11)
-    const extra = monthTurnoverDelta.get(monthNum) ?? { dr: 0, cr: 0 };
+  const sixMonthTurnover = [6, 7, 8, 9, 10, 11].map((monthNum) => {
+    const t = monthTurnover.get(monthNum) ?? { dr: 0, cr: 0 };
     return {
-      month: pt.month,
-      debitM: Math.round((pt.debit * 1_000_000 + extra.dr) / 1_000_000),
-      creditM: Math.round((pt.credit * 1_000_000 + extra.cr) / 1_000_000),
+      month: PERSIAN_MONTHS[monthNum - 1],
+      debitM: Math.round(t.dr / 1_000_000),
+      creditM: Math.round(t.cr / 1_000_000),
     };
   });
 
@@ -2733,56 +3634,68 @@ export function computeLive12MonthAnalytics(params: {
   dateFrom?: string;
   dateTo?: string;
 }): MonthlyAnalyticsPoint[] {
-  const { journals, invoices, includeDrafts = true, dateFrom, dateTo } = params;
-  const extraByMonth = new Map<
+  const { journals, includeDrafts = true, dateFrom, dateTo } = params;
+  const MONTH_NAMES = [
+    'فروردین',
+    'اردیبهشت',
+    'خرداد',
+    'تیر',
+    'مرداد',
+    'شهریور',
+    'مهر',
+    'آبان',
+    'آذر',
+    'دی',
+    'بهمن',
+    'اسفند',
+  ];
+
+  // Pure GL-driven 12-month analytics (zero hardcoded synthetic baselines!)
+  const glByMonth = new Map<
     number,
     { dr: number; cr: number; sales: number; cogs: number; expense: number }
   >();
 
   for (const j of journals) {
-    if (SEED_JOURNAL_ID_SET.has(j.id)) continue;
     if (!includeDrafts && j.status === 'پیش‌نویس') continue;
     if ((dateFrom || dateTo) && !isDateInShamsiRange(j.date, dateFrom, dateTo)) continue;
     const { month } = parseShamsiParts(j.date);
-    const cur = extraByMonth.get(month) ?? { dr: 0, cr: 0, sales: 0, cogs: 0, expense: 0 };
+    const cur = glByMonth.get(month) ?? { dr: 0, cr: 0, sales: 0, cogs: 0, expense: 0 };
     const lines =
       j.lineItems && j.lineItems.length > 0
         ? j.lineItems
-        : [{ accountCode: j.accountCode, debit: j.debit, credit: j.credit }];
+        : [
+            {
+              accountCode: j.accountCode,
+              debit: j.debit,
+              credit: j.credit,
+            },
+          ];
     for (const l of lines) {
-      cur.dr += l.debit;
-      cur.cr += l.credit;
-      const code = normalizeDigitsToAscii(l.accountCode);
-      if (code.startsWith('601') || code.startsWith('602')) cur.sales += l.credit - l.debit;
-      if (code.startsWith('701')) cur.cogs += l.debit - l.credit;
-      else if (code.startsWith('7')) cur.expense += l.debit - l.credit;
+      const code = normalizeDigitsToAscii(l.accountCode || '').trim();
+      cur.dr += l.debit || 0;
+      cur.cr += l.credit || 0;
+      if (code.startsWith('60102')) {
+        cur.sales -= (l.debit || 0) - (l.credit || 0);
+      } else if (code.startsWith('6')) {
+        cur.sales += (l.credit || 0) - (l.debit || 0);
+      } else if (code.startsWith('701')) {
+        cur.cogs += (l.debit || 0) - (l.credit || 0);
+      } else if (code.startsWith('7')) {
+        cur.expense += (l.debit || 0) - (l.credit || 0);
+      }
     }
-    extraByMonth.set(month, cur);
-  }
-
-  for (const inv of invoices) {
-    if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
-    if ((dateFrom || dateTo) && !isDateInShamsiRange(inv.date, dateFrom, dateTo)) continue;
-    if (inv.id.startsWith('inv-')) {
-      const idxNum = Number(inv.id.replace('inv-', ''));
-      if (Number.isFinite(idxNum) && idxNum >= 1 && idxNum <= 10) continue;
-    }
-    const { month } = parseShamsiParts(inv.date);
-    const cur = extraByMonth.get(month) ?? { dr: 0, cr: 0, sales: 0, cogs: 0, expense: 0 };
-    if (inv.invoiceType === 'sale') {
-      cur.sales += Math.max(0, inv.subtotal - inv.discountAmount);
-    }
-    extraByMonth.set(month, cur);
+    glByMonth.set(month, cur);
   }
 
   const fromMonth = dateFrom ? parseShamsiParts(dateFrom).month : 1;
   const toMonth = dateTo ? parseShamsiParts(dateTo).month : 12;
 
-  return REPORTS_12MONTH_ANALYTICS.map((basePt, idx) => {
+  return MONTH_NAMES.map((monthLabel, idx) => {
     const m = idx + 1;
     if (m < fromMonth || m > toMonth) {
       return {
-        month: basePt.month,
+        month: monthLabel,
         debit: 0,
         credit: 0,
         revenue: 0,
@@ -2791,16 +3704,25 @@ export function computeLive12MonthAnalytics(params: {
         netProfit: 0,
       };
     }
-    const extra = extraByMonth.get(m);
-    if (!extra) return { ...basePt };
-
-    const debit = Math.round(basePt.debit + extra.dr / 1_000_000);
-    const credit = Math.round(basePt.credit + extra.cr / 1_000_000);
-    const revenue = Math.round(basePt.revenue + Math.max(0, extra.sales) / 1_000_000);
-    const cogs = Math.round(basePt.cogs + Math.max(0, extra.cogs) / 1_000_000);
-    const expense = Math.round(basePt.expense + Math.max(0, extra.expense) / 1_000_000);
+    const row = glByMonth.get(m);
+    if (!row) {
+      return {
+        month: monthLabel,
+        debit: 0,
+        credit: 0,
+        revenue: 0,
+        cogs: 0,
+        expense: 0,
+        netProfit: 0,
+      };
+    }
+    const debit = Math.round(row.dr / 1_000_000);
+    const credit = Math.round(row.cr / 1_000_000);
+    const revenue = Math.round(Math.max(0, row.sales) / 1_000_000);
+    const cogs = Math.round(Math.max(0, row.cogs) / 1_000_000);
+    const expense = Math.round(Math.max(0, row.expense) / 1_000_000);
     return {
-      month: basePt.month,
+      month: monthLabel,
       debit,
       credit,
       revenue,

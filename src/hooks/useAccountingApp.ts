@@ -8,6 +8,10 @@ import {
 } from '../core/services/appHelpers';
 import { getActiveDeviceShortCode } from '../core/sync/types';
 import { isDateInLockedPeriod } from '../core/services/holooCorporateEngine';
+import {
+  normalizeShamsiDatePadded,
+  validateJournalForPosting,
+} from '../core/domain/accountingPrimitives';
 import { INITIAL_OFFLINE_QUEUE } from '../core/services/parityEngines';
 import { isEditableTarget } from './useAccountingShortcuts';
 import {
@@ -383,15 +387,27 @@ export function useAccountingApp() {
     showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`);
   }, [lastUndo, audioEnabled, showToast]);
 
-  const appendAudit = (action: string, module: string, details: string) => {
+  const appendAudit = (
+    action: string,
+    module: string,
+    details: string,
+    meta?: {
+      entityRef?: string;
+      beforeSnapshot?: Record<string, unknown>;
+      afterSnapshot?: Record<string, unknown>;
+    }
+  ) => {
     const entry: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
+      id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       timestamp: getTodayShamsi(),
       user: userPrefs.displayName,
       role,
       action,
       module,
       details,
+      entityRef: meta?.entityRef,
+      beforeSnapshot: meta?.beforeSnapshot,
+      afterSnapshot: meta?.afterSnapshot,
     };
     setAuditLogs((prev) => [entry, ...prev]);
   };
@@ -1175,11 +1191,62 @@ export function useAccountingApp() {
       showToast('شما مجوز ویرایش اسناد حسابداری را ندارید.');
       return;
     }
+    const existing = journals.find((j) => j.id === updated.id);
+    if (!existing) {
+      showToast('سند مورد نظر برای ویرایش یافت نشد.');
+      return;
+    }
+    if (existing.status === 'قطعی') {
+      playAudioCue('warning', audioEnabled);
+      showToast(
+        `سند ${existing.docNumber} قطعی شده و قابل ویرایش مستقیم نیست. برای اصلاح از «سند معکوس / برگشتی» استفاده کنید.`
+      );
+      return;
+    }
+    if (isDateInLockedPeriod(existing.date, company.lockedPeriodUntilShamsi)) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان ویرایش سند وجود ندارد.`);
+      return;
+    }
+    const validation = validateJournalForPosting({
+      entry: updated,
+      accounts,
+      lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+      requirePartyDimensions: Boolean(company.requirePartyDimensions),
+    });
+    if (!validation.valid) {
+      playAudioCue('warning', audioEnabled);
+      showToast(validation.errors[0]);
+      return;
+    }
     const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals, invoices, cheques };
     const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
     setJournals(nextJ);
     setEditingJournal(null);
-    appendAudit('ویرایش سند حسابداری', 'اسناد', `${updated.docNumber}: ${updated.description}`);
+    appendAudit(
+      'ویرایش سند حسابداری',
+      'اسناد',
+      `${updated.docNumber}: ${updated.description}`,
+      {
+        entityRef: updated.docNumber,
+        beforeSnapshot: {
+          date: existing.date,
+          description: existing.description,
+          debit: existing.debit,
+          credit: existing.credit,
+          status: existing.status,
+          lineCount: existing.lineItems?.length ?? 0,
+        },
+        afterSnapshot: {
+          date: updated.date,
+          description: updated.description,
+          debit: updated.debit,
+          credit: updated.credit,
+          status: updated.status,
+          lineCount: updated.lineItems?.length ?? 0,
+        },
+      }
+    );
     recordOfflineMutationAndBroadcast(
       'journals',
       `ویرایش سند ${updated.docNumber}`,
@@ -1191,20 +1258,41 @@ export function useAccountingApp() {
     showToast(`سند ${updated.docNumber} با موفقیت ویرایش و به‌روزرسانی شد.`, undoSnap);
   };
 
-  const handleReverseJournal = (original: JournalEntry) => {
+  const handleReverseJournal = (original: JournalEntry, reversalDate?: string) => {
     if (!userPrefs.permissions.canCreateVoucher) {
       showToast('شما مجوز صدور سند برگشتی (معکوس) ندارید.');
       return;
     }
+    const effectiveDate = reversalDate || getTodayShamsi();
+    if (isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است. امکان صدور سند برگشتی در تاریخ ${effectiveDate} وجود ندارد.`);
+      return;
+    }
     const undoSnap: UndoPayload = { label: `صدور سند برگشتی عطف ${original.docNumber}`, journals, invoices, cheques };
     const docNum = generateNextDocNumber(journals, 0, getActiveDeviceShortCode());
-    const reversed = buildReversalJournalEntry({ original, docNumber: docNum });
+    let reversed: JournalEntry;
+    try {
+      reversed = {
+        ...buildReversalJournalEntry({ original, docNumber: docNum, date: effectiveDate }),
+        reversalOfDocNumber: original.docNumber,
+      };
+    } catch (err) {
+      playAudioCue('warning', audioEnabled);
+      showToast(err instanceof Error ? err.message : 'خطا در صدور سند معکوس.');
+      return;
+    }
     const nextJ = [reversed, ...journals];
     setJournals(nextJ);
     appendAudit(
       'صدور سند معکوس / برگشتی',
       'اسناد',
-      `${reversed.docNumber} عطف به ${original.docNumber}`
+      `${reversed.docNumber} عطف به ${original.docNumber}`,
+      {
+        entityRef: reversed.docNumber,
+        beforeSnapshot: { originalDocNumber: original.docNumber, originalDate: original.date, debit: original.debit },
+        afterSnapshot: { reversalDocNumber: reversed.docNumber, reversalDate: effectiveDate, debit: reversed.debit },
+      }
     );
     recordOfflineMutationAndBroadcast(
       'journals',
@@ -1244,12 +1332,25 @@ export function useAccountingApp() {
       showToast('شما مجوز ثبت دریافت، پرداخت یا هزینه خزانه را ندارید.');
       return;
     }
+    const effectiveDate = input.date || getTodayShamsi();
+    if (isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان ثبت در تاریخ ${effectiveDate} وجود ندارد.`);
+      return;
+    }
     const docNum = generateNextDocNumber(journals, 0, getActiveDeviceShortCode());
-    const res = buildSimpleCashflowEntry({
-      input,
-      docNumber: docNum,
-      invoices,
-    });
+    let res: ReturnType<typeof buildSimpleCashflowEntry>;
+    try {
+      res = buildSimpleCashflowEntry({
+        input: { ...input, date: effectiveDate },
+        docNumber: docNum,
+        invoices,
+      });
+    } catch (err) {
+      playAudioCue('warning', audioEnabled);
+      showToast(err instanceof Error ? err.message : 'خطا در ثبت سند خزانه.');
+      return;
+    }
     const nextJournals = [res.journal, ...journals];
     setJournals(nextJournals);
     broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
@@ -1367,22 +1468,31 @@ export function useAccountingApp() {
       showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است. تاریخ فاکتور را اصلاح کنید.`);
       return;
     }
-    const fifoRes = applyInvoiceInventoryAndFifo({
-      invoice: inv,
-      inventory,
-      fifoLayers,
-      costingMethod: company.inventoryCostingMethod ?? 'fifo',
-    });
     const deviceShortCode = getActiveDeviceShortCode();
     const autoDocNum = generateNextDocNumber(journals, 0, deviceShortCode);
     const stlDocNum = generateNextDocNumber(journals, 1, deviceShortCode);
-    const prepared = prepareInvoiceIssueWithSettlement({
-      invoice: inv,
-      initialSettlement,
-      autoJournalDocNumber: autoDocNum,
-      settlementJournalDocNumber: stlDocNum,
-      totalCogsIrr: fifoRes.totalCogsIrr,
-    });
+    let fifoRes: ReturnType<typeof applyInvoiceInventoryAndFifo>;
+    let prepared: ReturnType<typeof prepareInvoiceIssueWithSettlement>;
+    try {
+      fifoRes = applyInvoiceInventoryAndFifo({
+        invoice: inv,
+        inventory,
+        fifoLayers,
+        costingMethod: company.inventoryCostingMethod ?? 'fifo',
+        allowNegativeInventory: Boolean(company.allowNegativeInventory),
+      });
+      prepared = prepareInvoiceIssueWithSettlement({
+        invoice: inv,
+        initialSettlement,
+        autoJournalDocNumber: autoDocNum,
+        settlementJournalDocNumber: stlDocNum,
+        totalCogsIrr: fifoRes.totalCogsIrr,
+      });
+    } catch (err) {
+      playAudioCue('warning', audioEnabled);
+      showToast(err instanceof Error ? err.message : 'خطا در صدور فاکتور و کنترل موجودی/توازن سند.');
+      return;
+    }
     const finalInv = prepared.finalInvoice;
     const nextInvoices = [finalInv, ...invoices];
     const nextMovements =
@@ -1486,32 +1596,39 @@ export function useAccountingApp() {
         continue;
       }
 
-      const fifoRes = applyInvoiceInventoryAndFifo({
-        invoice: inv,
-        inventory: curInventory,
-        fifoLayers: curLayers,
-        costingMethod,
-      });
+      let fifoRes: ReturnType<typeof applyInvoiceInventoryAndFifo>;
+      let prepared: ReturnType<typeof prepareInvoiceIssueWithSettlement>;
+      try {
+        fifoRes = applyInvoiceInventoryAndFifo({
+          invoice: inv,
+          inventory: curInventory,
+          fifoLayers: curLayers,
+          costingMethod,
+          allowNegativeInventory: Boolean(company.allowNegativeInventory),
+        });
+        const autoDocNum = generateNextDocNumber(curJournals, 0, deviceShortCode);
+        const stlDocNum = generateNextDocNumber(curJournals, 1, deviceShortCode);
+        const initialSettlement =
+          inv.paidAmount > 0 && inv.invoiceType !== 'proforma' && inv.invoiceType !== 'waste'
+            ? { cashIrr: 0, bankIrr: inv.paidAmount, chequeIrr: 0 }
+            : undefined;
+
+        prepared = prepareInvoiceIssueWithSettlement({
+          invoice: inv,
+          initialSettlement,
+          autoJournalDocNumber: autoDocNum,
+          settlementJournalDocNumber: stlDocNum,
+          totalCogsIrr: fifoRes.totalCogsIrr,
+        });
+      } catch {
+        skippedLockedCount += 1;
+        continue;
+      }
       curInventory = fifoRes.nextInventory;
       curLayers = fifoRes.nextFifoLayers;
       if (fifoRes.newMovements.length > 0) {
         curMovements = [...fifoRes.newMovements, ...curMovements];
       }
-
-      const autoDocNum = generateNextDocNumber(curJournals, 0, deviceShortCode);
-      const stlDocNum = generateNextDocNumber(curJournals, 1, deviceShortCode);
-      const initialSettlement =
-        inv.paidAmount > 0 && inv.invoiceType !== 'proforma' && inv.invoiceType !== 'waste'
-          ? { cashIrr: 0, bankIrr: inv.paidAmount, chequeIrr: 0 }
-          : undefined;
-
-      const prepared = prepareInvoiceIssueWithSettlement({
-        invoice: inv,
-        initialSettlement,
-        autoJournalDocNumber: autoDocNum,
-        settlementJournalDocNumber: stlDocNum,
-        totalCogsIrr: fifoRes.totalCogsIrr,
-      });
 
       addedInvoices.unshift(prepared.finalInvoice);
       if (prepared.autoJournal) {
@@ -1711,20 +1828,44 @@ export function useAccountingApp() {
       return 0;
     }
     let finalizedCount = 0;
+    let skippedCount = 0;
     const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
-    setJournals((prev) =>
-      prev.map((j) => {
-        if (j.status === 'پیش‌نویس' && j.debit === j.credit) {
-          finalizedCount += 1;
-          return { ...j, status: 'قطعی' };
-        }
+    const nextJ = journals.map((j) => {
+      if (j.status !== 'پیش‌نویس') return j;
+      const check = validateJournalForPosting({
+        entry: j,
+        accounts,
+        lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+        requirePartyDimensions: Boolean(company.requirePartyDimensions),
+      });
+      if (!check.valid) {
+        skippedCount += 1;
         return j;
-      })
-    );
+      }
+      finalizedCount += 1;
+      return {
+        ...j,
+        status: 'قطعی' as const,
+        approvalStatus: 'approved' as const,
+        approvedBy: userPrefs.displayName,
+        approvedAt: getTodayShamsi(),
+      };
+    });
     if (finalizedCount > 0) {
-      appendAudit('قطعی‌سازی دسته‌ای اسناد', 'دستیار هوشمند', `${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`);
+      setJournals(nextJ);
+      appendAudit(
+        'قطعی‌سازی دسته‌ای اسناد',
+        'دستیار هوشمند',
+        `${toPersianDigits(finalizedCount)} سند معتبر قطعی شد${skippedCount > 0 ? ` (${toPersianDigits(skippedCount)} سند نامعتبر/قفل رد شد)` : ''}.`
+      );
       playAudioCue('success', audioEnabled);
-      showToast(`${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`, undoSnap);
+      showToast(
+        `${toPersianDigits(finalizedCount)} سند تراز و معتبر قطعی شد.${skippedCount > 0 ? ` (${toPersianDigits(skippedCount)} پیش‌نویس دارای خطا یا در دوره قفل نادیده گرفته شد)` : ''}`,
+        undoSnap
+      );
+    } else if (skippedCount > 0) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`هیچ پیش‌نویسی قطعی نشد؛ ${toPersianDigits(skippedCount)} سند دارای خطای توازن/سرفصل یا در دوره قفل است.`);
     }
     return finalizedCount;
   };
@@ -1734,16 +1875,41 @@ export function useAccountingApp() {
       showToast('شما مجوز مرتب‌سازی و شماره‌گذاری مجدد اسناد را ندارید.');
       return;
     }
-    setJournals((prev) => {
-      const sorted = [...prev].sort((a, b) => a.date.localeCompare(b.date));
-      return sorted.map((j, idx) => ({
-        ...j,
-        docNumber: `DOC-1404-${String(501 + idx).padStart(4, '0')}`,
-      }));
+    const maxFinalizedSeq = journals.reduce((max, j) => {
+      if (j.status !== 'قطعی' && !isDateInLockedPeriod(j.date, company.lockedPeriodUntilShamsi)) {
+        return max;
+      }
+      const match = (j.docNumber || '').match(/(\d+)$/);
+      const num = match ? parseInt(match[1], 10) : 0;
+      return num > max ? num : max;
+    }, 500);
+
+    const editableDrafts = journals
+      .filter((j) => j.status !== 'قطعی' && !isDateInLockedPeriod(j.date, company.lockedPeriodUntilShamsi))
+      .sort((a, b) => normalizeShamsiDatePadded(a.date).localeCompare(normalizeShamsiDatePadded(b.date)));
+
+    if (editableDrafts.length === 0) {
+      playAudioCue('warning', audioEnabled);
+      showToast('اسناد قطعی‌شده غیرقابل شماره‌گذاری مجدد هستند. هیچ سند پیش‌نویس قابل‌تغییری یافت نشد.');
+      return;
+    }
+
+    const docMap = new Map<string, string>();
+    const fiscalYear = company.fiscalYear || '1404';
+    editableDrafts.forEach((d, idx) => {
+      docMap.set(d.id, `DOC-${fiscalYear}-${String(maxFinalizedSeq + 1 + idx).padStart(4, '0')}`);
     });
-    appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
+
+    setJournals((prev) =>
+      prev.map((j) => (docMap.has(j.id) ? { ...j, docNumber: docMap.get(j.id)! } : j))
+    );
+    appendAudit(
+      'مرتب‌سازی و شماره‌گذاری اسناد پیش‌نویس',
+      'حسابرسی و کنترل',
+      `${toPersianDigits(editableDrafts.length)} سند پیش‌نویس پس از آخرین سند قطعی شماره‌گذاری شد (اسناد قطعی دست‌نخورده باقی ماندند).`
+    );
     playAudioCue('success', audioEnabled);
-    showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
+    showToast(`${toPersianDigits(editableDrafts.length)} سند پیش‌نویس مرتب و شماره‌گذاری شد؛ شماره‌های قطعی حفظ شدند.`);
   };
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';

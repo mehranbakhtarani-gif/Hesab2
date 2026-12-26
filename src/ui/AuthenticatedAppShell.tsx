@@ -119,7 +119,6 @@ import {
   buildInstallmentReceiptJournal,
   buildInventoryVarianceJournal,
   buildInvoiceSettlementJournal,
-  buildInvoiceVoidReversalJournal,
   buildLoanInstallmentJournal,
   buildPayrollRunJournal,
   buildPettyCashJournal,
@@ -128,13 +127,16 @@ import {
   clearImportDossierToFifo,
   computeFiscalYearClosing,
   executeBomProductionRun,
+  executeInvoiceVoidAtomically,
   reconcileInventoryValuesFromFifo,
   upgradeLegacySingleLineJournals,
 } from '../core/domain/accountingCore';
 import {
   buildDepositChequeJournal,
   computeWeightedAverageUnitCost,
+  isDateInLockedPeriod,
 } from '../core/services/holooCorporateEngine';
+import { validateJournalForPosting } from '../core/domain/accountingPrimitives';
 import {
   generateNextDocNumber,
   type UndoPayload,
@@ -848,13 +850,38 @@ export default function AuthenticatedAppShell({
               showToast('الگوی سند حذف شد.');
             }}
             onFinalizeJournal={(id) => {
+              const target = journals.find((j) => j.id === id);
+              if (!target) return;
+              const check = validateJournalForPosting({
+                entry: target,
+                accounts,
+                lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                requirePartyDimensions: Boolean(company.requirePartyDimensions),
+              });
+              if (!check.valid) {
+                playAudioCue('warning', audioEnabled);
+                showToast(check.errors[0]);
+                return;
+              }
               const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
               setJournals((prev) =>
-                prev.map((j) => (j.id === id ? { ...j, status: 'قطعی' } : j))
+                prev.map((j) =>
+                  j.id === id
+                    ? {
+                        ...j,
+                        status: 'قطعی',
+                        approvalStatus: 'approved',
+                        approvedBy: userPrefs.displayName,
+                        approvedAt: getTodayShamsi(),
+                      }
+                    : j
+                )
               );
-              appendAudit('قطعی‌سازی سند', 'اسناد', `سند ${id} قطعی شد.`);
+              appendAudit('قطعی‌سازی سند', 'اسناد', `سند ${target.docNumber} قطعی شد.`, {
+                entityRef: target.docNumber,
+              });
               playAudioCue('success', audioEnabled);
-              showToast('سند حسابداری با موفقیت قطعی شد.', undoSnap);
+              showToast(`سند ${target.docNumber} با موفقیت قطعی شد.`, undoSnap);
             }}
             onOpenNewJournal={(tpl) => {
               setEditingJournal(null);
@@ -862,6 +889,13 @@ export default function AuthenticatedAppShell({
               setNewJournalModalOpen(true);
             }}
             onEditJournal={(entry) => {
+              if (entry.status === 'قطعی') {
+                playAudioCue('warning', audioEnabled);
+                showToast(
+                  `سند ${entry.docNumber} قطعی است و قابل ویرایش نیست. برای اصلاح، سند معکوس / برگشتی صادر کنید.`
+                );
+                return;
+              }
               setJournalPrefill(null);
               setEditingJournal(entry);
               setNewJournalModalOpen(true);
@@ -874,19 +908,43 @@ export default function AuthenticatedAppShell({
                 showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.');
                 return;
               }
+              const validEntries: JournalEntry[] = [];
+              let skippedCount = 0;
+              for (const entry of entries) {
+                const check = validateJournalForPosting({
+                  entry,
+                  accounts,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                  requirePartyDimensions: Boolean(company.requirePartyDimensions),
+                });
+                if (check.valid) validEntries.push(entry);
+                else skippedCount += 1;
+              }
+              if (validEntries.length === 0) {
+                playAudioCue('warning', audioEnabled);
+                showToast('هیچ سند معتبری برای ورود یافت نشد (خطای توازن، کدینگ یا قفل دوره مالی).');
+                return;
+              }
               const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals, invoices, cheques };
-              const nextJ = [...entries, ...journals];
+              const nextJ = [...validEntries, ...journals];
               setJournals(nextJ);
-              appendAudit('ورود گروهی اکسل/CSV اسناد', 'اسناد', `${toPersianDigits(entries.length)} سند وارد شد.`);
+              appendAudit(
+                'ورود گروهی اکسل/CSV اسناد',
+                'اسناد',
+                `${toPersianDigits(validEntries.length)} سند معتبر وارد شد${skippedCount > 0 ? ` (${toPersianDigits(skippedCount)} سند نامعتبر رد شد)` : ''}.`
+              );
               recordOfflineMutationAndBroadcast(
                 'journals',
                 'ورود گروهی اسناد حسابداری',
-                `${toPersianDigits(entries.length)} سند`,
+                `${toPersianDigits(validEntries.length)} سند`,
                 STORAGE_KEYS.journals,
                 nextJ
               );
               playAudioCue('success', audioEnabled);
-              showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
+              showToast(
+                `${toPersianDigits(validEntries.length)} سند حسابداری معتبر وارد شد.${skippedCount > 0 ? ` (${toPersianDigits(skippedCount)} مورد نامعتبر/قفل نادیده گرفته شد)` : ''}`,
+                undoSnap
+              );
             }}
           />
         )}
@@ -925,6 +983,17 @@ export default function AuthenticatedAppShell({
             onBulkImportInvoices={bulkImportInvoicesWithAccounting}
             onUpdateInvoiceStatus={(id, status) => {
               const target = invoices.find((inv) => inv.id === id);
+              if (!target) return;
+              if (
+                target.invoiceType !== 'proforma' &&
+                isDateInLockedPeriod(target.date, company.lockedPeriodUntilShamsi)
+              ) {
+                playAudioCue('warning', audioEnabled);
+                showToast(
+                  `دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان تغییر وضعیت فاکتور ${target.invoiceNumber} وجود ندارد.`
+                );
+                return;
+              }
               const undoSnap: UndoPayload = {
                 label: `تغییر وضعیت فاکتور به ${status}`,
                 journals,
@@ -934,6 +1003,61 @@ export default function AuthenticatedAppShell({
                 movements,
                 fifoLayers,
               };
+              const resolveChannelSplit = (inv: InvoiceRecord, amountIrr: number) => {
+                const terms = `${inv.paymentChannel || ''} ${inv.paymentTerms || ''}`;
+                if (inv.paymentChannel === 'cash' || terms.includes('نقد') || terms.includes('صندوق')) {
+                  return { cashIrr: amountIrr, bankIrr: 0, chequeIrr: 0 };
+                }
+                if (inv.paymentChannel === 'cheque' || terms.includes('چک')) {
+                  return { cashIrr: 0, bankIrr: 0, chequeIrr: amountIrr };
+                }
+                return { cashIrr: 0, bankIrr: amountIrr, chequeIrr: 0 };
+              };
+
+              if (status === 'ابطال‌شده' && target.status !== 'ابطال‌شده') {
+                const docNum = generateNextDocNumber(journals);
+                try {
+                  const voidRes = executeInvoiceVoidAtomically({
+                    invoice: target,
+                    journals,
+                    inventory,
+                    fifoLayers,
+                    cheques,
+                    docNumber: docNum,
+                    effectiveDate: target.date,
+                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                    accountMapping: company.autoAccountMapping,
+                  });
+                  setInvoices((prev) =>
+                    prev.map((inv) => (inv.id === id ? voidRes.voidedInvoice : inv))
+                  );
+                  setInventory(voidRes.nextInventory);
+                  setFifoLayers(voidRes.nextFifoLayers);
+                  setCheques(voidRes.nextCheques);
+                  if (voidRes.newMovements.length > 0) {
+                    setMovements((prev) => [...voidRes.newMovements, ...prev]);
+                  }
+                  if (voidRes.reversalJournal) {
+                    setJournals((prev) => [voidRes.reversalJournal!, ...prev]);
+                  }
+                  appendAudit(
+                    'ابطال اتمی فاکتور',
+                    'فاکتورها',
+                    `فاکتور ${target.invoiceNumber} ابطال شد (برگشت سند/موجودی/FIFO${voidRes.voidedChequeCount > 0 ? ` و ابطال ${toPersianDigits(voidRes.voidedChequeCount)} چک مرتبط` : ''}).`,
+                    { entityRef: target.invoiceNumber }
+                  );
+                  playAudioCue('click', audioEnabled);
+                  showToast(
+                    `فاکتور ${target.invoiceNumber} به‌صورت کامل ابطال و موجودی/سند معکوس آن ثبت شد.`,
+                    undoSnap
+                  );
+                } catch (err) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(err instanceof Error ? err.message : 'خطا در ابطال فاکتور.');
+                }
+                return;
+              }
+
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
@@ -946,96 +1070,157 @@ export default function AuthenticatedAppShell({
                     : inv
                 )
               );
-              if (target) {
+              if (status === 'تسویه شده' && target.creditAmount > 0) {
+                const split = resolveChannelSplit(target, target.creditAmount);
                 const docNum = generateNextDocNumber(journals);
-                if (status === 'تسویه شده' && target.creditAmount > 0) {
-                  const stl = buildInvoiceSettlementJournal({
-                    invoice: target,
-                    cashIrr: 0,
-                    bankIrr: target.creditAmount,
-                    chequeIrr: 0,
-                    docNumber: docNum,
-                  });
-                  if (stl) setJournals((prev) => [stl, ...prev]);
-                } else if (status === 'ابطال‌شده' && target.status !== 'ابطال‌شده') {
-                  const rev = buildInvoiceVoidReversalJournal({
-                    invoice: target,
-                    docNumber: docNum,
-                  });
-                  if (rev) setJournals((prev) => [rev, ...prev]);
-                }
+                const stl = buildInvoiceSettlementJournal({
+                  invoice: target,
+                  ...split,
+                  docNumber: docNum,
+                  effectiveDate: target.date,
+                  accountMapping: company.autoAccountMapping,
+                });
+                if (stl) setJournals((prev) => [stl, ...prev]);
               }
-              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
+              appendAudit(
+                'تغییر وضعیت فاکتور',
+                'فاکتورها',
+                `وضعیت فاکتور ${target.invoiceNumber} به ${status} تغییر یافت.`,
+                { entityRef: target.invoiceNumber }
+              );
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
+              const undoSnap: UndoPayload = {
+                label: 'تغییر وضعیت گروهی فاکتورها',
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
               const idSet = new Set(ids);
               const targets = invoices.filter((inv) => idSet.has(inv.id));
-              setInvoices((prev) =>
-                prev.map((inv) =>
-                  idSet.has(inv.id)
-                    ? {
-                        ...inv,
-                        status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
-                      }
-                    : inv
-                )
-              );
+              const updatedIds = new Set<string>();
+              let skippedLocked = 0;
+
+              let curInventory = inventory;
+              let curFifoLayers = fifoLayers;
+              let curCheques = cheques;
+              let curMovements = movements;
+              const voidedMap = new Map<string, InvoiceRecord>();
               const newEntries: JournalEntry[] = [];
               let seqOffset = 0;
-              if (status === 'تسویه شده' || status === 'ابطال‌شده') {
-                for (const inv of targets) {
-                  const docNum = generateNextDocNumber(journals, seqOffset);
+
+              for (const inv of targets) {
+                if (
+                  inv.invoiceType !== 'proforma' &&
+                  isDateInLockedPeriod(inv.date, company.lockedPeriodUntilShamsi)
+                ) {
+                  skippedLocked += 1;
+                  continue;
+                }
+                const docNum = generateNextDocNumber(journals, seqOffset);
+                if (status === 'ابطال‌شده' && inv.status !== 'ابطال‌شده') {
+                  try {
+                    const voidRes = executeInvoiceVoidAtomically({
+                      invoice: inv,
+                      journals: [...newEntries, ...journals],
+                      inventory: curInventory,
+                      fifoLayers: curFifoLayers,
+                      cheques: curCheques,
+                      docNumber: docNum,
+                      effectiveDate: inv.date,
+                      lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                      accountMapping: company.autoAccountMapping,
+                    });
+                    curInventory = voidRes.nextInventory;
+                    curFifoLayers = voidRes.nextFifoLayers;
+                    curCheques = voidRes.nextCheques;
+                    if (voidRes.newMovements.length > 0) {
+                      curMovements = [...voidRes.newMovements, ...curMovements];
+                    }
+                    voidedMap.set(inv.id, voidRes.voidedInvoice);
+                    if (voidRes.reversalJournal) {
+                      newEntries.push(voidRes.reversalJournal);
+                      seqOffset += 1;
+                    }
+                    updatedIds.add(inv.id);
+                  } catch {
+                    skippedLocked += 1;
+                  }
+                } else {
                   if (status === 'تسویه شده' && inv.creditAmount > 0) {
+                    const terms = `${inv.paymentChannel || ''} ${inv.paymentTerms || ''}`;
+                    const split =
+                      inv.paymentChannel === 'cash' || terms.includes('نقد') || terms.includes('صندوق')
+                        ? { cashIrr: inv.creditAmount, bankIrr: 0, chequeIrr: 0 }
+                        : inv.paymentChannel === 'cheque' || terms.includes('چک')
+                          ? { cashIrr: 0, bankIrr: 0, chequeIrr: inv.creditAmount }
+                          : { cashIrr: 0, bankIrr: inv.creditAmount, chequeIrr: 0 };
                     const stl = buildInvoiceSettlementJournal({
                       invoice: inv,
-                      cashIrr: 0,
-                      bankIrr: inv.creditAmount,
-                      chequeIrr: 0,
+                      ...split,
                       docNumber: docNum,
+                      effectiveDate: inv.date,
+                      accountMapping: company.autoAccountMapping,
                     });
                     if (stl) {
                       newEntries.push(stl);
                       seqOffset += 1;
                     }
-                  } else if (status === 'ابطال‌شده' && inv.status !== 'ابطال‌شده') {
-                    const rev = buildInvoiceVoidReversalJournal({
-                      invoice: inv,
-                      docNumber: docNum,
-                    });
-                    if (rev) {
-                      newEntries.push(rev);
-                      seqOffset += 1;
-                    }
                   }
+                  updatedIds.add(inv.id);
                 }
-                if (newEntries.length > 0) {
-                  setJournals((prev) => [...newEntries, ...prev]);
-                }
+              }
+
+              setInvoices((prev) =>
+                prev.map((inv) => {
+                  if (!updatedIds.has(inv.id)) return inv;
+                  if (voidedMap.has(inv.id)) return voidedMap.get(inv.id)!;
+                  return {
+                    ...inv,
+                    status,
+                    paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
+                    creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                  };
+                })
+              );
+              if (status === 'ابطال‌شده') {
+                setInventory(curInventory);
+                setFifoLayers(curFifoLayers);
+                setCheques(curCheques);
+                setMovements(curMovements);
+              }
+              if (newEntries.length > 0) {
+                setJournals((prev) => [...newEntries, ...prev]);
               }
               appendAudit(
                 'تغییر وضعیت گروهی فاکتورها',
                 'فاکتورها',
-                `${toPersianDigits(ids.length)} فاکتور به ${status}${newEntries.length > 0 ? ` (${toPersianDigits(newEntries.length)} سند خودکار)` : ''}`
+                `${toPersianDigits(updatedIds.size)} فاکتور به ${status}${newEntries.length > 0 ? ` (${toPersianDigits(newEntries.length)} سند خودکار)` : ''}${skippedLocked > 0 ? ` · ${toPersianDigits(skippedLocked)} مورد رد شد` : ''}`
               );
-              playAudioCue('success', audioEnabled);
+              playAudioCue(updatedIds.size > 0 ? 'success' : 'warning', audioEnabled);
               showToast(
-                newEntries.length > 0
-                  ? `وضعیت ${toPersianDigits(ids.length)} فاکتور تغییر یافت و ${toPersianDigits(newEntries.length)} سند خودکار صادر شد.`
-                  : `وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`,
+                `${toPersianDigits(updatedIds.size)} فاکتور به «${status}» تغییر یافت${newEntries.length > 0 ? ` و ${toPersianDigits(newEntries.length)} سند صادر شد` : ''}.${skippedLocked > 0 ? ` (${toPersianDigits(skippedLocked)} مورد در دوره قفل یا نامعتبر نادیده گرفته شد)` : ''}`,
                 undoSnap
               );
             }}
             onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
               const target = invoices.find((inv) => inv.id === id);
+              if (!target) return;
+              const settleDate = getTodayShamsi();
+              if (isDateInLockedPeriod(settleDate, company.lockedPeriodUntilShamsi)) {
+                playAudioCue('warning', audioEnabled);
+                showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان ثبت تسویه جدید وجود ندارد.`);
+                return;
+              }
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
-              const settledNum = target?.invoiceNumber || '';
-              const settledParty = target?.partyName || '';
+              const settledNum = target.invoiceNumber;
+              const settledParty = target.partyName;
               setInvoices((prev) =>
                 prev.map((inv) => {
                   if (inv.id !== id) return inv;
@@ -1049,34 +1234,42 @@ export default function AuthenticatedAppShell({
                   };
                 })
               );
-              if (target && totalPaidNow > 0) {
+              if (totalPaidNow > 0) {
                 const stl = buildInvoiceSettlementJournal({
                   invoice: target,
                   cashIrr,
                   bankIrr,
                   chequeIrr,
                   docNumber: generateNextDocNumber(journals),
+                  effectiveDate: settleDate,
+                  accountMapping: company.autoAccountMapping,
                 });
                 if (stl) setJournals((prev) => [stl, ...prev]);
               }
               if (chequeIrr > 0) {
+                const isOutgoing =
+                  target.invoiceType === 'purchase' || target.invoiceType === 'sale_return';
                 setCheques((prev) => [
                   {
-                    id: `chk-mix-${Date.now()}`,
+                    id: `chk-mix-${target.id}-${Date.now()}`,
                     chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
-                    party: settledParty || 'مشتری',
+                    party: settledParty || 'طرف حساب',
                     bank: 'بانک ملت',
-                    dueDate: getTodayShamsi(),
+                    dueDate: settleDate,
                     amount: chequeIrr,
-                    type: 'دریافتنی',
+                    type: isOutgoing ? 'پرداختنی' : 'دریافتنی',
                     status: 'در جریان',
+                    linkedInvoiceNumber: settledNum,
+                    notes: `مرتبط با فاکتور ${settledNum}`,
                   },
                   ...prev,
                 ]);
               }
-              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`);
+              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`, {
+                entityRef: settledNum,
+              });
               playAudioCue('success', audioEnabled);
-              showToast(`تسویه ترکیبی و سند خزانه برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
+              showToast(`تسویه ترکیبی و سند خزانه برای ${settledNum} ثبت شد.`, undoSnap);
             }}
             onConvertProformaToSale={(inv) => {
               const nextNum = generateNextInvoiceNumber(
@@ -1981,24 +2174,36 @@ export default function AuthenticatedAppShell({
               showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
             onCloseFiscalYear={(nextYear) => {
-              handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
-              const closing = computeFiscalYearClosing({
-                journals,
-                company,
-                nextFiscalYear: nextYear,
-                closingDocNumber: `CLOSE-${company.fiscalYear}-9999`,
-                openingDocNumber: `OPEN-${nextYear}-0001`,
-              });
-              setCompany((prev) => ({ ...prev, fiscalYear: nextYear }));
+              const prevYear = company.fiscalYear;
+              let closing: ReturnType<typeof computeFiscalYearClosing>;
+              try {
+                closing = computeFiscalYearClosing({
+                  journals,
+                  company,
+                  nextFiscalYear: nextYear,
+                  closingDocNumber: `CLOSE-${prevYear}-9999`,
+                  openingDocNumber: `OPEN-${nextYear}-0001`,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'خطا در بستن سال مالی.');
+                return;
+              }
+              handleCreateSnapshot(`قبل از بستن سال مالی ${prevYear}`);
+              setCompany((prev) => ({
+                ...prev,
+                fiscalYear: nextYear,
+                closedFiscalYears: Array.from(new Set([...(prev.closedFiscalYears ?? []), prevYear])),
+              }));
               setJournals((prev) => [closing.openingNextYearVoucher, closing.closingTempVoucher, ...prev]);
               appendAudit(
                 'بستن حساب‌های موقت و افتتاح سال جدید',
                 'عملیات پایان سال',
-                `انتقال از ${company.fiscalYear} به ${nextYear} (${toPersianDigits(closing.summary.tempAccountsClosed)} حساب موقت بسته شد)`
+                `انتقال از ${prevYear} به ${nextYear} (${toPersianDigits(closing.summary.tempAccountsClosed)} حساب موقت بسته شد)`
               );
               playAudioCue('success', audioEnabled);
               showToast(
-                `حساب‌های موقت سال ${toPersianDigits(company.fiscalYear)} بسته شد و سند افتتاحیه سال ${toPersianDigits(nextYear)} صادر گردید.`
+                `حساب‌های موقت سال ${toPersianDigits(prevYear)} بسته شد و سند افتتاحیه سال ${toPersianDigits(nextYear)} صادر گردید.`
               );
             }}
             dyeLots={dyeLots}
@@ -2189,7 +2394,8 @@ export default function AuthenticatedAppShell({
       </div>
 
       <FloatingBottomActions
-        onOpenAi={() => setAiAssistantOpen(true)}
+        aiOpen={aiAssistantOpen}
+        onOpenAi={() => setAiAssistantOpen((v) => !v)}
         onOpenNewInvoice={() => {
           if (!userPrefs.permissions.canIssueInvoice) {
             showToast('شما مجوز صدور فاکتور جدید را ندارید.');
@@ -2333,9 +2539,22 @@ export default function AuthenticatedAppShell({
             showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
             return;
           }
+          const validation = validateJournalForPosting({
+            entry,
+            accounts,
+            lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+            requirePartyDimensions: Boolean(company.requirePartyDimensions),
+          });
+          if (!validation.valid) {
+            playAudioCue('warning', audioEnabled);
+            showToast(validation.errors[0]);
+            return;
+          }
           const nextJ = [entry, ...journals];
           setJournals(nextJ);
-          appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
+          appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`, {
+            entityRef: entry.docNumber,
+          });
           recordOfflineMutationAndBroadcast(
             'journals',
             `ثبت سند ${entry.docNumber}`,

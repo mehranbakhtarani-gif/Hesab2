@@ -2,6 +2,7 @@ import { Icon } from './Icon';
 import React, { useEffect, useRef, useState } from 'react';
 
 interface FloatingBottomActionsProps {
+  aiOpen?: boolean;
   onOpenAi: () => void;
   onOpenNewInvoice: () => void;
   onOpenNewJournal: () => void;
@@ -10,6 +11,7 @@ interface FloatingBottomActionsProps {
 }
 
 export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
+  aiOpen = false,
   onOpenAi,
   onOpenNewInvoice,
   onOpenNewJournal,
@@ -126,16 +128,21 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
         </button>
       </div>
 
-      {/* Bottom-End: Circular Mascot AI Assistant Button (Desktop only — integrated in bottom dock on mobile & tablet) */}
-      <div className="hidden lg:block fixed bottom-5 end-5 z-[65] no-print">
+      {/* Bottom-End: Circular AI Assistant Button (Desktop only — hides while docked popup is open) */}
+      <div
+        className={`hidden lg:block fixed bottom-5 end-5 z-[65] no-print transition-[opacity,transform] duration-200 ${
+          aiOpen ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'
+        }`}
+      >
         <button
           type="button"
           onClick={onOpenAi}
-          aria-label="دستیار هوشمند ماسکت"
-          title="دستیار هوشمند ماسکت (Ctrl+J)"
-          className="group flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-600 text-white shadow-xl hover:scale-105 active:scale-95 transition-transform cursor-pointer border border-white/35"
+          aria-label="دستیار هوشمند"
+          aria-expanded={aiOpen}
+          title="دستیار هوشمند (Ctrl+J)"
+          className="group flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl shadow-emerald-950/20 hover:scale-105 active:scale-95 transition-transform cursor-pointer border border-white/20"
         >
-          <Icon name="smart_toy" className="w-[24px] h-[24px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true" />
+          <Icon name="auto_awesome" className="w-[22px] h-[22px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true" />
         </button>
       </div>
     </>

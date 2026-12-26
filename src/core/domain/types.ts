@@ -88,16 +88,27 @@ export interface JournalEntry {
   accountName: string;
   costCenter?: string;
   partyName?: string;
+  projectCode?: string;
   voucherType?: VoucherType;
   debit: number;
   credit: number;
   status: 'قطعی' | 'پیش‌نویس';
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
+  approvedAt?: string;
   reference?: string;
+  attachments?: string[];
+  isClosingEntry?: boolean;
+  isOpeningEntry?: boolean;
+  reversalOfDocNumber?: string;
   lineItems?: {
     accountCode: string;
     accountName: string;
     description: string;
     partyName?: string;
+    itemSku?: string;
+    costCenter?: string;
+    projectCode?: string;
     debit: number;
     credit: number;
   }[];
@@ -134,6 +145,8 @@ export interface InvoiceItem {
   sku: string;
   productName: string;
   lotNumber?: string;
+  sourceDocRef?: string;
+  originalUnitCostIrr?: number;
   cartonCount?: number;
   bobbinCount?: number;
   quantity: number;
@@ -182,6 +195,12 @@ export interface InvoiceRecord {
   sentAt?: string;
   sentVia?: string;
   paymentAccountId?: string;
+  paymentChannel?: 'cash' | 'bank' | 'cheque' | 'split' | 'credit';
+  referenceInvoiceNumber?: string;
+  moadianSubmissionStatus?: 'draft' | 'queued' | 'sent' | 'confirmed' | 'rejected';
+  moadianReferenceNumber?: string;
+  moadianConfirmedAt?: string;
+  moadianError?: string;
   landedCosts?: {
     freightIrr: number;
     unloadingIrr: number;
@@ -264,6 +283,13 @@ export interface EmployeeRecord {
   housingAllowanceIrr: number;
   groceryBonusIrr: number;
   childrenCount: number;
+  overtimeHours?: number;
+  leaveDaysUsed?: number;
+  absenceDays?: number;
+  loanInstallmentDeductionIrr?: number;
+  advanceDeductionIrr?: number;
+  otherBenefitsIrr?: number;
+  taxExemptionOverrideIrr?: number;
   active: boolean;
 }
 
@@ -322,11 +348,22 @@ export interface ChequeItem {
   notes?: string;
   amount: number;
   type: 'دریافتنی' | 'پرداختنی';
-  status: 'نزد صندوق' | 'سررسید نزدیک' | 'در جریان' | 'پاس شده' | 'خرج شده' | 'برگشتی';
+  status:
+    | 'نزد صندوق'
+    | 'سررسید نزدیک'
+    | 'در جریان'
+    | 'پاس شده'
+    | 'خرج شده'
+    | 'برگشتی'
+    | 'تضمینی'
+    | 'تنزیل شده'
+    | 'باطل شده';
   endorsedToParty?: string;
   endorsedToPartyCode?: string;
   depositBankAccountId?: string;
   depositBankName?: string;
+  linkedInvoiceNumber?: string;
+  discountFeeIrr?: number;
   reminderDaysBefore?: number;
 }
 
@@ -336,10 +373,15 @@ export interface FixedAsset {
   name: string;
   category: 'ماشین‌آلات انبار' | 'ساختمان و سوله' | 'تجهیزات IT' | 'ناوگان حمل‌ونقل';
   acquisitionDate: string;
+  inServiceDate?: string;
   cost: number;
+  salvageValue?: number;
   accumulatedDepreciation: number;
   usefulLifeYears: number;
-  method: 'خط مستقیم' | 'نزولی';
+  decliningRatePct?: number;
+  method: 'خط مستقیم' | 'نزولی' | 'نزولی مضاعف';
+  location?: string;
+  costCenter?: string;
   status: 'فعال' | 'مستهلک کامل' | 'خارج از رده';
 }
 
@@ -427,6 +469,9 @@ export interface AuditLogEntry {
   action: string;
   module: string;
   details: string;
+  entityRef?: string;
+  beforeSnapshot?: Record<string, unknown>;
+  afterSnapshot?: Record<string, unknown>;
 }
 
 export interface NotificationItem {
@@ -529,12 +574,48 @@ export interface InvoicePrintSettings {
   showTaxQrBox: boolean;
 }
 
+export interface AutoAccountMapping {
+  cash?: string;
+  pettyCash?: string;
+  bank?: string;
+  pos?: string;
+  chequeReceivable?: string;
+  chequeInTransit?: string;
+  chequePayable?: string;
+  ar?: string;
+  ap?: string;
+  inventory?: string;
+  rawMaterialsInventory?: string;
+  finishedGoodsInventory?: string;
+  fixedAssets?: string;
+  accumulatedDepreciation?: string;
+  vatSale?: string;
+  vatPurchase?: string;
+  revenue?: string;
+  salesReturn?: string;
+  cogs?: string;
+  wasteExpense?: string;
+  freightExpense?: string;
+  payrollExpense?: string;
+  payrollPayable?: string;
+  socialInsurancePayable?: string;
+  salaryTaxPayable?: string;
+  depreciationExpense?: string;
+  bankFeeExpense?: string;
+  retainedEarnings?: string;
+  capital?: string;
+  openingEquity?: string;
+  discountFeeExpense?: string;
+}
+
 export interface CompanySettings {
   companyName: string;
   nationalId: string;
   economicCode: string;
   registrationNumber: string;
   fiscalYear: string;
+  fiscalYearEndDate?: string;
+  closedFiscalYears?: string[];
   taxRate: number;
   invoicePrefix: string;
   moadianMemoryId: string;
@@ -543,6 +624,9 @@ export interface CompanySettings {
   bankInfo: string;
   inventoryCostingMethod?: 'fifo' | 'weighted_avg';
   lockedPeriodUntilShamsi?: string;
+  allowNegativeInventory?: boolean;
+  requirePartyDimensions?: boolean;
+  autoAccountMapping?: AutoAccountMapping;
 }
 
 export type RenderQualityMode = 'max_quality' | 'max_performance';

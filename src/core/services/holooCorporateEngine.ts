@@ -3,6 +3,10 @@ import {
   normalizeDigitsToAscii,
   toPersianDigits,
 } from '../domain/accountingData';
+import {
+  isShamsiDateLocked,
+  normalizeShamsiDatePadded,
+} from '../domain/accountingPrimitives';
 import type {
   CashAccountKind,
   CashAccountRecord,
@@ -493,13 +497,7 @@ export function isDateInLockedPeriod(
   dateShamsi: string,
   lockedUntilShamsi?: string
 ): boolean {
-  if (!lockedUntilShamsi || !lockedUntilShamsi.trim()) return false;
-  const d = normalizeDigitsToAscii(dateShamsi || '').trim();
-  const lock = normalizeDigitsToAscii(lockedUntilShamsi).trim();
-  if (!/^\d{4}\/\d{2}\/\d{2}$/.test(d) || !/^\d{4}\/\d{2}\/\d{2}$/.test(lock)) {
-    return false;
-  }
-  return d <= lock;
+  return isShamsiDateLocked(dateShamsi, lockedUntilShamsi);
 }
 
 /* ============================================================================
@@ -613,46 +611,66 @@ export function buildPartyStatement(params: {
   journals: JournalEntry[];
   fromDate?: string;
   toDate?: string;
+  glOnly?: boolean;
+  includeDrafts?: boolean;
 }): PartyStatementResult {
-  const { party, invoices, journals, fromDate, toDate } = params;
-  const fromNorm = fromDate ? normalizeDigitsToAscii(fromDate).trim() : '';
-  const toNorm = toDate ? normalizeDigitsToAscii(toDate).trim() : '';
+  const {
+    party,
+    invoices,
+    journals,
+    fromDate,
+    toDate,
+    glOnly = false,
+    includeDrafts = false,
+  } = params;
+  const fromNorm = fromDate ? normalizeShamsiDatePadded(fromDate) : '';
+  const toNorm = toDate ? normalizeShamsiDatePadded(toDate) : '';
+  const partyNameTrim = party.name.trim();
 
   const rawEvents: Array<{ date: string; docNumber: string; source: 'invoice' | 'journal'; description: string; debit: number; credit: number }> = [];
 
-  for (const inv of invoices) {
-    if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
-    if (inv.partyName.trim() !== party.name.trim()) continue;
-    const isSale = inv.invoiceType === 'sale';
-    const isSaleReturn = inv.invoiceType === 'sale_return';
-    const isPurchase = inv.invoiceType === 'purchase';
-    const isPurchaseReturn = inv.invoiceType === 'purchase_return';
+  if (!glOnly) {
+    for (const inv of invoices) {
+      if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
+      if (inv.partyName.trim() !== partyNameTrim) continue;
+      const isSale = inv.invoiceType === 'sale';
+      const isSaleReturn = inv.invoiceType === 'sale_return';
+      const isPurchase = inv.invoiceType === 'purchase';
+      const isPurchaseReturn = inv.invoiceType === 'purchase_return';
 
-    rawEvents.push({
-      date: inv.date,
-      docNumber: inv.invoiceNumber,
-      source: 'invoice',
-      description:
-        isSale
-          ? `فاکتور فروش ${inv.invoiceNumber}`
-          : isSaleReturn
-          ? `برگشت از فروش ${inv.invoiceNumber}`
-          : isPurchase
-          ? `فاکتور خرید ${inv.invoiceNumber}`
-          : isPurchaseReturn
-          ? `برگشت از خرید ${inv.invoiceNumber}`
-          : `فاکتور ${inv.invoiceNumber}`,
-      debit: isSale || isPurchaseReturn ? Math.round(inv.amount) : 0,
-      credit: isPurchase || isSaleReturn ? Math.round(inv.amount) : 0,
-    });
+      rawEvents.push({
+        date: inv.date,
+        docNumber: inv.invoiceNumber,
+        source: 'invoice',
+        description:
+          isSale
+            ? `فاکتور فروش ${inv.invoiceNumber}`
+            : isSaleReturn
+            ? `برگشت از فروش ${inv.invoiceNumber}`
+            : isPurchase
+            ? `فاکتور خرید ${inv.invoiceNumber}`
+            : isPurchaseReturn
+            ? `برگشت از خرید ${inv.invoiceNumber}`
+            : `فاکتور ${inv.invoiceNumber}`,
+        debit: isSale || isPurchaseReturn ? Math.round(inv.amount) : 0,
+        credit: isPurchase || isSaleReturn ? Math.round(inv.amount) : 0,
+      });
+    }
   }
 
   for (const j of journals) {
-    if (j.voucherType === 'فروش' || j.voucherType === 'خرید') continue; // invoices already listed
+    if (!includeDrafts && j.status === 'پیش‌نویس') continue;
+    if (!glOnly && (j.voucherType === 'فروش' || j.voucherType === 'خرید')) continue;
     if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
       for (const line of j.lineItems) {
-        if ((line.partyName ?? '').trim() !== party.name.trim()) continue;
-        if (line.accountCode === '10401' || line.accountCode === '30101') {
+        const lineParty = (line.partyName || j.partyName || '').trim();
+        if (lineParty !== partyNameTrim) continue;
+        const code = normalizeDigitsToAscii(line.accountCode || '').trim();
+        if (
+          code === '10401' ||
+          code === '30101' ||
+          (glOnly && (code === '10402' || code === '30601' || code === '30402'))
+        ) {
           rawEvents.push({
             date: j.date,
             docNumber: j.docNumber,
@@ -667,14 +685,14 @@ export function buildPartyStatement(params: {
   }
 
   rawEvents.sort((a, b) =>
-    normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en')
+    normalizeShamsiDatePadded(a.date).localeCompare(normalizeShamsiDatePadded(b.date), 'en')
   );
 
   let opening = Math.round(party.openingBalance || 0);
   const inRange: typeof rawEvents = [];
 
   for (const ev of rawEvents) {
-    const d = normalizeDigitsToAscii(ev.date).trim();
+    const d = normalizeShamsiDatePadded(ev.date);
     if (fromNorm && d < fromNorm) {
       opening += ev.debit - ev.credit;
       continue;

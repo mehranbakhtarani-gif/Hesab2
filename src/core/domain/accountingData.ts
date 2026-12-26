@@ -995,36 +995,74 @@ export function calculateInvoiceTotals(params: {
   vatAmount: number;
   grandTotal: number;
   foreignAmount?: number;
+  vatByRate?: Array<{ ratePct: number; taxableBase: number; vatAmount: number }>;
 } {
+  const extraDiscPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
   let subtotal = 0;
   let lineDiscountTotal = 0;
+  const lineBases: Array<{ netAfterLineDisc: number; vatPct: number }> = [];
+
   for (const item of params.items) {
     const qty = Math.max(0, Number(item.quantity) || 0);
     const price = Math.max(0, Number(item.unitPrice) || 0);
     const rawLine = Math.round(qty * price);
     const discPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
     const lineDisc = Math.round((rawLine * discPct) / 100);
+    const netAfterLineDisc = Math.max(0, rawLine - lineDisc);
     subtotal += rawLine;
     lineDiscountTotal += lineDisc;
+    const lineVatPct =
+      params.vatRateOverridePct !== undefined
+        ? Math.max(0, Number(params.vatRateOverridePct) || 0)
+        : Math.max(0, Number(item.vatPct ?? 0));
+    lineBases.push({ netAfterLineDisc, vatPct: lineVatPct });
   }
+
   const afterLineDisc = Math.max(0, subtotal - lineDiscountTotal);
-  const extraDiscPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
   const extraDisc = Math.round((afterLineDisc * extraDiscPct) / 100);
   const totalDiscount = lineDiscountTotal + extraDisc;
   const taxableBase = Math.max(0, subtotal - totalDiscount);
-  const vatRate =
-    params.vatRateOverridePct !== undefined
-      ? Math.max(0, params.vatRateOverridePct)
-      : params.items[0]?.vatPct ?? 10;
-  const vatAmount = Math.round((taxableBase * vatRate) / 100);
+
+  // Allocate invoice-level extra discount proportionally across lines so per-line VAT sums match exactly
+  let remainingExtraDisc = extraDisc;
+  let vatAmount = 0;
+  const rateBuckets = new Map<number, { taxableBase: number; vatAmount: number }>();
+
+  for (let i = 0; i < lineBases.length; i += 1) {
+    const lb = lineBases[i];
+    const lineShareDisc =
+      afterLineDisc > 0 && extraDisc > 0
+        ? i === lineBases.length - 1
+          ? remainingExtraDisc
+          : Math.min(
+              remainingExtraDisc,
+              Math.round((extraDisc * lb.netAfterLineDisc) / afterLineDisc)
+            )
+        : 0;
+    remainingExtraDisc = Math.max(0, remainingExtraDisc - lineShareDisc);
+    const lineTaxable = Math.max(0, lb.netAfterLineDisc - lineShareDisc);
+    const lineVat = Math.round((lineTaxable * lb.vatPct) / 100);
+    vatAmount += lineVat;
+
+    const bucket = rateBuckets.get(lb.vatPct) ?? { taxableBase: 0, vatAmount: 0 };
+    bucket.taxableBase += lineTaxable;
+    bucket.vatAmount += lineVat;
+    rateBuckets.set(lb.vatPct, bucket);
+  }
+
   const grandTotal = taxableBase + vatAmount;
   const rate = params.exchangeRate && params.exchangeRate > 1 ? params.exchangeRate : undefined;
+  const vatByRate = Array.from(rateBuckets.entries())
+    .map(([ratePct, v]) => ({ ratePct, taxableBase: v.taxableBase, vatAmount: v.vatAmount }))
+    .sort((a, b) => a.ratePct - b.ratePct);
+
   return {
     subtotal,
     discountAmount: totalDiscount,
     vatAmount,
     grandTotal,
     foreignAmount: rate ? Number((grandTotal / rate).toFixed(2)) : undefined,
+    vatByRate,
   };
 }
 
