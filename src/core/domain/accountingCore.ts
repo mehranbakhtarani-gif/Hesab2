@@ -67,6 +67,15 @@ export {
   buildBankReconciliationAdjustmentJournal,
 } from './accountingBankReconcile';
 
+export function normalizeAndValidateSayadiId(raw?: string): string | undefined {
+  const cleaned = normalizeDigitsToAscii(raw ?? '').replace(/[\s\-_]+/g, '').trim();
+  if (!cleaned) return undefined;
+  if (!/^\d{16}$/.test(cleaned)) {
+    throw new Error('شناسه صیادی چک باید دقیقاً ۱۶ رقم عددی معتبر باشد.');
+  }
+  return cleaned;
+}
+
 /* ============================================================================
  * 1. FIFO INVENTORY LOT & COGS ENGINE
  * ============================================================================ */
@@ -1419,6 +1428,10 @@ export function prepareInvoiceIssueWithSettlement(params: {
 
   const isOutgoingCheque =
     finalInvoice.invoiceType === 'purchase' || finalInvoice.invoiceType === 'sale_return';
+  const validatedSayadiId =
+    paidChequeIrr > 0
+      ? normalizeAndValidateSayadiId(initialSettlement.chequeSayadiId)
+      : undefined;
   const newCheque: ChequeItem | null =
     paidChequeIrr > 0
       ? {
@@ -1426,7 +1439,7 @@ export function prepareInvoiceIssueWithSettlement(params: {
           chequeNumber:
             initialSettlement.chequeNumber?.trim() ||
             `CHK-${String(Date.now()).slice(-5)}`,
-          sayadiId: `1404${String(100000000000 + (Date.now() % 899999999999)).slice(0, 12)}`,
+          sayadiId: validatedSayadiId,
           party: finalInvoice.partyName,
           bank: initialSettlement.chequeBank?.trim() || 'بانک ملت',
           dueDate: initialSettlement.chequeDueDate?.trim() || finalInvoice.dueDate || getTodayShamsi(),
@@ -1893,11 +1906,6 @@ export function buildPayrollRunJournal(params: {
     lineItems: lines,
   };
 }
-
-/* ============================================================================
- * 3. MOADIAN VALIDATION & BATCH TPIS-V2 PAYLOAD GENERATOR
- * Extracted to ./accountingMoadian.ts and re-exported at top of this file.
- * ============================================================================ */
 
 /* ============================================================================
  * 4. LIVE TRIAL BALANCE & REAL FISCAL YEAR CLOSING ENGINE
@@ -4345,7 +4353,7 @@ export function computeSmartRiskAlerts(params: {
 }
 
 export async function hashOperatorPin(pin: string): Promise<string> {
-  const clean = pin.trim();
+  const clean = normalizeDigitsToAscii(pin).trim();
   if (!clean) return '';
   if (typeof crypto !== 'undefined' && crypto.subtle) {
     const data = new TextEncoder().encode(`bh-pin-v1:${clean}`);
@@ -4758,10 +4766,12 @@ export function buildSimpleCashflowEntry(params: {
   let newCheque: ChequeItem | undefined;
   if (effectiveChannel === 'cheque' && (input.kind === 'receipt_from_party' || input.kind === 'payment_to_party')) {
     const chkNo = (input.chequeNumber || '').trim() || `CHK-${String(Date.now()).slice(-5)}`;
+    const explicitSayadi = normalizeAndValidateSayadiId(input.chequeSayadiId);
+    const digitsOnlyChkNo = normalizeDigitsToAscii(chkNo).replace(/[\s\-_]+/g, '');
     newCheque = {
       id: `chk-cf-${Date.now()}`,
       chequeNumber: chkNo,
-      sayadiId: normalizeDigitsToAscii(chkNo).length >= 16 ? normalizeDigitsToAscii(chkNo) : undefined,
+      sayadiId: explicitSayadi ?? (/^\d{16}$/.test(digitsOnlyChkNo) ? digitsOnlyChkNo : undefined),
       party: partyName || 'طرف‌حساب',
       bank: (input.chequeBank || 'بانک ملت').trim(),
       issueDate: dateStr,

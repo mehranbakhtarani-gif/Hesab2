@@ -188,8 +188,8 @@ export const TimeMachineModal: React.FC<{
               وضعیت زنده فعلی: {toPersianDigits(currentJournalsCount)} سند حسابداری و {toPersianDigits(currentInvoicesCount)} فاکتور
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -328,8 +328,8 @@ export const SystemHealthModal: React.FC<{
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">پایش سلامت سیستم، گاوصندوق IndexedDB و سخت‌افزار</h2>
-          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -573,8 +573,8 @@ export const OnboardingTourModal: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">تور راهنمای تعاملی بیلیون حساب</h2>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
         <div className="p-4 rounded-xl bg-indigo-600/10 border border-indigo-500/20 space-y-2">
@@ -688,8 +688,8 @@ export const MobileQuickEntryModal: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">ثبت سریع تک‌دستی (Mobile Quick Entry)</h2>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 

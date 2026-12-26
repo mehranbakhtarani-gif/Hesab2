@@ -1132,7 +1132,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 <input
                   ref={partyFileRef}
                   type="file"
-                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  accept=".xlsx,.csv,.tsv,.txt"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
@@ -1146,8 +1146,10 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                       } else {
                         onNotify('فایل انتخابی ردیف معتبری ندارد.');
                       }
-                    } catch {
-                      onNotify('خطا در خواندن فایل انتخابی.');
+                    } catch (err) {
+                      onNotify(
+                        err instanceof Error && err.message ? err.message : 'خطا در خواندن فایل انتخابی.'
+                      );
                     }
                   }}
                 />

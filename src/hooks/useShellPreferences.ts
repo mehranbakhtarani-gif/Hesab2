@@ -15,16 +15,16 @@ export function useShellPreferences() {
 
   const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
     try {
-      return window.localStorage.getItem('bh_nav_layout_mode_v2') === 'topbar' ? 'topbar' : 'rail';
+      return window.localStorage.getItem('bh_nav_layout_mode_v3') === 'rail' ? 'rail' : 'topbar';
     } catch {
-      return 'rail';
+      return 'topbar';
     }
   });
   const toggleNavLayoutMode = useCallback(() => {
     setNavLayoutMode((prev) => {
       const next = prev === 'rail' ? 'topbar' : 'rail';
       try {
-        window.localStorage.setItem('bh_nav_layout_mode_v2', next);
+        window.localStorage.setItem('bh_nav_layout_mode_v3', next);
       } catch {
         // ignore storage failure
       }

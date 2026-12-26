@@ -21,7 +21,9 @@ import {
   computeAbcProductAnalysis,
   computeAccountReview,
   computeCashFlowStatement,
+  computeFloatingTafsilSummary,
   computePartySummaries,
+  TafsilAxis,
 } from '../../core/services/enterpriseEngines';
 import {
   buildElementImageBlob,
@@ -164,13 +166,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     dateFrom !== '1404/01/01' ||
     dateTo !== '1404/12/29';
 
-  // Moroor drill-down state
-  const [moroorLevel, setMoroorLevel] = useState<'group' | 'kol' | 'moein'>('group');
+  // Moroor drill-down state (گروه -> کل -> معین -> تفصیلی شناور سه‌محوره)
+  const [moroorLevel, setMoroorLevel] = useState<'group' | 'kol' | 'moein' | 'tafsili'>('group');
   const [moroorParent, setMoroorParent] = useState<string | undefined>(undefined);
+  const [tafsilAxis, setTafsilAxis] = useState<TafsilAxis>('party');
 
-  // Account ledger state (supports both کل 3-digit & معین 5-digit)
+  // Account ledger state (supports کل 3-digit, معین 5-digit, and 3-axis floating tafsil filters)
   const [ledgerLevel, setLedgerLevel] = useState<'moein' | 'kol'>('moein');
   const [ledgerAccountCode, setLedgerAccountCode] = useState('10401');
+  const [ledgerPartyFilter, setLedgerPartyFilter] = useState('');
+  const [ledgerCostCenterFilter, setLedgerCostCenterFilter] = useState('');
+  const [ledgerProjectFilter, setLedgerProjectFilter] = useState('');
 
   // Party ledger toggle
   const [includePartyCheques, setIncludePartyCheques] = useState(true);
@@ -241,9 +247,49 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const moroorRows = useMemo(
-    () => computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
+    () =>
+      moroorLevel === 'tafsili'
+        ? []
+        : computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
     [accounts, filteredTrialRows, moroorLevel, moroorParent]
   );
+
+  const floatingTafsilRows = useMemo(
+    () =>
+      moroorLevel === 'tafsili'
+        ? computeFloatingTafsilSummary(journals, {
+            axis: tafsilAxis,
+            accountPrefix: moroorParent,
+            includeDrafts,
+            dateFrom,
+            dateTo,
+          })
+        : [],
+    [moroorLevel, journals, tafsilAxis, moroorParent, includeDrafts, dateFrom, dateTo]
+  );
+
+  const ledgerTafsilOptions = useMemo(() => {
+    const partiesSet = new Set<string>();
+    const ccSet = new Set<string>();
+    const projSet = new Set<string>();
+    for (const p of parties) {
+      if (p.name?.trim()) partiesSet.add(p.name.trim());
+    }
+    for (const j of journals) {
+      if (j.partyName?.trim()) partiesSet.add(j.partyName.trim());
+      if (j.costCenter?.trim()) ccSet.add(j.costCenter.trim());
+      for (const ln of j.lineItems ?? []) {
+        if (ln.partyName?.trim()) partiesSet.add(ln.partyName.trim());
+        if (ln.costCenter?.trim()) ccSet.add(ln.costCenter.trim());
+        if (ln.projectCode?.trim()) projSet.add(ln.projectCode.trim());
+      }
+    }
+    return {
+      parties: Array.from(partiesSet).sort((a, b) => a.localeCompare(b, 'fa')),
+      costCenters: Array.from(ccSet).sort((a, b) => a.localeCompare(b, 'fa')),
+      projects: Array.from(projSet).sort((a, b) => a.localeCompare(b, 'fa')),
+    };
+  }, [journals, parties]);
 
   const partySummaries = useMemo(
     () => computePartySummaries(parties, filteredInvoices, filteredJournals),
@@ -329,6 +375,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       return ledgerLevel === 'kol' ? c.startsWith(prefix) : c === prefix;
     };
 
+    const partyFilterNorm = normalizeFuzzyText(ledgerPartyFilter);
+    const ccFilterNorm = normalizeFuzzyText(ledgerCostCenterFilter);
+    const projFilterNorm = normalizeFuzzyText(ledgerProjectFilter);
+
     let openingNet = 0;
     const events: Array<{
       id: string;
@@ -336,6 +386,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       date: string;
       description: string;
       partyName?: string;
+      costCenter?: string;
+      projectCode?: string;
       accountCode: string;
       debit: number;
       credit: number;
@@ -352,6 +404,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               accountCode: l.accountCode,
               description: l.description || j.description,
               partyName: l.partyName || j.partyName,
+              costCenter: l.costCenter || j.costCenter,
+              projectCode: l.projectCode,
               debit: Math.round(l.debit || 0),
               credit: Math.round(l.credit || 0),
             }))
@@ -361,6 +415,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 accountCode: j.accountCode,
                 description: j.description,
                 partyName: j.partyName,
+                costCenter: j.costCenter,
+                projectCode: undefined,
                 debit: Math.round(j.debit || 0),
                 credit: Math.round(j.credit || 0),
               },
@@ -368,6 +424,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
       for (const ls of lineSources) {
         if (!matchesCode(ls.accountCode)) continue;
+        if (partyFilterNorm && !normalizeFuzzyText(ls.partyName || '').includes(partyFilterNorm)) continue;
+        if (ccFilterNorm && !normalizeFuzzyText(ls.costCenter || '').includes(ccFilterNorm)) continue;
+        if (projFilterNorm && !normalizeFuzzyText(ls.projectCode || '').includes(projFilterNorm)) continue;
+
         if (j.isOpeningEntry || (fromNorm && jDateNorm && jDateNorm < fromNorm)) {
           openingNet += ls.debit - ls.credit;
           continue;
@@ -379,6 +439,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           date: j.date,
           description: ls.description,
           partyName: ls.partyName,
+          costCenter: ls.costCenter,
+          projectCode: ls.projectCode,
           accountCode: ls.accountCode,
           debit: ls.debit,
           credit: ls.credit,
@@ -408,7 +470,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       closingNet: running,
       rows,
     };
-  }, [journals, ledgerAccountCode, ledgerLevel, includeDrafts, dateFrom, dateTo]);
+  }, [
+    journals,
+    ledgerAccountCode,
+    ledgerLevel,
+    ledgerPartyFilter,
+    ledgerCostCenterFilter,
+    ledgerProjectFilter,
+    includeDrafts,
+    dateFrom,
+    dateTo,
+  ]);
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
@@ -1012,7 +1084,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {reportKind === 'moroor' && (
           <div className="space-y-3 text-[12px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1039,20 +1111,191 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 >
                   سطح معین
                 </button>
-              </div>
-              {moroorParent && (
+                <span>›</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMoroorLevel('group');
-                    setMoroorParent(undefined);
-                  }}
-                  className="text-light-primary font-semibold cursor-pointer"
+                  onClick={() => setMoroorLevel('tafsili')}
+                  className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${moroorLevel === 'tafsili' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}
                 >
-                  بازگشت به ریشه کدینگ
+                  سطح تفصیلی شناور
                 </button>
-              )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {moroorLevel === 'tafsili' && (
+                  <div className="inline-flex rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+                    {(
+                      [
+                        { id: 'party', label: 'طرف‌حساب' },
+                        { id: 'costCenter', label: 'مرکز هزینه' },
+                        { id: 'project', label: 'پروژه / قرارداد' },
+                      ] as { id: TafsilAxis; label: string }[]
+                    ).map((ax) => (
+                      <button
+                        key={ax.id}
+                        type="button"
+                        onClick={() => setTafsilAxis(ax.id)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                          tafsilAxis === ax.id
+                            ? 'bg-light-tertiary text-white'
+                            : 'bg-light-surface-container-low dark:bg-dark-surface-container'
+                        }`}
+                      >
+                        {ax.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {moroorParent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoroorLevel('group');
+                      setMoroorParent(undefined);
+                    }}
+                    className="text-light-primary font-semibold cursor-pointer"
+                  >
+                    بازگشت به ریشه کدینگ ({moroorParent})
+                  </button>
+                )}
+              </div>
             </div>
+
+            {moroorLevel === 'tafsili' ? (
+              <>
+                <div className="md:hidden space-y-2.5">
+                  {floatingTafsilRows.map((t) => (
+                    <div key={t.tafsilKey} className="bh-mobile-card text-[12px]">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (moroorParent) {
+                              setLedgerLevel(moroorParent.length <= 3 ? 'kol' : 'moein');
+                              setLedgerAccountCode(moroorParent);
+                            }
+                            const val = t.tafsilLabel === 'ثبت عمومی (بدون تفصیلی)' ? '' : t.tafsilLabel;
+                            setLedgerPartyFilter(tafsilAxis === 'party' ? val : '');
+                            setLedgerCostCenterFilter(tafsilAxis === 'costCenter' ? val : '');
+                            setLedgerProjectFilter(tafsilAxis === 'project' ? val : '');
+                            setReportKind('account_ledger');
+                          }}
+                          className="font-bold text-right hover:text-light-primary cursor-pointer"
+                        >
+                          {t.tafsilLabel}
+                        </button>
+                        <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0">
+                          {toPersianDigits(t.entryCount)} آرتیکل
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <div>
+                          <div className="text-[11px] text-light-on-surface-variant">گردش بدهکار</div>
+                          <div className="font-semibold bh-money bh-debit sensitive-money">{formatMoney(t.turnoverDebit, currencyUnit, false)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[11px] text-light-on-surface-variant">گردش بستانکار</div>
+                          <div className="font-semibold bh-money bh-credit sensitive-money">{formatMoney(t.turnoverCredit, currencyUnit, false)}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-light-on-surface-variant">مانده بدهکار</div>
+                          <div className="font-bold bh-money bh-debit sensitive-money">{formatMoney(t.closingDebit, currencyUnit, false)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[11px] text-light-on-surface-variant">مانده بستانکار</div>
+                          <div className="font-bold bh-money bh-credit sensitive-money">{formatMoney(t.closingCredit, currencyUnit, false)}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {floatingTafsilRows.length === 0 && (
+                    <div className="bh-mobile-card text-center text-light-on-surface-variant py-4">
+                      گردش تفصیلی در این فیلتر یافت نشد.
+                    </div>
+                  )}
+                </div>
+                <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+                  <table className="w-full min-w-[780px] text-start border-collapse">
+                    <thead>
+                      <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                        <th className="py-2 px-2 text-start">
+                          {tafsilAxis === 'party' ? 'تفصیلی طرف‌حساب' : tafsilAxis === 'costCenter' ? 'تفصیلی مرکز هزینه' : 'تفصیلی پروژه / قرارداد'}
+                        </th>
+                        <th className="py-2 px-2 text-center">تعداد آرتیکل</th>
+                        <th className="py-2 px-2 text-end">اول دوره بد</th>
+                        <th className="py-2 px-2 text-end">اول دوره بس</th>
+                        <th className="py-2 px-2 text-end">گردش بد</th>
+                        <th className="py-2 px-2 text-end">گردش بس</th>
+                        <th className="py-2 px-2 text-end">مانده بد</th>
+                        <th className="py-2 px-2 text-end">مانده بس</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                      {floatingTafsilRows.map((t) => (
+                        <tr key={t.tafsilKey} className="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                          <td className="py-2 px-2 text-start">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (moroorParent) {
+                                  setLedgerLevel(moroorParent.length <= 3 ? 'kol' : 'moein');
+                                  setLedgerAccountCode(moroorParent);
+                                }
+                                const val = t.tafsilLabel === 'ثبت عمومی (بدون تفصیلی)' ? '' : t.tafsilLabel;
+                                setLedgerPartyFilter(tafsilAxis === 'party' ? val : '');
+                                setLedgerCostCenterFilter(tafsilAxis === 'costCenter' ? val : '');
+                                setLedgerProjectFilter(tafsilAxis === 'project' ? val : '');
+                                setReportKind('account_ledger');
+                              }}
+                              className="font-semibold hover:text-light-primary cursor-pointer"
+                            >
+                              {t.tafsilLabel}
+                            </button>
+                          </td>
+                          <td className="py-2 px-2 text-center tabular-nums">{toPersianDigits(t.entryCount)}</td>
+                          <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(t.openingDebit, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(t.openingCredit, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(t.turnoverDebit, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(t.turnoverCredit, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end bh-money bh-debit font-semibold sensitive-money">{formatMoney(t.closingDebit, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end bh-money bh-credit font-semibold sensitive-money">{formatMoney(t.closingCredit, currencyUnit, false)}</td>
+                        </tr>
+                      ))}
+                      {floatingTafsilRows.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="py-6 text-center text-light-on-surface-variant">
+                            گردش تفصیلی در بازه و حساب انتخاب‌شده یافت نشد.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/50 dark:bg-dark-surface-container/50">
+                        <td colSpan={2} className="py-2 px-2 text-start">جمع تفصیلی شناور</td>
+                        <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                          {formatMoney(floatingTafsilRows.reduce((s, r) => s + r.openingDebit, 0), currencyUnit, false)}
+                        </td>
+                        <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                          {formatMoney(floatingTafsilRows.reduce((s, r) => s + r.openingCredit, 0), currencyUnit, false)}
+                        </td>
+                        <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                          {formatMoney(floatingTafsilRows.reduce((s, r) => s + r.turnoverDebit, 0), currencyUnit, false)}
+                        </td>
+                        <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                          {formatMoney(floatingTafsilRows.reduce((s, r) => s + r.turnoverCredit, 0), currencyUnit, false)}
+                        </td>
+                        <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                          {formatMoney(floatingTafsilRows.reduce((s, r) => s + r.closingDebit, 0), currencyUnit, false)}
+                        </td>
+                        <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                          {formatMoney(floatingTafsilRows.reduce((s, r) => s + r.closingCredit, 0), currencyUnit, false)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </>
+            ) : (
+            <>
             <div className="md:hidden space-y-2.5">
               {moroorRows.map((r) => (
                 <div key={r.code} className="bh-mobile-card text-[12px]">
@@ -1067,7 +1310,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                           setMoroorLevel('moein');
                           setMoroorParent(r.code);
                         } else {
-                          onSelectAccount(r.code, r.title);
+                          setMoroorLevel('tafsili');
+                          setMoroorParent(r.code);
                         }
                       }}
                       className="font-bold text-right hover:text-light-primary cursor-pointer"
@@ -1134,7 +1378,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                             setMoroorLevel('moein');
                             setMoroorParent(r.code);
                           } else {
-                            onSelectAccount(r.code, r.title);
+                            setMoroorLevel('tafsili');
+                            setMoroorParent(r.code);
                           }
                         }}
                         className="font-semibold hover:text-light-primary cursor-pointer"
@@ -1176,6 +1421,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </tfoot>
             </table>
             </div>
+            </>
+            )}
           </div>
         )}
 
@@ -1223,6 +1470,54 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     </option>
                   ))}
               </select>
+              <select
+                aria-label="فیلتر تفصیلی طرف‌حساب"
+                value={ledgerPartyFilter}
+                onChange={(e) => setLedgerPartyFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+              >
+                <option value="">همه طرف‌حساب‌ها</option>
+                {ledgerTafsilOptions.parties.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              <select
+                aria-label="فیلتر مرکز هزینه"
+                value={ledgerCostCenterFilter}
+                onChange={(e) => setLedgerCostCenterFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+              >
+                <option value="">همه مراکز هزینه</option>
+                {ledgerTafsilOptions.costCenters.map((cc) => (
+                  <option key={cc} value={cc}>{cc}</option>
+                ))}
+              </select>
+              {ledgerTafsilOptions.projects.length > 0 && (
+                <select
+                  aria-label="فیلتر پروژه یا قرارداد"
+                  value={ledgerProjectFilter}
+                  onChange={(e) => setLedgerProjectFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                >
+                  <option value="">همه پروژه‌ها</option>
+                  {ledgerTafsilOptions.projects.map((pr) => (
+                    <option key={pr} value={pr}>{pr}</option>
+                  ))}
+                </select>
+              )}
+              {(ledgerPartyFilter || ledgerCostCenterFilter || ledgerProjectFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLedgerPartyFilter('');
+                    setLedgerCostCenterFilter('');
+                    setLedgerProjectFilter('');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                >
+                  حذف فیلتر تفصیلی
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -1260,6 +1555,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <span className="text-[11px] text-light-on-surface-variant tabular-nums">{r.date}</span>
                   </div>
                   <div className="text-[12px] text-light-on-surface dark:text-dark-on-surface">{r.description}</div>
+                  {(r.partyName || r.costCenter || r.projectCode) && (
+                    <div className="flex flex-wrap gap-1.5 text-[10.5px] text-light-on-surface-variant">
+                      {r.partyName && <span>شخص: {r.partyName}</span>}
+                      {r.costCenter && <span>· مرکز: {r.costCenter}</span>}
+                      {r.projectCode && <span>· پروژه: {r.projectCode}</span>}
+                    </div>
+                  )}
                   <div className="grid grid-cols-3 gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                     <div>
                       <div className="text-[10.5px] text-light-on-surface-variant">بدهکار</div>
@@ -1281,12 +1583,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               ))}
             </div>
             <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-            <table className="w-full min-w-[680px] text-start border-collapse">
+            <table className="w-full min-w-[740px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2 text-start">شماره سند</th>
                   <th className="py-2 px-2 text-start">تاریخ</th>
                   {ledgerLevel === 'kol' && <th className="py-2 px-2 text-start">کد معین</th>}
+                  <th className="py-2 px-2 text-start">تفصیلی شناور</th>
                   <th className="py-2 px-2 text-start">شرح آرتیکل</th>
                   <th className="py-2 px-2 text-end">بدهکار</th>
                   <th className="py-2 px-2 text-end">بستانکار</th>
@@ -1300,6 +1603,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2">—</td>
                     <td className="py-2 px-2">{dateFrom || 'اول دوره'}</td>
                     {ledgerLevel === 'kol' && <td className="py-2 px-2">—</td>}
+                    <td className="py-2 px-2 text-light-on-surface-variant">—</td>
                     <td className="py-2 px-2">مانده نقل از قبل / اول دوره</td>
                     <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{accountLedgerData.openingNet > 0 ? formatMoney(accountLedgerData.openingNet, currencyUnit, false) : '—'}</td>
                     <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{accountLedgerData.openingNet < 0 ? formatMoney(Math.abs(accountLedgerData.openingNet), currencyUnit, false) : '—'}</td>
@@ -1307,12 +1611,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 text-center">{accountLedgerData.openingNet > 0 ? 'بد' : 'بس'}</td>
                   </tr>
                 )}
-                {accountLedgerData.rows.map((r) => (
+                {accountLedgerData.rows.map((r) => {
+                  const tafsilParts = [r.partyName, r.costCenter, r.projectCode].filter(Boolean);
+                  return (
                   <tr key={r.id} className="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
                     <td className="py-2 px-2 font-mono font-bold">{r.docNumber}</td>
                     <td className="py-2 px-2 tabular-nums">{r.date}</td>
                     {ledgerLevel === 'kol' && <td className="py-2 px-2 font-mono text-[11px]">{r.accountCode}</td>}
-                    <td className="py-2 px-2">{r.description}{r.partyName ? ` (${r.partyName})` : ''}</td>
+                    <td className="py-2 px-2 text-[11px] text-light-on-surface-variant">
+                      {tafsilParts.length > 0 ? tafsilParts.join(' · ') : '—'}
+                    </td>
+                    <td className="py-2 px-2">{r.description}</td>
                     <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}</td>
                     <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}</td>
                     <td className="py-2 px-2 text-end font-semibold bh-money sensitive-money">{formatMoney(Math.abs(r.runningBalance), currencyUnit, false)}</td>
@@ -1320,18 +1629,19 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       {r.runningBalance > 0 ? 'بد' : r.runningBalance < 0 ? 'بس' : '—'}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {accountLedgerData.rows.length === 0 && accountLedgerData.openingNet === 0 && (
                   <tr>
-                    <td colSpan={ledgerLevel === 'kol' ? 8 : 7} className="py-6 text-center text-light-on-surface-variant">
-                      هیچ گردشی برای این حساب در بازه انتخابی ثبت نشده است.
+                    <td colSpan={ledgerLevel === 'kol' ? 9 : 8} className="py-6 text-center text-light-on-surface-variant">
+                      هیچ گردشی برای این حساب در بازه و فیلتر انتخابی ثبت نشده است.
                     </td>
                   </tr>
                 )}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/60 dark:bg-dark-surface-container/60">
-                  <td colSpan={ledgerLevel === 'kol' ? 4 : 3} className="py-2 px-2">جمع گردش و مانده نهایی</td>
+                  <td colSpan={ledgerLevel === 'kol' ? 5 : 4} className="py-2 px-2">جمع گردش و مانده نهایی</td>
                   <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(accountLedgerData.totalDebit, currencyUnit, false)}</td>
                   <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(accountLedgerData.totalCredit, currencyUnit, false)}</td>
                   <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(Math.abs(accountLedgerData.closingNet), currencyUnit, false)}</td>

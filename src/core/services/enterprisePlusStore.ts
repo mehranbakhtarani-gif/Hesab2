@@ -821,30 +821,87 @@ export function buildDefaultEnterprisePlusState(
   };
 }
 
+export function createEmptyEnterprisePlusState(): EnterprisePlusState {
+  return {
+    contracts: [],
+    statements: [],
+    salesOrders: [],
+    approvals: [],
+    consignments: [],
+    promissoryNotes: [],
+    chequeTemplates: DEFAULT_CHEQUE_PRINT_TEMPLATES,
+    categories: [],
+    priceLists: [],
+    productImages: {},
+    stocktakings: [],
+    serialLots: [],
+    centers: [],
+    productionOrders: [],
+    timesheets: [],
+    assetEvents: [],
+    smsTemplates: [
+      {
+        id: 'tpl-cheque',
+        title: 'یادآور سررسید چک',
+        category: 'سررسید چک',
+        body: '{{party}} گرامی، یادآور می‌شود چک شماره {{ref}} به مبلغ {{amount}} در تاریخ {{date}} سررسید می‌شود.',
+      },
+      {
+        id: 'tpl-debt',
+        title: 'یادآور تسویه حساب',
+        category: 'یادآور بدهی',
+        body: '{{party}} محترم، مانده بدهی شما مبلغ {{amount}} است. لطفاً جهت تسویه اقدام فرمایید.',
+      },
+      {
+        id: 'tpl-invoice',
+        title: 'اعلام صدور فاکتور',
+        category: 'صدور فاکتور',
+        body: '{{party}} عزیز، فاکتور شماره {{ref}} به مبلغ {{amount}} صادر گردید. با تشکر از خرید شما.',
+      },
+    ],
+    smsLogs: [],
+    hardwareDevices: [
+      { id: 'hw-pos', kind: 'pos', label: 'کارتخوان بانکی (POS)', vendor: 'به‌پرداخت ملت / سامان‌کیش / ایران‌کیش', connection: 'serial', endpoint: 'COM3', enabled: false },
+      { id: 'hw-scale', kind: 'scale', label: 'ترازوی دیجیتال / بارکدزن', vendor: 'پند / محک / توزین صدر', connection: 'serial', endpoint: 'COM4', enabled: false },
+      { id: 'hw-label', kind: 'label_printer', label: 'چاپگر لیبل بارکد', vendor: 'Bixolon / Zebra / TSC', connection: 'browser_print', endpoint: '58x40mm', enabled: true },
+      { id: 'hw-receipt', kind: 'receipt_printer', label: 'فیش‌پرینتر حرارتی', vendor: 'Epson / Bixolon', connection: 'browser_print', endpoint: '80mm', enabled: true },
+      { id: 'hw-drawer', kind: 'cash_drawer', label: 'کشوی پول فروشگاهی', vendor: 'RJ11 via POS Printer', connection: 'serial', endpoint: 'COM1', enabled: false },
+      { id: 'hw-cid', kind: 'caller_id', label: 'نمایشگر شماره تماس (Caller ID)', vendor: 'USB HID / TCI', connection: 'usb_hid', endpoint: 'USB-CID', enabled: false },
+    ],
+  };
+}
+
 export function loadEnterprisePlusState(
   employees: EmployeeRecord[] = [],
-  parties: PartyRecord[] = []
+  parties: PartyRecord[] = [],
+  seedDemo = false
 ): EnterprisePlusState {
-  const defaults = buildDefaultEnterprisePlusState(employees, parties);
+  const defaults = seedDemo
+    ? buildDefaultEnterprisePlusState(employees, parties)
+    : createEmptyEnterprisePlusState();
   if (typeof window === 'undefined') return defaults;
   try {
     const raw = window.localStorage.getItem(ENTERPRISE_PLUS_STORAGE_KEY);
     if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<EnterprisePlusState>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && (parsed.__bhEnv === 1 || parsed.__bhEnc === 1)) {
+      return defaults;
+    }
+    const typed = parsed as Partial<EnterprisePlusState>;
     return {
       ...defaults,
-      ...parsed,
+      ...typed,
       chequeTemplates:
-        Array.isArray(parsed.chequeTemplates) && parsed.chequeTemplates.length > 0
-          ? parsed.chequeTemplates
+        Array.isArray(typed.chequeTemplates) && typed.chequeTemplates.length > 0
+          ? typed.chequeTemplates
           : defaults.chequeTemplates,
       smsTemplates:
-        Array.isArray(parsed.smsTemplates) && parsed.smsTemplates.length > 0
-          ? parsed.smsTemplates
+        Array.isArray(typed.smsTemplates) && typed.smsTemplates.length > 0
+          ? typed.smsTemplates
           : defaults.smsTemplates,
       hardwareDevices:
-        Array.isArray(parsed.hardwareDevices) && parsed.hardwareDevices.length > 0
-          ? parsed.hardwareDevices
+        Array.isArray(typed.hardwareDevices) && typed.hardwareDevices.length > 0
+          ? typed.hardwareDevices
           : defaults.hardwareDevices,
     };
   } catch {

@@ -205,8 +205,8 @@ export const OfflineSmartGuideDrawer: React.FC<{
               معماری ۴ لایه پایداری داده بیلیون حساب (Alt+G)
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -319,8 +319,8 @@ export const OfflineQueueMonitorDrawer: React.FC<{
               {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -414,8 +414,8 @@ export const SyncConflictResolutionModal: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h3 className="font-title text-[14px] font-bold">انتخاب نسخه معتبر برای رفع تداخل</h3>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
         <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">

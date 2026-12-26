@@ -62,7 +62,7 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        // Precache ONLY the lightweight App Shell (HTML, core JS/CSS, WOFF2 fonts, essential icons)
+        // Precache all core + lazy UI chunks, WOFF2 fonts, icons, and local backgrounds for 100% offline operation
         globPatterns: [
           'index.html',
           'manifest.webmanifest',
@@ -71,20 +71,15 @@ export default defineConfig({
           'apple-touch-icon.png',
           'pwa-*.png',
           'fonts/*.woff2',
-          'assets/index-*.{js,css}',
-          'assets/vendor-react-*.js',
-          'assets/vendor-icons-*.js',
-          'assets/core-accounting-*.js',
-          'assets/rolldown-runtime-*.js',
+          'assets/*.{js,css}',
+          'assets/aistudio/*.webp',
         ],
-        // Exclude heavy lazy feature chunks & large backgrounds from initial precache
+        // Exclude heavy optional export libraries (cached on demand) from blocking initial SW install
         globIgnores: [
           '**/vendor-pdf-*',
           '**/vendor-xlsx-*',
-          '**/vendor-qr-*',
           '**/purify.es-*',
           '**/index.es-*',
-          '**/assets/aistudio/**',
         ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
@@ -144,7 +139,13 @@ export default defineConfig({
           if (id.includes('node_modules/jspdf') || id.includes('node_modules/html2canvas')) {
             return 'vendor-pdf';
           }
-          if (id.includes('node_modules/xlsx')) {
+          if (
+            id.includes('node_modules/read-excel-file') ||
+            id.includes('node_modules/write-excel-file') ||
+            id.includes('node_modules/fflate') ||
+            id.includes('node_modules/saxen') ||
+            id.includes('node_modules/unzipper-esm')
+          ) {
             return 'vendor-xlsx';
           }
           if (id.includes('node_modules/qrcode')) {

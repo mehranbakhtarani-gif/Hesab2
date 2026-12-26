@@ -1,4 +1,11 @@
 import { PairedPeerRecord, PairingChallenge, PairingResponderOffer } from '../domain/types';
+import {
+  decryptPayloadWithVault,
+  encryptPayloadWithVault,
+  isEncryptedVaultEnvelope,
+  isVaultSessionUnlocked,
+  type EncryptedVaultEnvelope,
+} from '../auth/vaultCrypto';
 
 const DB_NAME = 'billion_hesab_vault_v1';
 const DB_VERSION = 1;
@@ -9,6 +16,26 @@ const STORE_CHALLENGES = 'mesh_challenges';
 const STORE_PEERS = 'mesh_peers';
 
 export const MESH_CHANNEL_NAME = 'billion_hesab_mesh';
+
+export interface IdbKvRecord {
+  key: string;
+  value: unknown;
+  rev: number;
+  updatedAtMs: number;
+  updatedAt: string;
+}
+
+export interface IdbKvTestAdapter {
+  put: (record: IdbKvRecord) => Promise<void> | void;
+  getAll: () => Promise<IdbKvRecord[]> | IdbKvRecord[];
+  clear: () => Promise<void> | void;
+}
+
+let testKvAdapter: IdbKvTestAdapter | null = null;
+
+export function setIndexedDbKvTestAdapter(adapter: IdbKvTestAdapter | null): void {
+  testKvAdapter = adapter;
+}
 
 export interface LocalMeshIdentitySummary {
   deviceId: string;
@@ -84,31 +111,97 @@ function idbReq<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-export async function mirrorToIndexedDb<T>(key: string, value: T): Promise<void> {
+function idbTxComplete(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function mirrorToIndexedDb<T>(
+  key: string,
+  value: T,
+  meta?: { rev?: number; updatedAtMs?: number }
+): Promise<boolean> {
+  const updatedAtMs = meta?.updatedAtMs ?? Date.now();
+  const rev =
+    meta?.rev ??
+    (value && typeof value === 'object' && typeof (value as { rev?: unknown }).rev === 'number'
+      ? (value as unknown as { rev: number }).rev
+      : updatedAtMs);
+  const record: IdbKvRecord = {
+    key,
+    value,
+    rev,
+    updatedAtMs,
+    updatedAt: new Date(updatedAtMs).toISOString(),
+  };
+
+  if (testKvAdapter) {
+    try {
+      await testKvAdapter.put(record);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   const db = await openVaultDb();
-  if (!db) return;
+  if (!db) return false;
   try {
     const tx = db.transaction(STORE_KV, 'readwrite');
-    tx.objectStore(STORE_KV).put({
-      key,
-      value,
-      updatedAt: new Date().toISOString(),
-    });
+    tx.objectStore(STORE_KV).put(record);
+    await idbTxComplete(tx);
+    return true;
   } catch {
-    // ignore background IDB write failure
+    return false;
   }
 }
 
-export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
+export async function loadAllIndexedDbKvRecords(): Promise<Record<string, IdbKvRecord>> {
+  if (testKvAdapter) {
+    try {
+      const rows = await testKvAdapter.getAll();
+      const map: Record<string, IdbKvRecord> = {};
+      for (const row of rows) {
+        if (row && typeof row.key === 'string') {
+          map[row.key] = row;
+        }
+      }
+      return map;
+    } catch {
+      return {};
+    }
+  }
+
   const db = await openVaultDb();
   if (!db) return {};
   try {
     const tx = db.transaction(STORE_KV, 'readonly');
-    const allRows = await idbReq<{ key: string; value: unknown }[]>(tx.objectStore(STORE_KV).getAll());
-    const map: Record<string, unknown> = {};
+    const allRows = await idbReq<Array<Partial<IdbKvRecord> & { key: string; value: unknown }>>(
+      tx.objectStore(STORE_KV).getAll()
+    );
+    const map: Record<string, IdbKvRecord> = {};
     for (const row of allRows) {
       if (row && typeof row.key === 'string') {
-        map[row.key] = row.value;
+        const parsedTs =
+          typeof row.updatedAtMs === 'number'
+            ? row.updatedAtMs
+            : row.updatedAt
+            ? Date.parse(row.updatedAt) || 0
+            : 0;
+        const envRev =
+          row.value && typeof row.value === 'object' && typeof (row.value as { rev?: unknown }).rev === 'number'
+            ? (row.value as { rev: number }).rev
+            : undefined;
+        map[row.key] = {
+          key: row.key,
+          value: row.value,
+          rev: typeof row.rev === 'number' ? row.rev : envRev ?? 0,
+          updatedAtMs: parsedTs,
+          updatedAt: row.updatedAt ?? new Date(parsedTs).toISOString(),
+        };
       }
     }
     return map;
@@ -117,29 +210,56 @@ export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
   }
 }
 
+export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
+  const records = await loadAllIndexedDbKvRecords();
+  const map: Record<string, unknown> = {};
+  for (const [k, rec] of Object.entries(records)) {
+    map[k] = rec.value;
+  }
+  return map;
+}
+
 /**
- * Checks if any localStorage keys are missing (e.g. cache wiped) while IndexedDB still retains them.
- * Restores recovered entries back into localStorage and returns their parsed payloads for React hydration.
+ * Checks IndexedDB records against localStorage; restores missing keys and returns newer IDB payloads.
  */
 export async function recoverMissingKeysFromIndexedDb(
   expectedKeys: string[]
 ): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown> }> {
-  if (typeof window === 'undefined') {
+  const ls = (globalThis as { localStorage?: Storage }).localStorage;
+  if (!ls) {
     return { recoveredKeys: [], recoveredValues: {} };
   }
-  const allIdb = await loadAllIndexedDbKv();
+  const allIdb = await loadAllIndexedDbKvRecords();
   const recoveredKeys: string[] = [];
   const recoveredValues: Record<string, unknown> = {};
 
   for (const k of expectedKeys) {
-    const inLs = window.localStorage.getItem(k);
-    if (!inLs && k in allIdb && allIdb[k] !== undefined) {
-      recoveredKeys.push(k);
-      recoveredValues[k] = allIdb[k];
+    const inLs = ls.getItem(k);
+    const idbRec = allIdb[k];
+    if (!idbRec || idbRec.value === undefined) continue;
+
+    let lsIsOlderOrSpilled = !inLs;
+    if (inLs) {
       try {
-        window.localStorage.setItem(k, JSON.stringify(allIdb[k]));
+        const parsed = JSON.parse(inLs) as { __bhEnv?: number; rev?: number; spilledToIdb?: boolean };
+        if (parsed && parsed.__bhEnv === 1) {
+          const lsRev = typeof parsed.rev === 'number' ? parsed.rev : 0;
+          if (parsed.spilledToIdb || idbRec.rev > lsRev) {
+            lsIsOlderOrSpilled = true;
+          }
+        }
       } catch {
-        // localStorage may be tight; React state still receives recoveredValues
+        lsIsOlderOrSpilled = true;
+      }
+    }
+
+    if (lsIsOlderOrSpilled) {
+      recoveredKeys.push(k);
+      recoveredValues[k] = idbRec.value;
+      try {
+        ls.setItem(k, JSON.stringify(idbRec.value));
+      } catch {
+        // localStorage may be full; React state still receives recoveredValues
       }
     }
   }
@@ -148,12 +268,16 @@ export async function recoverMissingKeysFromIndexedDb(
 }
 
 export async function clearIndexedDbVault(): Promise<void> {
+  if (testKvAdapter) {
+    await testKvAdapter.clear();
+  }
   const db = await openVaultDb();
   if (!db) return;
   const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS];
   try {
     const tx = db.transaction(storeNames, 'readwrite');
     storeNames.forEach((s) => tx.objectStore(s).clear());
+    await idbTxComplete(tx);
   } catch {
     // ignore
   }
@@ -168,9 +292,18 @@ export async function saveAutoSnapshotToIdb(snapshot: {
   const db = await openVaultDb();
   if (!db) return;
   try {
+    let payloadToStore = snapshot.payloadJson;
+    if (isVaultSessionUnlocked()) {
+      const enc = await encryptPayloadWithVault(snapshot.payloadJson);
+      payloadToStore = JSON.stringify(enc);
+    }
     const tx = db.transaction(STORE_SNAPSHOTS, 'readwrite');
     const store = tx.objectStore(STORE_SNAPSHOTS);
-    store.put(snapshot);
+    store.put({
+      ...snapshot,
+      payloadJson: payloadToStore,
+      plaintextBytes: snapshot.payloadJson.length,
+    });
     const all = await idbReq<{ id: string; createdAt: string }[]>(store.getAll());
     if (all.length > 15) {
       const sorted = [...all].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -196,7 +329,7 @@ export async function listAutoSnapshotsFromIdb(): Promise<AutoSnapshotMeta[]> {
   try {
     const tx = db.transaction(STORE_SNAPSHOTS, 'readonly');
     const rows = await idbReq<
-      Array<{ id: string; label: string; createdAt: string; payloadJson: string }>
+      Array<{ id: string; label: string; createdAt: string; payloadJson: string; plaintextBytes?: number }>
     >(tx.objectStore(STORE_SNAPSHOTS).getAll());
     return rows
       .filter((r) => r && typeof r.id === 'string')
@@ -204,7 +337,7 @@ export async function listAutoSnapshotsFromIdb(): Promise<AutoSnapshotMeta[]> {
         id: r.id,
         label: r.label,
         createdAt: r.createdAt,
-        sizeKb: Math.max(1, Math.round((r.payloadJson?.length ?? 0) / 1024)),
+        sizeKb: Math.max(1, Math.round((r.plaintextBytes ?? r.payloadJson?.length ?? 0) / 1024)),
       }))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   } catch {
@@ -222,7 +355,17 @@ export async function getAutoSnapshotFromIdb(
     const row = await idbReq<
       { id: string; label: string; createdAt: string; payloadJson: string } | undefined
     >(tx.objectStore(STORE_SNAPSHOTS).get(id));
-    return row ?? null;
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.payloadJson) as unknown;
+      if (isEncryptedVaultEnvelope(parsed as EncryptedVaultEnvelope)) {
+        const plain = await decryptPayloadWithVault(parsed as EncryptedVaultEnvelope);
+        return { ...row, payloadJson: plain };
+      }
+    } catch {
+      // return raw if unencrypted legacy snapshot or decryption error bubbles cleanly
+    }
+    return row;
   } catch {
     return null;
   }

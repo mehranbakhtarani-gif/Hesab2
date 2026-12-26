@@ -1229,7 +1229,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <input
                   ref={csvFileRef}
                   type="file"
-                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  accept=".xlsx,.csv,.tsv,.txt"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
@@ -1244,8 +1244,10 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       } else {
                         setImportErrorMsg('فایل انتخابی ردیف معتبری ندارد.');
                       }
-                    } catch {
-                      setImportErrorMsg('خطا در خواندن فایل اکسل/CSV.');
+                    } catch (err) {
+                      setImportErrorMsg(
+                        err instanceof Error && err.message ? err.message : 'خطا در خواندن فایل اکسل/CSV.'
+                      );
                     }
                   }}
                 />

@@ -7,9 +7,14 @@ import {
   toPersianDigits,
 } from '../../core/domain/accountingData';
 import {
-  hashOperatorPin,
   matchBankTransactionsToLedger,
 } from '../../core/domain/accountingCore';
+import {
+  getLastAuthDeviceId,
+  verifyRbacOrOperatorPin,
+  type AuthActionResult,
+} from '../../core/auth';
+import type { SyncDeviceId } from '../../core/sync/types';
 import {
   downloadCsvFile,
   exportBulkImportTemplateXlsx,
@@ -390,8 +395,8 @@ export const AccountDrawer: React.FC<{
             <h2 className="font-title text-[15px] font-bold">{account.title}</h2>
             <span className="font-mono text-[11px] text-light-on-surface-variant">{account.code}</span>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
         <div className="space-y-2 text-[12px]">
@@ -425,6 +430,7 @@ interface DraftJournalLine {
   accountName: string;
   partyName: string;
   costCenter: string;
+  projectCode: string;
   description: string;
   debit: string;
   credit: string;
@@ -462,6 +468,7 @@ export const NewJournalModal: React.FC<{
         accountName: l.accountName,
         partyName: l.partyName ?? '',
         costCenter: l.costCenter ?? '',
+        projectCode: l.projectCode ?? '',
         description: l.description ?? src.description ?? '',
         debit: String(Math.round(l.debit || 0)),
         credit: String(Math.round(l.credit || 0)),
@@ -475,6 +482,7 @@ export const NewJournalModal: React.FC<{
         accountName: src?.accountName ?? 'حساب‌های دریافتنی تجاری',
         partyName: src?.partyName ?? '',
         costCenter: '',
+        projectCode: '',
         description: src?.description ?? '',
         debit: String(baseAmt),
         credit: '0',
@@ -485,6 +493,7 @@ export const NewJournalModal: React.FC<{
         accountName: 'درآمد فروش کالا و خدمات',
         partyName: src?.partyName ?? '',
         costCenter: '',
+        projectCode: '',
         description: src?.description ?? '',
         debit: '0',
         credit: String(baseAmt),
@@ -531,7 +540,7 @@ export const NewJournalModal: React.FC<{
         costCenter: initCC,
         description: initDesc,
         status: initStatus,
-        lines: initLines.map((l) => [l.accountCode, l.partyName, l.costCenter, l.description, l.debit, l.credit]),
+        lines: initLines.map((l) => [l.accountCode, l.partyName, l.costCenter, l.projectCode, l.description, l.debit, l.credit]),
       })
     );
   }, [open, editJournal, prefill]);
@@ -570,7 +579,7 @@ export const NewJournalModal: React.FC<{
     costCenter,
     description,
     status,
-    lines: lines.map((l) => [l.accountCode, l.partyName, l.costCenter, l.description, l.debit, l.credit]),
+    lines: lines.map((l) => [l.accountCode, l.partyName, l.costCenter, l.projectCode, l.description, l.debit, l.credit]),
   });
   const isDirty = initialSnap !== '' && currentSnap !== initialSnap;
 
@@ -633,6 +642,7 @@ export const NewJournalModal: React.FC<{
         accountName: l.accountName.trim() || `حساب ${l.accountCode.trim()}`,
         partyName: l.partyName.trim() || undefined,
         costCenter: l.costCenter.trim() || undefined,
+        projectCode: l.projectCode.trim() || undefined,
         description: l.description.trim() || description.trim(),
         debit: Math.max(0, Math.round(Number(l.debit) || 0)),
         credit: Math.max(0, Math.round(Number(l.credit) || 0)),
@@ -781,8 +791,8 @@ export const NewJournalModal: React.FC<{
               ) : null}
             </span>
           </div>
-          <button type="button" onClick={requestClose} className="cursor-pointer shrink-0">
-            <Icon name="close" className="" />
+          <button type="button" onClick={requestClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -865,6 +875,7 @@ export const NewJournalModal: React.FC<{
                       accountName: p.dr[1],
                       partyName: '',
                       costCenter: '',
+                      projectCode: '',
                       description: p.desc,
                       debit: '10000000',
                       credit: '0',
@@ -875,6 +886,7 @@ export const NewJournalModal: React.FC<{
                       accountName: p.cr[1],
                       partyName: '',
                       costCenter: '',
+                      projectCode: '',
                       description: p.desc,
                       debit: '0',
                       credit: '10000000',
@@ -978,6 +990,7 @@ export const NewJournalModal: React.FC<{
                     accountName: '',
                     partyName: '',
                     costCenter: '',
+                    projectCode: '',
                     description: description.trim(),
                     debit: '0',
                     credit: '0',
@@ -1001,6 +1014,7 @@ export const NewJournalModal: React.FC<{
                   <th className="py-1.5 px-1.5">عنوان حساب کل / معین</th>
                   <th className="py-1.5 px-1.5 w-32">طرف‌حساب (تفصیلی)</th>
                   <th className="py-1.5 px-1.5 w-28">مرکز هزینه سطر</th>
+                  <th className="py-1.5 px-1.5 w-28">پروژه / قرارداد</th>
                   <th className="py-1.5 px-1.5">شرح سطر</th>
                   <th className="py-1.5 px-1.5 w-32">بدهکار (ریال)</th>
                   <th className="py-1.5 px-1.5 w-32">بستانکار (ریال)</th>
@@ -1064,6 +1078,15 @@ export const NewJournalModal: React.FC<{
                     <td className="py-1.5 px-1.5">
                       <input
                         type="text"
+                        value={line.projectCode}
+                        onChange={(e) => updateLine(idx, { projectCode: e.target.value })}
+                        placeholder="پروژه / کد قرارداد"
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="text"
                         value={line.description}
                         onChange={(e) => updateLine(idx, { description: e.target.value })}
                         placeholder="شرح ردیف..."
@@ -1112,7 +1135,7 @@ export const NewJournalModal: React.FC<{
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container/60 dark:bg-dark-surface-container/70">
-                  <td colSpan={6} className="py-1.5 px-2">
+                  <td colSpan={7} className="py-1.5 px-2">
                     جمع کل بدهکار و بستانکار سند
                   </td>
                   <td className="py-1.5 px-2 text-end font-mono tabular-nums">
@@ -1212,6 +1235,17 @@ export const BankReconcileModal: React.FC<{
     [transactions, journals, cheques]
   );
 
+  const manualEligibleJournals = useMemo(() => {
+    const settledDocs = new Set(
+      transactions
+        .filter((b) => b.reconciled && b.matchedDocNumber)
+        .map((b) => String(b.matchedDocNumber).trim().toUpperCase())
+    );
+    return journals
+      .filter((j) => j.status === 'قطعی' && !settledDocs.has(j.docNumber.trim().toUpperCase()))
+      .slice(0, 8);
+  }, [transactions, journals]);
+
   const highConfidenceMatches = useMemo(() => {
     const pairs: { id: string; matchedDocNumber: string }[] = [];
     for (const bt of transactions) {
@@ -1243,8 +1277,12 @@ export const BankReconcileModal: React.FC<{
           parsed.usedHeaderMapping ? ` (${parsed.matchedColumns.join(' · ')})` : ''
         }`
       );
-    } catch {
-      setImportMsg('خطا در خواندن فایل CSV/Excel. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.');
+    } catch (err) {
+      setImportMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'خطا در خواندن فایل CSV/Excel. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.'
+      );
     }
   };
 
@@ -1283,7 +1321,7 @@ export const BankReconcileModal: React.FC<{
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,.xlsx,.xls,.tsv,.txt"
+                  accept=".xlsx,.csv,.tsv,.txt"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -1315,8 +1353,8 @@ export const BankReconcileModal: React.FC<{
                 تطبیق هوشمند گروهی ({toPersianDigits(highConfidenceMatches.length)})
               </button>
             )}
-            <button type="button" onClick={onClose} aria-label="بستن پنجره تطبیق" className="p-1 rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer">
-              <Icon name="close" className="" />
+            <button type="button" onClick={onClose} aria-label="بستن پنجره تطبیق" className="cursor-pointer shrink-0">
+              <Icon name="close" className="w-[18px] h-[18px]" />
             </button>
           </div>
         </div>
@@ -1418,11 +1456,13 @@ export const BankReconcileModal: React.FC<{
                           [{toPersianDigits(c.score)}٪] {c.title} ({c.date})
                         </option>
                       ))}
-                      {journals.slice(0, 8).map((j) => (
-                        <option key={`j-${j.id}`} value={j.docNumber}>
-                          سند {j.docNumber} — {j.description.slice(0, 40)}
-                        </option>
-                      ))}
+                      {manualEligibleJournals
+                        .filter((j) => !(matchInfo?.candidates ?? []).some((c) => c.refCode === j.docNumber))
+                        .map((j) => (
+                          <option key={`j-${j.id}`} value={j.docNumber}>
+                            سند {j.docNumber} — {j.description.slice(0, 40)}
+                          </option>
+                        ))}
                     </select>
                     <button
                       type="button"
@@ -1492,8 +1532,8 @@ export const AuditLogModal: React.FC<{
             >
               خروجی CSV
             </button>
-            <button type="button" onClick={onClose} className="cursor-pointer">
-              <Icon name="close" className="" />
+            <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+              <Icon name="close" className="w-[18px] h-[18px]" />
             </button>
           </div>
         </div>
@@ -1549,8 +1589,8 @@ export const CalculatorModal: React.FC<{
     >
       <div className="flex items-center justify-between">
         <span className="font-title text-[13px] font-bold">ماشین‌حساب سریع حسابداری</span>
-        <button type="button" onClick={onClose} className="cursor-pointer">
-          <Icon name="close" className="w-[17px] h-[17px]" />
+        <button type="button" onClick={onClose} aria-label="بستن ماشین‌حساب" className="cursor-pointer shrink-0">
+          <Icon name="close" className="w-[18px] h-[18px]" />
         </button>
       </div>
       <input
@@ -1594,43 +1634,207 @@ export const CalculatorModal: React.FC<{
   );
 };
 
-/* 7. Session Lock Modal */
+/* 7. PIN Verification Prompt Modal for RBAC Role/Operator Switching & Sensitive Settings */
+export const PinVerifyModal: React.FC<{
+  open: boolean;
+  title: string;
+  description?: string;
+  submitting?: boolean;
+  errorFa?: string | null;
+  onCancel: () => void;
+  onConfirm: (pin: string) => Promise<void> | void;
+}> = ({ open, title, description, submitting = false, errorFa, onCancel, onConfirm }) => {
+  const [pin, setPin] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setPin('');
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pin.trim() || submitting) return;
+    await onConfirm(pin);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[105] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onCancel}
+    >
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-5 flex flex-col gap-3 shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-9 h-9 rounded-xl bg-light-primary/12 text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
+              <Icon name="verified_user" className="w-[20px] h-[20px]" />
+            </span>
+            <div>
+              <h2 className="font-title text-[14.5px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                {title}
+              </h2>
+              {description && (
+                <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                  {description}
+                </p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="بستن"
+            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer shrink-0"
+          >
+            <Icon name="close" className="w-[17px] h-[17px]" />
+          </button>
+        </div>
+
+        <label className="flex flex-col gap-1 text-[11.5px]">
+          <span className="font-semibold">رمز تایید (PIN اپراتور یا رمز دستگاه)</span>
+          <input
+            type="password"
+            dir="ltr"
+            autoFocus
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder="رمز PIN را وارد کنید..."
+            className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-center text-[13px]"
+          />
+        </label>
+
+        {errorFa && (
+          <div className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
+            {errorFa}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="min-h-[40px] md:min-h-[36px] px-3.5 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-semibold cursor-pointer"
+          >
+            انصراف
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || !pin.trim()}
+            className="min-h-[40px] md:min-h-[36px] px-4 rounded-xl bg-light-primary text-white text-[12px] font-bold cursor-pointer disabled:opacity-50"
+          >
+            {submitting ? 'در حال بررسی...' : 'تایید و اعمال'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+/* 8. Session Lock Modal */
 export const SessionLockModal: React.FC<{
   locked: boolean;
   requiredPin: string;
   userName: string;
+  activeDeviceId?: SyncDeviceId;
   operators?: RbacOperatorRecord[];
-  onSwitchOperator?: (op: RbacOperatorRecord) => void;
+  onSwitchOperator?: (op: RbacOperatorRecord, pin: string) => Promise<AuthActionResult> | AuthActionResult | void;
   onUnlock: () => void;
-}> = ({ locked, requiredPin, userName, operators = [], onSwitchOperator, onUnlock }) => {
+}> = ({
+  locked,
+  requiredPin,
+  userName,
+  activeDeviceId,
+  operators = [],
+  onSwitchOperator,
+  onUnlock,
+}) => {
   const [pinInput, setPinInput] = useState('');
   const [selectedOpId, setSelectedOpId] = useState('');
   const [err, setErr] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (locked) {
+      setPinInput('');
+      setSelectedOpId('');
+      setErr('');
+      setSubmitting(false);
+    }
+  }, [locked]);
 
   if (!locked) return null;
 
   const activeOps = operators.filter((o) => o.active);
   const targetOp = activeOps.find((o) => o.id === selectedOpId) ?? null;
-  const needsPin = Boolean(targetOp?.pinHash || requiredPin);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (targetOp?.pinHash) {
-      const h = await hashOperatorPin(pinInput);
-      if (h !== targetOp.pinHash) {
-        setErr('رمز PIN اپراتور انتخاب‌شده نادرست است.');
-        return;
-      }
-      if (onSwitchOperator) onSwitchOperator(targetOp);
-    } else if (requiredPin && pinInput !== requiredPin) {
-      setErr('رمز PIN اشتباه است.');
+    if (submitting) return;
+    if (!pinInput.trim()) {
+      setErr('وارد کردن رمز تایید (PIN) یا رمز ورود دستگاه برای بازگشایی جلسه الزامی است.');
       return;
-    } else if (targetOp && onSwitchOperator) {
-      onSwitchOperator(targetOp);
     }
-    setPinInput('');
+    setSubmitting(true);
     setErr('');
-    onUnlock();
+    try {
+      if (targetOp) {
+        if (onSwitchOperator) {
+          const res = await onSwitchOperator(targetOp, pinInput);
+          if (res && typeof res === 'object' && 'ok' in res && !res.ok) {
+            setErr(res.errorFa ?? 'رمز PIN اپراتور انتخاب‌شده نادرست است.');
+            return;
+          }
+        } else {
+          const check = await verifyRbacOrOperatorPin({
+            rawPin: pinInput,
+            activeDeviceId: activeDeviceId ?? getLastAuthDeviceId(),
+            targetOperator: targetOp,
+            operators,
+            requireDevicePasscodeFallback: !targetOp.pinHash,
+          });
+          if (!check.ok) {
+            setErr(check.errorFa ?? 'رمز PIN اپراتور انتخاب‌شده نادرست است.');
+            return;
+          }
+        }
+      } else {
+        let unlocked = false;
+        if (requiredPin.trim() && pinInput.trim() === requiredPin.trim()) {
+          unlocked = true;
+        } else {
+          const check = await verifyRbacOrOperatorPin({
+            rawPin: pinInput,
+            activeDeviceId: activeDeviceId ?? getLastAuthDeviceId(),
+            operators,
+            requireDevicePasscodeFallback: true,
+          });
+          if (check.ok) {
+            unlocked = true;
+          } else {
+            setErr(check.errorFa ?? 'رمز تایید یا رمز ورود دستگاه نادرست است.');
+            return;
+          }
+        }
+        if (!unlocked) {
+          setErr('رمز PIN اشتباه است.');
+          return;
+        }
+      }
+      setPinInput('');
+      setErr('');
+      onUnlock();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -1641,7 +1845,7 @@ export const SessionLockModal: React.FC<{
       aria-label="قفل جلسه کاری"
     >
       <form
-        onSubmit={handleSubmit}
+        onSubmit={(e) => void handleSubmit(e)}
         className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-6 text-center flex flex-col gap-3 shadow-2xl"
       >
         <Icon name="lock" className="w-[40px] h-[40px] text-light-primary mx-auto" />
@@ -1666,20 +1870,25 @@ export const SessionLockModal: React.FC<{
             ))}
           </select>
         )}
-        {needsPin && (
-          <input
-            type="password"
-            dir="ltr"
-            autoFocus
-            value={pinInput}
-            onChange={(e) => setPinInput(e.target.value)}
-            placeholder="رمز PIN را وارد کنید..."
-            className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-center"
-          />
-        )}
-        {err && <div className="text-[11px] text-light-primary font-semibold">{err}</div>}
-        <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white text-[13px] font-semibold cursor-pointer">
-          بازگشایی جلسه
+        <input
+          type="password"
+          dir="ltr"
+          autoFocus
+          value={pinInput}
+          onChange={(e) => {
+            setPinInput(e.target.value);
+            if (err) setErr('');
+          }}
+          placeholder="رمز PIN یا رمز ورود دستگاه..."
+          className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-center"
+        />
+        {err && <div className="text-[11px] text-rose-600 dark:text-rose-300 font-semibold">{err}</div>}
+        <button
+          type="submit"
+          disabled={submitting || !pinInput.trim()}
+          className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+        >
+          {submitting ? 'در حال بررسی...' : 'بازگشایی جلسه'}
         </button>
       </form>
     </div>

@@ -29,6 +29,7 @@ import {
   WarehouseSlipRecord,
 } from '../domain/types';
 import { computeLiveTrialBalance } from '../domain/accountingCore';
+import { normalizeShamsiDatePadded } from '../domain/accountingPrimitives';
 import {
   formatCompactRial,
   formatMoney,
@@ -572,7 +573,7 @@ export const INITIAL_OPERATORS: RbacOperatorRecord[] = [
 ];
 
 /* ============================================================================
- * PAYROLL & IRANIAN STATUTORY EXPORTS (Tamin DSK, TTMS Salary Tax, Moadian JSON)
+ * PAYROLL & IRANIAN STATUTORY EXPORTS (Tamin DSK, TTMS Salary Tax, Tax Ledger JSON)
  * ============================================================================ */
 
 export function calculateIranPayrollItem(emp: EmployeeRecord): {
@@ -781,6 +782,132 @@ export function computeAccountReview(
       closingCredit,
     };
   });
+}
+
+export type TafsilAxis = 'party' | 'costCenter' | 'project';
+
+export interface FloatingTafsilRow {
+  tafsilKey: string;
+  tafsilLabel: string;
+  axis: TafsilAxis;
+  accountCode: string;
+  openingDebit: number;
+  openingCredit: number;
+  turnoverDebit: number;
+  turnoverCredit: number;
+  closingDebit: number;
+  closingCredit: number;
+  entryCount: number;
+}
+
+export function computeFloatingTafsilSummary(
+  journals: JournalEntry[],
+  options: {
+    axis: TafsilAxis;
+    accountPrefix?: string;
+    includeDrafts?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
+  }
+): FloatingTafsilRow[] {
+  const prefixNorm = normalizeDigitsToAscii(options.accountPrefix || '').trim();
+  const fromNorm = options.dateFrom ? normalizeShamsiDatePadded(options.dateFrom) : '';
+  const toNorm = options.dateTo ? normalizeShamsiDatePadded(options.dateTo) : '';
+
+  const buckets = new Map<
+    string,
+    {
+      label: string;
+      accountCode: string;
+      openingNet: number;
+      turnoverDebit: number;
+      turnoverCredit: number;
+      entryCount: number;
+    }
+  >();
+
+  for (const j of journals) {
+    if (!options.includeDrafts && j.status === 'پیش‌نویس') continue;
+    const jDateNorm = normalizeShamsiDatePadded(j.date || '');
+    const isOpening = Boolean(j.isOpeningEntry || (fromNorm && jDateNorm && jDateNorm < fromNorm));
+    if (!isOpening && toNorm && jDateNorm && jDateNorm > toNorm) continue;
+
+    const lines =
+      j.lineItems && j.lineItems.length > 0
+        ? j.lineItems.map((l) => ({
+            accountCode: normalizeDigitsToAscii(l.accountCode || '').trim(),
+            partyName: l.partyName ?? j.partyName,
+            costCenter: l.costCenter ?? j.costCenter,
+            projectCode: l.projectCode,
+            debit: Math.max(0, Math.round(l.debit || 0)),
+            credit: Math.max(0, Math.round(l.credit || 0)),
+          }))
+        : [
+            {
+              accountCode: normalizeDigitsToAscii(j.accountCode || '').trim(),
+              partyName: j.partyName,
+              costCenter: j.costCenter,
+              projectCode: undefined,
+              debit: Math.max(0, Math.round(j.debit || 0)),
+              credit: Math.max(0, Math.round(j.credit || 0)),
+            },
+          ];
+
+    for (const ln of lines) {
+      if (prefixNorm && !ln.accountCode.startsWith(prefixNorm)) continue;
+      if (ln.debit === 0 && ln.credit === 0) continue;
+
+      const rawLabel =
+        options.axis === 'party'
+          ? (ln.partyName || '').trim()
+          : options.axis === 'costCenter'
+          ? (ln.costCenter || '').trim()
+          : (ln.projectCode || '').trim();
+      const label = rawLabel || 'ثبت عمومی (بدون تفصیلی)';
+      const key = `${normalizeFuzzyText(label)}::${prefixNorm || ln.accountCode}`;
+      const existing = buckets.get(key) ?? {
+        label,
+        accountCode: prefixNorm || ln.accountCode,
+        openingNet: 0,
+        turnoverDebit: 0,
+        turnoverCredit: 0,
+        entryCount: 0,
+      };
+      if (isOpening) {
+        existing.openingNet += ln.debit - ln.credit;
+      } else {
+        existing.turnoverDebit += ln.debit;
+        existing.turnoverCredit += ln.credit;
+      }
+      existing.entryCount += 1;
+      buckets.set(key, existing);
+    }
+  }
+
+  return Array.from(buckets.entries())
+    .map(([key, b]) => {
+      const openingDebit = b.openingNet > 0 ? b.openingNet : 0;
+      const openingCredit = b.openingNet < 0 ? Math.abs(b.openingNet) : 0;
+      const net = b.openingNet + b.turnoverDebit - b.turnoverCredit;
+      return {
+        tafsilKey: key,
+        tafsilLabel: b.label,
+        axis: options.axis,
+        accountCode: b.accountCode,
+        openingDebit,
+        openingCredit,
+        turnoverDebit: b.turnoverDebit,
+        turnoverCredit: b.turnoverCredit,
+        closingDebit: net > 0 ? net : 0,
+        closingCredit: net < 0 ? Math.abs(net) : 0,
+        entryCount: b.entryCount,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.closingDebit + b.closingCredit - (a.closingDebit + a.closingCredit) ||
+        b.turnoverDebit + b.turnoverCredit - (a.turnoverDebit + a.turnoverCredit)
+    );
 }
 
 export interface CashFlowSection {
@@ -1993,8 +2120,8 @@ export function parseBatchChequesText(rawText: string): Omit<ChequeItem, 'id'>[]
     if (cols.length < 4) continue;
     const chequeNumber = cols[0];
     const second = cols[1] || '';
-    const hasSayadi = cols.length >= 6 && /^\d{12,16}$/.test(second);
-    const sayadiId = hasSayadi ? second : `1404${String(100000000000 + i)}`;
+    const hasSayadi = cols.length >= 6 && /^\d{16}$/.test(second);
+    const sayadiId = hasSayadi ? second : undefined;
     const party = hasSayadi ? cols[2] : cols[1];
     const bank = hasSayadi ? cols[3] : cols[2];
     const dueDate = hasSayadi ? cols[4] : cols[3];

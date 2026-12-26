@@ -84,6 +84,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
     '1404/10/01,70401,هزینه اجاره و شارژ,اجاره انبار مرکزی دی‌ماه,45000000,10201,مالک انبار'
   );
   const [uploadedJournalRows, setUploadedJournalRows] = useState<string[][] | null>(null);
+  const [journalImportError, setJournalImportError] = useState('');
   const journalFileRef = useRef<HTMLInputElement>(null);
 
   const [compareOpen, setCompareOpen] = useState(false);
@@ -1075,20 +1076,25 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 <input
                   ref={journalFileRef}
                   type="file"
-                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  accept=".xlsx,.csv,.tsv,.txt"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
                     if (!file) return;
+                    setJournalImportError('');
                     try {
                       const rows = await parseSpreadsheetOrCsvRows(file);
                       if (rows.length > 0) {
                         setUploadedJournalRows(rows);
                         setBatchJournalText(rows.slice(0, 80).map((r) => r.join(',')).join('\n'));
+                      } else {
+                        setJournalImportError('فایل انتخابی ردیف معتبری ندارد.');
                       }
-                    } catch {
-                      // ignore malformed file
+                    } catch (err) {
+                      setJournalImportError(
+                        err instanceof Error && err.message ? err.message : 'خطا در خواندن فایل اکسل/CSV.'
+                      );
                     }
                   }}
                 />
@@ -1102,6 +1108,11 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 </button>
               </div>
             </div>
+            {journalImportError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-[11px] font-semibold">
+                {journalImportError}
+              </div>
+            )}
             <p className="text-[11px] text-light-on-surface-variant">
               ستون‌ها: شماره سند، تاریخ، کد حساب، نام حساب، شرح، بدهکار، بستانکار (یا مبلغ و کد حساب متقابل)
             </p>
@@ -1111,6 +1122,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               value={batchJournalText}
               onChange={(e) => {
                 setUploadedJournalRows(null);
+                setJournalImportError('');
                 setBatchJournalText(e.target.value);
               }}
               className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"

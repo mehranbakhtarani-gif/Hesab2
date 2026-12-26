@@ -75,8 +75,8 @@ export const ReceivablesFollowupDrawer: React.FC<{
               {toPersianDigits(debtors.length)} طرف‌حساب دارای مانده بدهی باز
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -217,8 +217,8 @@ export const BrokerCommissionSettlementPanel: React.FC<{
               محاسبه خودکار سهم پورسانت از فاکتورهای فروش قطعی و ثبت پرداخت تسویه
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 

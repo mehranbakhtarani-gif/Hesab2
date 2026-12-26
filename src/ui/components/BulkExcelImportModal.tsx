@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toPersianDigits } from '../../core/domain/accountingData';
 import {
   BulkTemplateKind,
@@ -60,9 +61,9 @@ export function BulkExcelImportModal<T>({
     onClose();
   };
 
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] bh-dialog-child flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={handleClose}
@@ -89,7 +90,7 @@ export function BulkExcelImportModal<T>({
             <input
               ref={fileRef}
               type="file"
-              accept=".xlsx,.xls,.csv,.tsv,.txt"
+              accept=".xlsx,.csv,.tsv,.txt"
               className="hidden"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
@@ -105,8 +106,12 @@ export function BulkExcelImportModal<T>({
                   } else {
                     setErrorMsg('فایل انتخابی ردیف معتبری ندارد.');
                   }
-                } catch {
-                  setErrorMsg('خطا در خواندن فایل اکسل/CSV. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.');
+                } catch (err) {
+                  setErrorMsg(
+                    err instanceof Error && err.message
+                      ? err.message
+                      : 'خطا در خواندن فایل اکسل/CSV. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.'
+                  );
                 } finally {
                   setLoadingFile(false);
                 }
@@ -215,4 +220,6 @@ export function BulkExcelImportModal<T>({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 }

@@ -15,6 +15,7 @@ import {
   numberToPersianWords,
   toPersianDigits,
 } from '../../core/domain/accountingData';
+import { normalizeAndValidateSayadiId } from '../../core/domain/accountingCore';
 import { getActiveDeviceShortCode } from '../../core/sync/types';
 import { downloadCsvFile } from '../../core/services/exportUtils';
 import { parseHolooInvoiceRows } from '../../core/services/holooExcelImport';
@@ -267,6 +268,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [settleBank, setSettleBank] = useState('0');
   const [settleCheque, setSettleCheque] = useState('0');
   const [settleChequeNumber, setSettleChequeNumber] = useState('');
+  const [settleChequeSayadiId, setSettleChequeSayadiId] = useState('');
   const [settleChequeBank, setSettleChequeBank] = useState('بانک ملت');
   const [settleChequeDueDate, setSettleChequeDueDate] = useState('۱۴۰۴/۱۱/۱۵');
   const [formError, setFormError] = useState('');
@@ -675,12 +677,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     }
 
     const canSettleNow = !asReserve && newType !== 'proforma' && newType !== 'waste' && paidSum > 0;
+    let validatedChequeSayadiId: string | undefined;
+    if (canSettleNow && chequeNum > 0) {
+      try {
+        validatedChequeSayadiId = normalizeAndValidateSayadiId(settleChequeSayadiId);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'شناسه صیادی واردشده معتبر نیست.');
+        return;
+      }
+    }
     const initialSettlement: InvoiceInitialSettlement | undefined = canSettleNow
       ? {
           cashIrr: cashNum,
           bankIrr: bankNum,
           chequeIrr: chequeNum,
           chequeNumber: settleChequeNumber.trim() || undefined,
+          chequeSayadiId: validatedChequeSayadiId,
           chequeBank: settleChequeBank.trim() || undefined,
           chequeDueDate: settleChequeDueDate.trim() || undefined,
         }
@@ -790,6 +802,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     setSettleBank('0');
     setSettleCheque('0');
     setSettleChequeNumber('');
+    setSettleChequeSayadiId('');
     setFreightCost('0');
     setUnloadingCost('0');
     setOtherLandedCost('0');
@@ -2452,15 +2465,31 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     )}
 
                     {chequeVal > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 rounded-lg bg-indigo-500/8 border border-indigo-500/25 text-[11px]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 p-2 rounded-lg bg-indigo-500/8 border border-indigo-500/25 text-[11px]">
                         <label className="flex flex-col gap-1">
-                          <span className="font-semibold">شماره چک صیادی (اختیاری)</span>
+                          <span className="font-semibold">شماره سریال چک (اختیاری)</span>
                           <input
                             type="text"
                             dir="ltr"
                             value={settleChequeNumber}
                             onChange={(e) => setSettleChequeNumber(e.target.value)}
                             placeholder="مثلاً 489210"
+                            className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="font-semibold">شناسه صیادی ۱۶ رقمی (اختیاری)</span>
+                          <input
+                            type="text"
+                            dir="ltr"
+                            inputMode="numeric"
+                            maxLength={20}
+                            value={settleChequeSayadiId}
+                            onChange={(e) => {
+                              setSettleChequeSayadiId(e.target.value);
+                              setFormError('');
+                            }}
+                            placeholder="1404882910044112"
                             className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                           />
                         </label>

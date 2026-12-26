@@ -26,11 +26,13 @@ import {
   PartyRecord,
   SimpleCashflowKind,
   UserRole,
+  WorkspaceMode,
 } from '../../core/domain/types';
 import { ViewportPopover } from '../components/ViewportPopover';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
+  workspaceMode?: WorkspaceMode;
   currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
@@ -45,6 +47,7 @@ interface OverviewWorkspaceProps {
   onOpenReconcile: () => void;
   onOpenQuickCashflow?: (kind?: SimpleCashflowKind) => void;
   onOpenFreshStoreWizard?: () => void;
+  onActivateDemoMode?: () => void;
 }
 
 function useAnimatedNumber(target: number, durationMs = 380): number {
@@ -85,6 +88,7 @@ function useAnimatedNumber(target: number, durationMs = 380): number {
 
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   role,
+  workspaceMode = 'demo',
   currencyUnit,
   journals,
   invoices,
@@ -99,6 +103,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   onOpenReconcile,
   onOpenQuickCashflow,
   onOpenFreshStoreWizard,
+  onActivateDemoMode,
 }) => {
   const [showFreshStoreCard, setShowFreshStoreCard] = useState<boolean>(() =>
     shouldShowFreshStoreOpeningCard()
@@ -291,7 +296,43 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col gap-3">
-      {showFreshStoreCard && onOpenFreshStoreWizard && (
+      {workspaceMode === 'uninitialized' && onOpenFreshStoreWizard && (
+        <div className="rounded-2xl p-3 sm:px-4 bg-amber-500/12 border border-amber-500/45 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <Icon name="lock_clock" className="w-[20px] h-[20px]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                دفتر حسابداری هنوز انتخاب نشده است (ثبت سند تا انتخاب حالت مسدود است)
+              </div>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                برای شروع کار، حالت «دفتر واقعی تمیز» را راه‌اندازی کنید یا وارد «حالت آزمایشی» با داده‌های نمونه شوید.
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {onActivateDemoMode && (
+              <button
+                type="button"
+                onClick={onActivateDemoMode}
+                className="min-h-[38px] md:min-h-[34px] px-3 rounded-xl border border-amber-500/40 bg-white/80 dark:bg-dark-surface-container text-[11.5px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                ورود به حالت آزمایشی (نمونه)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenFreshStoreWizard}
+              className="min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shadow-sm"
+            >
+              راه‌اندازی دفتر واقعی (تمیز)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {workspaceMode === 'demo' && showFreshStoreCard && onOpenFreshStoreWizard && (
         <div className="rounded-2xl p-3 sm:px-4 bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -299,7 +340,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </span>
             <div className="min-w-0">
               <div className="text-[12.5px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                آماده شروع حسابداری واقعی مغازه هستید؟
+                حالت آزمایشی فعال است — آماده شروع حسابداری واقعی هستید؟
               </div>
               <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 اسناد و فاکتورهای نمونه را پاک کنید، کدینگ حساب‌ها را نگه دارید و موجودی اول دوره صندوق و بانک را ثبت نمایید.
@@ -321,7 +362,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               onClick={onOpenFreshStoreWizard}
               className="min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shadow-sm"
             >
-              شروع تمیز مغازه واقعی
+              شروع تمیز دفتر واقعی
             </button>
             <button
               type="button"

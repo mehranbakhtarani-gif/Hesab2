@@ -14,7 +14,13 @@ import {
   USER_ROLE_LABELS,
 } from '../../core/domain/accountingData';
 import { hashOperatorPin } from '../../core/domain/accountingCore';
-import { changeDevicePasscode, getLastAuthDeviceId, hasDeviceCredential } from '../../core/auth';
+import {
+  changeDevicePasscode,
+  getLastAuthDeviceId,
+  hasDeviceCredential,
+  sanitizePermissionsForRole,
+  verifyRbacOrOperatorPin,
+} from '../../core/auth';
 import { getSyncDeviceInfo } from '../../core/sync/types';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../../core/services/enterpriseEngines';
 import {
@@ -187,7 +193,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newOpName, setNewOpName] = useState('');
   const [newOpEmail, setNewOpEmail] = useState('');
   const [newOpRole, setNewOpRole] = useState<UserRole>('auditor');
+  const [newOpPin, setNewOpPin] = useState('');
   const [pinEditOpId, setPinEditOpId] = useState<string | null>(null);
+  const [opCurrentPinDraft, setOpCurrentPinDraft] = useState('');
   const [opPinDraft, setOpPinDraft] = useState('');
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [backupPassphrase, setBackupPassphrase] = useState('');
@@ -233,6 +241,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [open, activeTab]);
 
   if (!open) return null;
+
+  const canManageSettings = Boolean(userPrefs.permissions.canManageSettings);
+  const canDeleteRecords = Boolean(userPrefs.permissions.canDeleteRecords);
 
   const customColors: CustomThemeColors = userPrefs.customThemeColors ?? {
     primaryHex: '#B50C08',
@@ -389,14 +400,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Pinned Header: Title + Compact Search + Status Bar + Tabs (never overlaps scrolled cards) */}
-        <div className="bh-dialog-header p-3.5 sm:px-5 sm:pt-4 pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2.5">
+        <div className="bh-dialog-header p-3 sm:px-5 sm:pt-4 pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2">
           {/* Row 1: Title + Compact Search Bar + Close Button */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <h2 className="font-title text-[15px] sm:text-[16px] font-bold leading-snug truncate">
+              <h2 className="font-title text-[14.5px] sm:text-[16px] font-bold leading-snug truncate">
                 تنظیمات جامع بیلیون حساب
               </h2>
-              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              <p className="hidden sm:block text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                 ظاهر، اپراتورهای RBAC، فاکتور، پشتیبان و عیب‌یابی سیستم
               </p>
             </div>
@@ -453,10 +464,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* Persistent System & Sync Status Bar */}
-          <SettingsStatusBar
-            onOpenDiagnostics={activeTab !== 'diagnostics' ? () => setActiveTab('diagnostics') : undefined}
-          />
+          {/* Persistent System & Sync Status Bar (hidden on tiny <640px sheets to preserve scroll space) */}
+          <div className="hidden sm:block">
+            <SettingsStatusBar
+              onOpenDiagnostics={activeTab !== 'diagnostics' ? () => setActiveTab('diagnostics') : undefined}
+            />
+          </div>
 
           {/* Settings Tabs */}
           <div className="flex items-center gap-1 overflow-x-auto md:flex-wrap p-1 rounded-2xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 no-scrollbar">
@@ -911,12 +924,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={role}
                     onChange={(e) => {
                       const nextRole = e.target.value as UserRole;
-                      onChangeRole(nextRole);
-                      onUpdateUserPrefs({
-                        ...userPrefs,
-                        permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
-                      });
-                      onNotify(`نقش پیش‌فرض سامانه به ${USER_ROLE_LABELS[nextRole]} تغییر یافت.`);
+                      if (nextRole !== role) {
+                        onChangeRole(nextRole);
+                      }
                     }}
                     className="px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-bold text-[12px]"
                   >
@@ -926,6 +936,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </select>
                 </div>
               </div>
+
+              {!canManageSettings && (
+                <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  نقش فعلی شما فاقد مجوز «تنظیمات و مدیریت دسترسی‌ها» است؛ برای تغییر نقش یا اپراتور به رمز تایید مدیر نیاز دارید.
+                </div>
+              )}
 
               {/* Operators Grid & Search */}
               <div className="space-y-2">
@@ -980,53 +996,87 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               : 'bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant'
                           }`}
                         >
-                          {op.pinHash ? 'دارای رمز PIN' : 'بدون رمز'}
+                          {op.pinHash ? 'دارای رمز PIN' : 'بدون رمز اختصاصی'}
                         </span>
                       </div>
-                      {onUpdateOperatorPin && pinEditOpId === op.id && (
-                        <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                      {onUpdateOperatorPin && canManageSettings && pinEditOpId === op.id && (
+                        <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
                           <input
                             type="password"
-                            inputMode="numeric"
                             dir="ltr"
-                            maxLength={8}
-                            value={opPinDraft}
-                            onChange={(e) => setOpPinDraft(e.target.value)}
-                            placeholder="PIN (۴ تا ۸ رقم)"
-                            className="flex-1 min-w-[90px] px-2 py-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-mono"
+                            value={opCurrentPinDraft}
+                            onChange={(e) => setOpCurrentPinDraft(e.target.value)}
+                            placeholder="رمز فعلی اپراتور یا مدیر *"
+                            className="px-2 py-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-mono"
                           />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const cleaned = opPinDraft.trim();
-                              if (cleaned.length < 4) {
-                                onNotify('رمز PIN اپراتور باید حداقل ۴ رقم باشد.');
-                                return;
-                              }
-                              const hashed = await hashOperatorPin(cleaned);
-                              onUpdateOperatorPin(op.id, hashed);
-                              setOpPinDraft('');
-                              setPinEditOpId(null);
-                              onNotify(`رمز PIN اختصاصی برای ${op.fullName} با موفقیت ذخیره شد.`);
-                            }}
-                            className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            ذخیره
-                          </button>
-                          {op.pinHash && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              dir="ltr"
+                              maxLength={8}
+                              value={opPinDraft}
+                              onChange={(e) => setOpPinDraft(e.target.value)}
+                              placeholder="PIN جدید (۴ تا ۸ رقم)"
+                              className="flex-1 min-w-[90px] px-2 py-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-mono"
+                            />
                             <button
                               type="button"
-                              onClick={() => {
-                                onUpdateOperatorPin(op.id, '');
+                              onClick={async () => {
+                                const cleaned = opPinDraft.trim();
+                                if (cleaned.length < 4) {
+                                  onNotify('رمز PIN اپراتور باید حداقل ۴ رقم یا کاراکتر باشد.');
+                                  return;
+                                }
+                                const verifyRes = await verifyRbacOrOperatorPin({
+                                  rawPin: opCurrentPinDraft,
+                                  activeDeviceId: getLastAuthDeviceId(),
+                                  targetOperator: op.pinHash ? op : null,
+                                  operators,
+                                  requireDevicePasscodeFallback: true,
+                                });
+                                if (!verifyRes.ok) {
+                                  onNotify(verifyRes.errorFa ?? 'رمز فعلی اپراتور یا مدیر صحیح نیست.');
+                                  return;
+                                }
+                                const hashed = await hashOperatorPin(cleaned);
+                                onUpdateOperatorPin(op.id, hashed);
+                                setOpCurrentPinDraft('');
                                 setOpPinDraft('');
                                 setPinEditOpId(null);
-                                onNotify(`رمز PIN اختصاصی ${op.fullName} حذف شد.`);
+                                onNotify(`رمز PIN اختصاصی برای ${op.fullName} با موفقیت ذخیره شد.`);
                               }}
-                              className="px-2 py-1 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                             >
-                              حذف
+                              ذخیره
                             </button>
-                          )}
+                            {op.pinHash && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const verifyRes = await verifyRbacOrOperatorPin({
+                                    rawPin: opCurrentPinDraft,
+                                    activeDeviceId: getLastAuthDeviceId(),
+                                    targetOperator: op,
+                                    operators,
+                                    requireDevicePasscodeFallback: true,
+                                  });
+                                  if (!verifyRes.ok) {
+                                    onNotify(verifyRes.errorFa ?? 'برای حذف رمز PIN وارد کردن رمز فعلی یا مدیر الزامی است.');
+                                    return;
+                                  }
+                                  onUpdateOperatorPin(op.id, '');
+                                  setOpCurrentPinDraft('');
+                                  setOpPinDraft('');
+                                  setPinEditOpId(null);
+                                  onNotify(`رمز PIN اختصاصی ${op.fullName} حذف شد.`);
+                                }}
+                                className="px-2 py-1 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                              >
+                                حذف
+                              </button>
+                            )}
+                          </div>
                         </div>
                       )}
                       <div className="flex gap-1.5 pt-1">
@@ -1034,17 +1084,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           onClick={() => {
                             onSwitchOperator(op);
-                            onNotify(`ورود به عنوان اپراتور فعال: ${op.fullName}`);
                           }}
                           className="flex-1 py-1.5 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer shadow-sm hover:opacity-95 min-h-[32px]"
                         >
                           تغییر اپراتور
                         </button>
-                        {onUpdateOperatorPin && (
+                        {onUpdateOperatorPin && canManageSettings && (
                           <button
                             type="button"
                             onClick={() => {
                               setPinEditOpId((prev) => (prev === op.id ? null : op.id));
+                              setOpCurrentPinDraft('');
                               setOpPinDraft('');
                             }}
                             title="تنظیم یا تغییر رمز PIN اختصاصی"
@@ -1055,8 +1105,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         )}
                         <button
                           type="button"
+                          disabled={!canManageSettings}
                           onClick={() => onToggleOperatorActive(op.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container min-h-[32px]"
+                          className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container min-h-[32px] disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                           {op.active ? 'تعلیق' : 'فعال‌سازی'}
                         </button>
@@ -1068,28 +1119,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Add New Operator Form */}
               <div className="p-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant space-y-2">
-                <div className="text-[11.5px] font-bold">ثبت اپراتور جدید در سامانه</div>
+                <div className="text-[11.5px] font-bold">ثبت اپراتور جدید در سامانه (با رمز PIN اختصاصی)</div>
                 <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
+                    disabled={!canManageSettings}
                     value={newOpName}
                     onChange={(e) => setNewOpName(e.target.value)}
                     placeholder="نام کامل اپراتور..."
-                    className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                    className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] disabled:opacity-50"
                   />
                   <input
                     type="email"
                     dir="ltr"
+                    disabled={!canManageSettings}
                     value={newOpEmail}
                     onChange={(e) => setNewOpEmail(e.target.value)}
                     placeholder="operator@company.ir"
-                    className="flex-1 min-w-[170px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]"
+                    className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px] disabled:opacity-50"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={8}
+                    disabled={!canManageSettings}
+                    value={newOpPin}
+                    onChange={(e) => setNewOpPin(e.target.value)}
+                    placeholder="PIN (۴ تا ۸ رقم) *"
+                    className="w-36 px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px] disabled:opacity-50"
                   />
                   <select
                     aria-label="انتخاب نقش اپراتور جدید"
+                    disabled={!canManageSettings}
                     value={newOpRole}
                     onChange={(e) => setNewOpRole(e.target.value as UserRole)}
-                    className="px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                    className="px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] disabled:opacity-50"
                   >
                     {(Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
                       <option key={rk} value={rk}>{USER_ROLE_LABELS[rk]}</option>
@@ -1097,24 +1162,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </select>
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={!canManageSettings}
+                    onClick={async () => {
+                      if (!canManageSettings) return;
                       if (!newOpName.trim()) {
                         onNotify('لطفاً نام اپراتور را وارد کنید.');
                         return;
                       }
+                      const cleanPin = newOpPin.trim();
+                      if (cleanPin.length < 4) {
+                        onNotify('برای ثبت اپراتور جدید، وارد کردن رمز PIN حداقل ۴ رقمی الزامی است.');
+                        return;
+                      }
+                      const pinHash = await hashOperatorPin(cleanPin);
                       onAddOperator({
                         id: `op-${Date.now()}`,
                         fullName: newOpName.trim(),
                         email: newOpEmail.trim() || 'operator@billionhesab.ir',
                         role: newOpRole,
                         active: true,
-                        permissions: { ...RBAC_ROLE_PRESETS[newOpRole] },
+                        pinHash,
+                        permissions: sanitizePermissionsForRole(newOpRole, RBAC_ROLE_PRESETS[newOpRole]),
                       });
                       setNewOpName('');
                       setNewOpEmail('');
-                      onNotify('اپراتور جدید با موفقیت افزوده شد.');
+                      setNewOpPin('');
+                      onNotify('اپراتور جدید با رمز PIN اختصاصی افزوده شد.');
                     }}
-                    className="px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11.5px] cursor-pointer shadow hover:bg-emerald-700"
+                    className="px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11.5px] cursor-pointer shadow hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     + افزودن اپراتور
                   </button>
@@ -1128,40 +1203,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
+                      disabled={!canManageSettings}
                       onClick={() => {
                         onUpdateUserPrefs({
                           ...userPrefs,
-                          permissions: { ...RBAC_ROLE_PRESETS.chief_accountant },
+                          permissions: sanitizePermissionsForRole(role, RBAC_ROLE_PRESETS.chief_accountant),
                         });
-                        onNotify('الگوی کامل حسابدار ارشد اعمال شد.');
+                        onNotify('الگوی دسترسی مطابق سقف نقش جاری به‌روزرسانی شد.');
                       }}
-                      className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       الگوی حسابدار ارشد
                     </button>
                     <button
                       type="button"
+                      disabled={!canManageSettings}
                       onClick={() => {
                         onUpdateUserPrefs({
                           ...userPrefs,
-                          permissions: { ...RBAC_ROLE_PRESETS.cfo },
+                          permissions: sanitizePermissionsForRole(role, RBAC_ROLE_PRESETS.cfo),
                         });
-                        onNotify('الگوی مدیر مالی اعمال شد.');
+                        onNotify('الگوی مدیر مالی مطابق سقف نقش جاری اعمال شد.');
                       }}
-                      className="px-2 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       الگوی مدیر مالی
                     </button>
                     <button
                       type="button"
+                      disabled={!canManageSettings}
                       onClick={() => {
                         onUpdateUserPrefs({
                           ...userPrefs,
-                          permissions: { ...RBAC_ROLE_PRESETS.warehouse },
+                          permissions: sanitizePermissionsForRole(role, RBAC_ROLE_PRESETS.warehouse),
                         });
                         onNotify('الگوی انباردار اعمال شد.');
                       }}
-                      className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       الگوی انباردار
                     </button>
@@ -1173,14 +1251,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <label key={permKey} className="flex items-center gap-2.5 p-2 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container-low/60 cursor-pointer hover:bg-light-surface-container transition-colors">
                       <input
                         type="checkbox"
+                        disabled={!canManageSettings}
                         checked={userPrefs.permissions[permKey]}
                         onChange={(e) =>
                           onUpdateUserPrefs({
                             ...userPrefs,
-                            permissions: { ...userPrefs.permissions, [permKey]: e.target.checked },
+                            permissions: sanitizePermissionsForRole(role, {
+                              ...userPrefs.permissions,
+                              [permKey]: e.target.checked,
+                            }),
                           })
                         }
-                        className="w-4 h-4 rounded text-light-primary focus:ring-light-primary"
+                        className="w-4 h-4 rounded text-light-primary focus:ring-light-primary disabled:opacity-50"
                       />
                       <span className="text-[11.5px] font-medium">{RBAC_PERMISSION_LABELS[permKey]}</span>
                     </label>
@@ -1188,6 +1270,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <label className="sm:col-span-2 flex items-center gap-2.5 p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 cursor-pointer">
                     <input
                       type="checkbox"
+                      disabled={!canManageSettings}
                       checked={Boolean(userPrefs.showAllModules)}
                       onChange={(e) =>
                         onUpdateUserPrefs({
@@ -1195,7 +1278,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           showAllModules: e.target.checked,
                         })
                       }
-                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
                     />
                     <span className="text-[11.5px] font-semibold">
                       نمایش همه ۱۶ ماژول در نوار بالایی (لغو فیلتر نقش فعال)
@@ -1699,22 +1782,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  disabled={!canDeleteRecords && !canManageSettings}
                   onClick={() => onSelectiveReset('invoices')}
-                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   بازنشانی فقط فاکتورها
                 </button>
                 <button
                   type="button"
+                  disabled={!canDeleteRecords && !canManageSettings}
                   onClick={() => onSelectiveReset('journals')}
-                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   بازنشانی فقط اسناد حسابداری
                 </button>
                 <button
                   type="button"
+                  disabled={!canManageSettings}
                   onClick={() => onSelectiveReset('settings')}
-                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   بازنشانی تنظیمات و قالب فاکتور
                 </button>
@@ -1725,7 +1811,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-bold text-emerald-800 dark:text-emerald-200">
-                    شروع تمیز مغازه واقعی (پاک‌سازی داده‌های نمونه)
+                    شروع تمیز دفتر واقعی (پاک‌سازی داده‌های نمونه)
                   </div>
                   <div className="text-[11px] text-light-on-surface-variant">
                     حذف فاکتورها و اسناد آزمایشی با حفظ کدینگ و ثبت موجودی اول دوره صندوق و بانک مغازه
@@ -1733,25 +1819,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <button
                   type="button"
+                  disabled={!canManageSettings}
                   onClick={() => {
                     onClose();
                     onOpenFreshStoreWizard();
                   }}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  اجرای ویزارد شروع مغازه
+                  اجرای ویزارد شروع دفتر واقعی
                 </button>
               </div>
             )}
 
             <div className="p-4 rounded-xl bg-light-error-container/50 border border-light-error/30 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-bold text-light-on-error-container">بازنشانی داده‌ها به حالت پیش‌فرض نمونه</div>
+                <div className="font-bold text-light-on-error-container">بازنشانی کامل برنامه و داده‌های نمونه</div>
                 <div className="text-[11px] text-light-on-error-container/80">
-                  تمامی تغییرات محلی پاک شده و داده‌های استاندارد {toPersianDigits(company.fiscalYear)} بازیابی می‌شوند.
+                  تمامی تغییرات محلی و اطلاعات فعلی پاک شده و برنامه به وضعیت اولیه {toPersianDigits(company.fiscalYear)} بازمی‌گردد.
                 </div>
               </div>
-              <button type="button" onClick={onResetDemo} className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer">
+              <button
+                type="button"
+                disabled={!canManageSettings}
+                onClick={onResetDemo}
+                className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
                 بازنشانی کامل برنامه
               </button>
             </div>

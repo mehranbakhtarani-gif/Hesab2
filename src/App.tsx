@@ -1,6 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ThemeMode } from './core/domain/types';
-import { getLastAuthDeviceId, type AuthSessionPhase } from './core/auth';
+import { getLastAuthDeviceId, lockVaultSession, type AuthSessionPhase } from './core/auth';
+import {
+  readPublicCompanyTitle,
+  reconcileAndHydrateVault,
+  STORAGE_KEYS,
+  type VaultHydrationReport,
+} from './core/storage/localStorage';
 import { getSyncDeviceInfo, type SyncDeviceId } from './core/sync/types';
 import { BackgroundScene } from './ui/components/BackgroundScene';
 import { LoginGate } from './ui/pages/LoginGate';
@@ -15,31 +21,25 @@ function readInitialThemeMode(): ThemeMode {
   try {
     const raw = window.localStorage.getItem('billion_hesab_theme_mode_v2');
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(raw) as unknown;
       if (parsed === 'light' || parsed === 'dark' || parsed === 'aura') return parsed;
+      if (parsed && typeof parsed === 'object' && 'data' in parsed) {
+        const d = (parsed as { data?: unknown }).data;
+        if (d === 'light' || d === 'dark' || d === 'aura') return d;
+      }
     }
     const legacy = window.localStorage.getItem('billion_hesab_theme_v2');
-    if (legacy && JSON.parse(legacy) === true) return 'dark';
+    if (legacy) {
+      const parsedLegacy = JSON.parse(legacy) as unknown;
+      if (parsedLegacy === true) return 'dark';
+      if (parsedLegacy && typeof parsedLegacy === 'object' && (parsedLegacy as { data?: unknown }).data === true) {
+        return 'dark';
+      }
+    }
   } catch {
     // ignore storage errors
   }
   return 'light';
-}
-
-function readInitialCompanyName(): string {
-  if (typeof window === 'undefined') return DEFAULT_COMPANY_TITLE;
-  try {
-    const raw = window.localStorage.getItem('billion_hesab_company_v2');
-    if (raw) {
-      const parsed = JSON.parse(raw) as { companyName?: unknown };
-      if (typeof parsed?.companyName === 'string' && parsed.companyName.trim()) {
-        return parsed.companyName.trim();
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return DEFAULT_COMPANY_TITLE;
 }
 
 export default function App() {
@@ -47,7 +47,10 @@ export default function App() {
   const [activeDeviceId, setActiveDeviceId] = useState<SyncDeviceId>(() => getLastAuthDeviceId());
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialThemeMode);
-  const [companyName, setCompanyName] = useState<string>(readInitialCompanyName);
+  const [companyName, setCompanyName] = useState<string>(() =>
+    readPublicCompanyTitle(DEFAULT_COMPANY_TITLE)
+  );
+  const [hydrationReport, setHydrationReport] = useState<VaultHydrationReport | null>(null);
   const revealTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -80,12 +83,15 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = useCallback(
-    (deviceId: SyncDeviceId, options: { firstTimeEnrolled: boolean }) => {
+    async (deviceId: SyncDeviceId, options: { firstTimeEnrolled: boolean }) => {
+      const report = await reconcileAndHydrateVault(Object.values(STORAGE_KEYS));
       const label = getSyncDeviceInfo(deviceId).labelFa;
+      setHydrationReport(report);
       setActiveDeviceId(deviceId);
+      setCompanyName(readPublicCompanyTitle(DEFAULT_COMPANY_TITLE));
       setLoginNotice(
         options.firstTimeEnrolled
-          ? `رمز شخصی دستگاه «${label}» ثبت و ذخیره شد.`
+          ? `رمز شخصی دستگاه «${label}» ثبت و داده‌ها رمزنگاری شدند.`
           : `خوش آمدید — دستگاه فعال: ${label}`
       );
       setAuthPhase('revealing');
@@ -105,7 +111,9 @@ export default function App() {
       window.clearTimeout(revealTimerRef.current);
       revealTimerRef.current = null;
     }
-    setCompanyName(readInitialCompanyName());
+    lockVaultSession();
+    setHydrationReport(null);
+    setCompanyName(readPublicCompanyTitle(DEFAULT_COMPANY_TITLE));
     setAuthPhase('locked');
   }, []);
 
@@ -145,6 +153,7 @@ export default function App() {
             authenticatedDeviceId={activeDeviceId}
             initialNotice={loginNotice}
             initialThemeMode={themeMode}
+            hydrationReport={hydrationReport}
             onSyncThemeMode={setThemeMode}
             onLockRequested={handleLockRequested}
           />

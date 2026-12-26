@@ -17,7 +17,7 @@ import {
   isDateInLockedPeriod,
   transferInventoryBetweenWarehouses,
 } from '../services/holooCorporateEngine';
-import { computeAccountReview, computePartySummaries } from '../services/enterpriseEngines';
+import { computeAccountReview, computeFloatingTafsilSummary, computePartySummaries } from '../services/enterpriseEngines';
 import type { AccountNode, ChequeItem, InventoryItem, InvoiceRecord, JournalEntry, PartyRecord, TrialBalanceRow } from '../domain/types';
 
 test('computeCashAccountBalances tracks debit/credit per cash/bank/POS code', () => {
@@ -661,4 +661,146 @@ test('computeAccountReview includes openingDebit and openingCredit sums accurate
   assert.equal(moroor.turnoverDebit, 30_000_000);
   assert.equal(moroor.closingDebit, 103_000_000);
 });
+
+test('computeFloatingTafsilSummary aggregates party, costCenter, and project axes with opening, prefix, and draft filters', () => {
+  const journals: JournalEntry[] = [
+    {
+      id: 'j-open',
+      docNumber: 'DOC-OPEN',
+      date: '۱۴۰۴/۰۱/۰۱',
+      isOpeningEntry: true,
+      description: 'افتتاحیه حساب دریافتنی',
+      accountCode: '10401',
+      accountName: 'حساب‌های دریافتنی',
+      voucherType: 'عمومی',
+      debit: 10_000_000,
+      credit: 10_000_000,
+      status: 'قطعی',
+      lineItems: [
+        {
+          accountCode: '10401',
+          accountName: 'حساب دریافتنی',
+          description: 'مانده اول دوره',
+          partyName: 'شرکت آلفا',
+          costCenter: 'فروش تهران',
+          projectCode: 'PRJ-01',
+          debit: 10_000_000,
+          credit: 0,
+        },
+        {
+          accountCode: '50101',
+          accountName: 'تراز افتتاحیه',
+          description: 'تراز افتتاحیه',
+          debit: 0,
+          credit: 10_000_000,
+        },
+      ],
+    },
+    {
+      id: 'j-period',
+      docNumber: 'DOC-2',
+      date: '۱۴۰۴/۰۳/۱۲',
+      description: 'دریافت از شرکت آلفا و هزینه پروژه',
+      accountCode: '10401',
+      accountName: 'حساب دریافتنی',
+      voucherType: 'خزانه‌داری',
+      debit: 6_000_000,
+      credit: 6_000_000,
+      status: 'قطعی',
+      lineItems: [
+        {
+          accountCode: '10401',
+          accountName: 'حساب دریافتنی',
+          description: 'تسویه جزئی',
+          partyName: 'شرکت آلفا',
+          costCenter: 'فروش تهران',
+          projectCode: 'PRJ-01',
+          debit: 0,
+          credit: 4_000_000,
+        },
+        {
+          accountCode: '70201',
+          accountName: 'هزینه اجرایی پروژه',
+          description: 'حمل تجهیزات',
+          partyName: 'پیمانکار بتا',
+          costCenter: 'پشتیبانی',
+          projectCode: 'PRJ-02',
+          debit: 6_000_000,
+          credit: 0,
+        },
+        {
+          accountCode: '10201',
+          accountName: 'بانک',
+          description: 'پرداخت',
+          debit: 0,
+          credit: 2_000_000,
+        },
+      ],
+    },
+    {
+      id: 'j-draft',
+      docNumber: 'DOC-DRAFT',
+      date: '۱۴۰۴/۰۴/۰۱',
+      description: 'پیش‌نویس تاییدنشده',
+      accountCode: '10401',
+      accountName: 'حساب دریافتنی',
+      voucherType: 'عمومی',
+      debit: 99_000_000,
+      credit: 99_000_000,
+      status: 'پیش‌نویس',
+      lineItems: [
+        {
+          accountCode: '10401',
+          accountName: 'حساب دریافتنی',
+          description: 'پیش‌نویس',
+          partyName: 'شرکت آلفا',
+          costCenter: 'فروش تهران',
+          projectCode: 'PRJ-01',
+          debit: 99_000_000,
+          credit: 0,
+        },
+      ],
+    },
+  ];
+
+  // 1. Party axis filtered to 10401 excluding drafts
+  const partyRows = computeFloatingTafsilSummary(journals, {
+    axis: 'party',
+    accountPrefix: '10401',
+    includeDrafts: false,
+  });
+  assert.equal(partyRows.length, 1);
+  assert.equal(partyRows[0].tafsilLabel, 'شرکت آلفا');
+  assert.equal(partyRows[0].openingDebit, 10_000_000);
+  assert.equal(partyRows[0].turnoverCredit, 4_000_000);
+  assert.equal(partyRows[0].closingDebit, 6_000_000);
+
+  // 2. Cost center axis (all accounts, excluding drafts)
+  const ccRows = computeFloatingTafsilSummary(journals, {
+    axis: 'costCenter',
+    includeDrafts: false,
+  });
+  const tehranSales = ccRows.find((r) => r.tafsilLabel === 'فروش تهران');
+  const support = ccRows.find((r) => r.tafsilLabel === 'پشتیبانی');
+  assert.equal(tehranSales?.closingDebit, 6_000_000);
+  assert.equal(support?.turnoverDebit, 6_000_000);
+
+  // 3. Project axis (including drafts flips PRJ-01 balance up)
+  const prjRowsNoDraft = computeFloatingTafsilSummary(journals, {
+    axis: 'project',
+    includeDrafts: false,
+  });
+  const prj1 = prjRowsNoDraft.find((r) => r.tafsilLabel === 'PRJ-01');
+  const prj2 = prjRowsNoDraft.find((r) => r.tafsilLabel === 'PRJ-02');
+  assert.equal(prj1?.closingDebit, 6_000_000);
+  assert.equal(prj2?.closingDebit, 6_000_000);
+
+  const prjRowsWithDraft = computeFloatingTafsilSummary(journals, {
+    axis: 'project',
+    includeDrafts: true,
+  });
+  const prj1Draft = prjRowsWithDraft.find((r) => r.tafsilLabel === 'PRJ-01');
+  assert.equal(prj1Draft?.closingDebit, 105_000_000);
+});
+
 

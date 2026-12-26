@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   formatMoney,
   getTodayShamsi,
@@ -265,9 +266,9 @@ export const EndorseChequeModal: React.FC<{
     onClose();
   };
 
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="خرج کردن چک به شخص ثالث"
@@ -280,8 +281,8 @@ export const EndorseChequeModal: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h3 className="font-title text-[14.5px] font-bold">خرج کردن چک به شخص ثالث</h3>
-          <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer">
-            <Icon name="close" className="w-[17px] h-[17px]" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
@@ -335,6 +336,8 @@ export const EndorseChequeModal: React.FC<{
       </form>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };
 
 /* ============================================================================
@@ -445,9 +448,9 @@ export const PartyStatementModal: React.FC<{
     }
   };
 
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
       role="dialog"
       aria-modal="true"
       aria-label="صورت‌حساب ریز گردش طرف حساب"
@@ -686,6 +689,8 @@ export const PartyStatementModal: React.FC<{
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };
 
 /* ============================================================================
@@ -729,9 +734,9 @@ export const OpeningBalanceWizardModal: React.FC<{
 
   if (!open) return null;
 
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ویزارد ثبت سند مانده اول دوره"
@@ -748,8 +753,8 @@ export const OpeningBalanceWizardModal: React.FC<{
               تلفیق صندوق/بانک/POS، موجودی کالا و مانده اشخاص با تراز خودکار به سرمایه اول دوره (۵۰۱۰۱)
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer">
-            <Icon name="close" className="w-[17px] h-[17px]" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
         <div className="bh-dialog-body p-4 flex flex-col gap-3 text-[11.5px]">
@@ -807,6 +812,8 @@ export const OpeningBalanceWizardModal: React.FC<{
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };
 
 /* ============================================================================
@@ -889,9 +896,9 @@ export const ChequeAverageMaturityModal: React.FC<{
     setNewAmt('');
   };
 
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ماشین‌حساب رأس‌گیری چک و فاکتور"
@@ -1087,5 +1094,7 @@ export const ChequeAverageMaturityModal: React.FC<{
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };
 

@@ -6,6 +6,7 @@ export {
   toPersianDigits,
   normalizePasscode,
   hasDeviceCredential,
+  hasAnyEnrolledDevice,
   getAllDeviceCredentialMeta,
   getLastAuthDeviceId,
   setLastAuthDeviceId,
@@ -13,11 +14,37 @@ export {
   enrollDevicePasscode,
   verifyDevicePasscode,
   changeDevicePasscode,
+  verifyRbacOrOperatorPin,
   clearAllDeviceAuthCredentials,
   resetAuthAttemptTrackersForTests,
+  isVaultSessionUnlocked,
+  lockVaultSession,
   type AuthSessionPhase,
   type AuthHashAlgo,
   type StoredDeviceCredential,
   type DeviceCredentialMeta,
   type AuthActionResult,
 } from './authVault';
+
+export {
+  VAULT_KEYRING_STORAGE_KEY,
+  isWebCryptoSubtleAvailable,
+  hasWrappedDekVault,
+  hasWrappedDekForDevice,
+  isEncryptedVaultEnvelope,
+  encryptPayloadWithVault,
+  decryptPayloadWithVault,
+  unlockVaultSessionWithDekBytes,
+  clearVaultKeyring,
+  type EncryptedVaultEnvelope,
+  type VaultKeyringFile,
+  type WrappedDekRecord,
+} from './vaultCrypto';
+
+export {
+  checkRbacAction,
+  sanitizePermissionsForRole,
+  type RbacAction,
+  type RbacCheckResult,
+} from './rbacGuard';
+

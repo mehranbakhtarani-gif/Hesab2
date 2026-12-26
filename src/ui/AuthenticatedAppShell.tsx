@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Icon } from './components/Icon';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BackgroundScene } from './components/BackgroundScene';
@@ -75,6 +75,9 @@ const CalculatorModal = lazy(() =>
 const NewJournalModal = lazy(() =>
   import('./components/GlobalModals').then((m) => ({ default: m.NewJournalModal }))
 );
+const PinVerifyModal = lazy(() =>
+  import('./components/GlobalModals').then((m) => ({ default: m.PinVerifyModal }))
+);
 const QuickSearchModal = lazy(() =>
   import('./components/GlobalModals').then((m) => ({ default: m.QuickSearchModal }))
 );
@@ -109,6 +112,7 @@ import {
   generateNextInvoiceNumber,
   getTodayShamsi,
   toPersianDigits,
+  USER_ROLE_LABELS,
 } from '../core/domain/accountingData';
 import {
   applyManualInventoryMovementAndFifo,
@@ -155,6 +159,7 @@ import { resolveOfflineConflict } from '../core/services/parityEngines';
 import {
   saveStored,
   STORAGE_KEYS,
+  type VaultHydrationReport,
 } from '../core/storage/localStorage';
 import { syncManager } from '../core/sync/syncManager';
 import type { SyncDeviceId } from '../core/sync/types';
@@ -165,7 +170,9 @@ import type {
   InvoiceStatus,
   JournalEntry,
   PartyRecord,
+  RbacOperatorRecord,
   ThemeMode,
+  UserRole,
 } from '../core/domain/types';
 
 export interface AuthenticatedAppShellProps {
@@ -173,6 +180,7 @@ export interface AuthenticatedAppShellProps {
   authenticatedDeviceId: SyncDeviceId;
   initialNotice?: string | null;
   initialThemeMode: ThemeMode;
+  hydrationReport?: VaultHydrationReport | null;
   onSyncThemeMode: (mode: ThemeMode) => void;
   onLockRequested: () => void;
 }
@@ -182,6 +190,7 @@ export default function AuthenticatedAppShell({
   authenticatedDeviceId,
   initialNotice,
   initialThemeMode,
+  hydrationReport,
   onSyncThemeMode,
   onLockRequested,
 }: AuthenticatedAppShellProps) {
@@ -193,6 +202,7 @@ export default function AuthenticatedAppShell({
     aiModels,
     appendAudit,
     applyFreshStoreSetup,
+    assertCanMutate,
     assets,
     audioEnabled,
     auditLogOpen,
@@ -217,6 +227,7 @@ export default function AuthenticatedAppShell({
     fontScale,
     freshStoreWizardOpen,
     fullWidthMode,
+    handleActivateDemoMode,
     handleChangeRole,
     handleCreateSnapshot,
     handleCycleThemeMode,
@@ -370,8 +381,32 @@ export default function AuthenticatedAppShell({
     voiceLaunchRequest,
     voucherTemplates,
     warehouseSlips,
+    workspaceMode,
     zenTableMode,
-  } = useAccountingApp();
+  } = useAccountingApp({
+    activeDeviceId: authenticatedDeviceId,
+    hydrationReport,
+    onRequestAppLock: onLockRequested,
+  });
+
+  const [pinPrompt, setPinPrompt] = useState<
+    | { kind: 'role'; nextRole: UserRole }
+    | { kind: 'operator'; op: RbacOperatorRecord }
+    | null
+  >(null);
+  const [pinPromptError, setPinPromptError] = useState<string | null>(null);
+  const [pinPromptBusy, setPinPromptBusy] = useState(false);
+
+  const requestChangeRole = (nextRole: UserRole) => {
+    if (nextRole === role) return;
+    setPinPromptError(null);
+    setPinPrompt({ kind: 'role', nextRole });
+  };
+
+  const requestSwitchOperator = (op: RbacOperatorRecord) => {
+    setPinPromptError(null);
+    setPinPrompt({ kind: 'operator', op });
+  };
 
   const noticeShownRef = useRef(false);
 
@@ -497,10 +532,12 @@ export default function AuthenticatedAppShell({
           } else if (cmd.tool === 'offline_queue') {
             setOfflineQueueOpen(true);
           } else if (cmd.tool === 'new_journal') {
+            if (!assertCanMutate('create_voucher')) break;
             setEditingJournal(null);
             setJournalPrefill(null);
             setNewJournalModalOpen(true);
           } else if (cmd.tool === 'new_invoice') {
+            if (!assertCanMutate('issue_invoice')) break;
             setActiveTab('invoices');
             setInvoiceComposerTypeSignal('sale');
             setInvoiceComposerSignal((v) => v + 1);
@@ -520,6 +557,7 @@ export default function AuthenticatedAppShell({
         case 'create_voice_draft': {
           const { draft } = cmd;
           if (draft.kind === 'invoice') {
+            if (!assertCanMutate('issue_invoice')) break;
             const subtotal = Math.round(draft.quantity * draft.unitPriceIrr);
             const vatAmount = Math.round(subtotal * 0.1);
             const grandTotal = subtotal + vatAmount;
@@ -565,6 +603,7 @@ export default function AuthenticatedAppShell({
               `فاکتور ${invNum} به صورت خودکار توسط دستیار هوشمند صادر شد.`
             );
           } else {
+            if (!assertCanMutate('create_voucher')) break;
             const docNum = generateNextDocNumber(journals);
             const entry: JournalEntry = {
               id: `j-ai-${Date.now()}`,
@@ -627,7 +666,7 @@ export default function AuthenticatedAppShell({
           themeMode={themeMode}
           onCycleThemeMode={handleCycleThemeMode}
           role={role}
-          onChangeRole={handleChangeRole}
+          onChangeRole={requestChangeRole}
           operatorName={userPrefs.displayName}
           operatorPhotoUrl={userPrefs.profilePhotoDataUrl}
           fiscalYear={company.fiscalYear}
@@ -689,7 +728,7 @@ export default function AuthenticatedAppShell({
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
           onLockSession={() => setSessionLocked(true)}
-          onOpenAi={() => setAiAssistantOpen(true)}
+          onOpenAi={() => setAiAssistantOpen((v) => !v)}
           onOpenSyncSettings={() => {
             setSettingsInitialTab('p2p');
             setSettingsModalOpen(true);
@@ -813,6 +852,7 @@ export default function AuthenticatedAppShell({
         {activeTab === 'overview' && (
           <OverviewWorkspace
             role={role}
+            workspaceMode={workspaceMode}
             currencyUnit={userPrefs.currencyUnit}
             journals={journals}
             invoices={invoices}
@@ -824,8 +864,7 @@ export default function AuthenticatedAppShell({
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
-              if (!userPrefs.permissions.canCreateVoucher) {
-                showToast('شما مجوز ثبت سند جدید را ندارید.');
+              if (!assertCanMutate('create_voucher')) {
                 return;
               }
               setEditingJournal(null);
@@ -833,8 +872,12 @@ export default function AuthenticatedAppShell({
               setNewJournalModalOpen(true);
             }}
             onOpenReconcile={() => setReconcileOpen(true)}
-            onOpenQuickCashflow={(kind) => openQuickCashflow(kind)}
+            onOpenQuickCashflow={(kind) => {
+              if (!assertCanMutate('manage_treasury')) return;
+              openQuickCashflow(kind);
+            }}
             onOpenFreshStoreWizard={() => setFreshStoreWizardOpen(true)}
+            onActivateDemoMode={handleActivateDemoMode}
           />
         )}
 
@@ -855,6 +898,7 @@ export default function AuthenticatedAppShell({
               showToast('الگوی سند حذف شد.');
             }}
             onFinalizeJournal={(id) => {
+              if (!assertCanMutate('finalize_voucher')) return;
               const target = journals.find((j) => j.id === id);
               if (!target) return;
               const check = validateJournalForPosting({
@@ -990,6 +1034,7 @@ export default function AuthenticatedAppShell({
             }
             onBulkImportInvoices={bulkImportInvoicesWithAccounting}
             onUpdateInvoiceStatus={(id, status) => {
+              if (!assertCanMutate('issue_invoice')) return;
               const target = invoices.find((inv) => inv.id === id);
               if (!target) return;
               if (
@@ -1100,6 +1145,7 @@ export default function AuthenticatedAppShell({
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
+              if (!assertCanMutate('issue_invoice')) return;
               const undoSnap: UndoPayload = {
                 label: 'تغییر وضعیت گروهی فاکتورها',
                 journals,
@@ -1217,6 +1263,7 @@ export default function AuthenticatedAppShell({
               );
             }}
             onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const target = invoices.find((inv) => inv.id === id);
               if (!target) return;
               const settleDate = getTodayShamsi();
@@ -1343,6 +1390,7 @@ export default function AuthenticatedAppShell({
             serialLots={enterprisePlus.serialLots}
             categories={enterprisePlus.categories}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
+              if (!assertCanMutate('edit_inventory')) return;
               const target = inventory.find((i) => i.id === itemId);
               if (!target) return;
               const undoSnap: UndoPayload = {
@@ -1507,6 +1555,7 @@ export default function AuthenticatedAppShell({
             permissions={userPrefs.permissions}
             onNotify={showToast}
             onEndorseCheque={(cheque, recipientParty, recipientCode, endorsedJournal) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const undoSnap: UndoPayload = {
                 label: `خرج کردن چک ${cheque.chequeNumber} به ${recipientParty}`,
                 journals,
@@ -1540,6 +1589,7 @@ export default function AuthenticatedAppShell({
               showToast(`چک ${cheque.chequeNumber} به «${recipientParty}» خرج شد و سند دوبل صحیح ثبت گردید.`, undoSnap);
             }}
             onUpdateChequeStatus={(id, status) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const target = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
@@ -2524,8 +2574,7 @@ export default function AuthenticatedAppShell({
         aiOpen={aiAssistantOpen}
         onOpenAi={() => setAiAssistantOpen((v) => !v)}
         onOpenNewInvoice={() => {
-          if (!userPrefs.permissions.canIssueInvoice) {
-            showToast('شما مجوز صدور فاکتور جدید را ندارید.');
+          if (!assertCanMutate('issue_invoice')) {
             return;
           }
           setActiveTab('invoices');
@@ -2533,8 +2582,7 @@ export default function AuthenticatedAppShell({
           setInvoiceComposerSignal((v) => v + 1);
         }}
         onOpenNewJournal={() => {
-          if (!userPrefs.permissions.canCreateVoucher) {
-            showToast('شما مجوز ثبت سند جدید را ندارید.');
+          if (!assertCanMutate('create_voucher')) {
             return;
           }
           setEditingJournal(null);
@@ -2542,12 +2590,21 @@ export default function AuthenticatedAppShell({
           setNewJournalModalOpen(true);
         }}
         onOpenParties={() => setActiveTab('parties')}
-        onOpenQuickCashflow={() => openQuickCashflow('receipt_from_party')}
+        onOpenQuickCashflow={() => {
+          if (!assertCanMutate('manage_treasury')) return;
+          openQuickCashflow('receipt_from_party');
+        }}
       />
 
       {/* Modals & Drawers */}
-      <Suspense fallback={null}>
       {aiAssistantOpen && (
+      <Suspense
+        fallback={
+          <div className="fixed bottom-5 end-5 z-[90] px-4 py-2.5 rounded-full bg-slate-900/90 text-white text-[12px] font-semibold shadow-xl backdrop-blur-md no-print">
+            در حال باز کردن دستیار هوشمند...
+          </div>
+        }
+      >
       <AiAssistantModal
         open={aiAssistantOpen}
         onClose={() => {
@@ -2622,8 +2679,10 @@ export default function AuthenticatedAppShell({
         onExecuteAiCommand={handleExecuteAiCommands}
         onNotify={showToast}
       />
+      </Suspense>
       )}
 
+      <Suspense fallback={null}>
       {quickSearchOpen && (
       <QuickSearchModal
         open={quickSearchOpen}
@@ -2955,18 +3014,21 @@ export default function AuthenticatedAppShell({
           playAudioCue('click', audioEnabled);
         }}
         role={role}
-        onChangeRole={handleChangeRole}
+        onChangeRole={requestChangeRole}
         operators={operators}
         onAddOperator={(op) => {
+          if (!assertCanMutate('manage_settings', { allowUninitialized: true })) return;
           setOperators((prev) => [op, ...prev]);
           appendAudit('تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`);
           playAudioCue('success', audioEnabled);
         }}
-        onSwitchOperator={handleSwitchOperator}
-        onToggleOperatorActive={(id) =>
-          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
-        }
+        onSwitchOperator={requestSwitchOperator}
+        onToggleOperatorActive={(id) => {
+          if (!assertCanMutate('manage_settings', { allowUninitialized: true })) return;
+          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
+        }}
         onUpdateOperatorPin={(id, pinHash) => {
+          if (!assertCanMutate('manage_settings', { allowUninitialized: true })) return;
           setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, pinHash } : o)));
           appendAudit('به‌روزرسانی رمز PIN اپراتور', 'تنظیمات', pinHash ? 'تعیین / تغییر رمز PIN اختصاصی' : 'حذف رمز PIN اختصاصی');
           playAudioCue('success', audioEnabled);
@@ -3081,12 +3143,61 @@ export default function AuthenticatedAppShell({
       {freshStoreWizardOpen && (
       <FreshStoreWizardModal
         open={freshStoreWizardOpen}
+        workspaceMode={workspaceMode}
         company={company}
         currencyUnit={userPrefs.currencyUnit}
         inventory={inventory}
         parties={parties}
-        onClose={() => setFreshStoreWizardOpen(false)}
+        onClose={() => {
+          if (workspaceMode !== 'uninitialized') {
+            setFreshStoreWizardOpen(false);
+          }
+        }}
         onApplyFreshStore={applyFreshStoreSetup}
+        onActivateDemoMode={handleActivateDemoMode}
+      />
+      )}
+
+      {pinPrompt && (
+      <PinVerifyModal
+        open={Boolean(pinPrompt)}
+        title={
+          pinPrompt.kind === 'role'
+            ? `تایید تغییر نقش به «${USER_ROLE_LABELS[pinPrompt.nextRole]}»`
+            : `ورود به اپراتور «${pinPrompt.op.fullName}»`
+        }
+        description={
+          pinPrompt.kind === 'role'
+            ? 'برای تغییر سطح دسترسی سیستم، رمز PIN مدیر یا رمز ورود دستگاه را وارد کنید.'
+            : pinPrompt.op.pinHash
+              ? 'رمز PIN اختصاصی این اپراتور را وارد کنید.'
+              : 'این اپراتور رمز اختصاصی ندارد؛ رمز ورود دستگاه مدیر را وارد کنید.'
+        }
+        submitting={pinPromptBusy}
+        errorFa={pinPromptError}
+        onCancel={() => {
+          setPinPrompt(null);
+          setPinPromptError(null);
+        }}
+        onConfirm={async (enteredPin) => {
+          if (!pinPrompt) return;
+          setPinPromptBusy(true);
+          setPinPromptError(null);
+          try {
+            const res =
+              pinPrompt.kind === 'role'
+                ? await handleChangeRole(pinPrompt.nextRole, enteredPin)
+                : await handleSwitchOperator(pinPrompt.op, enteredPin);
+            if (!res.ok) {
+              setPinPromptError(res.errorFa ?? 'رمز واردشده صحیح نیست.');
+              return;
+            }
+            setPinPrompt(null);
+            setPinPromptError(null);
+          } finally {
+            setPinPromptBusy(false);
+          }
+        }}
       />
       )}
 

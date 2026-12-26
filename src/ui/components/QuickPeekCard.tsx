@@ -1,5 +1,6 @@
 import { Icon } from './Icon';
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 interface QuickPeekField {
   label: string;
@@ -55,10 +56,10 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({
       ? 'bg-warning-container text-on-warning-container'
       : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant';
 
-  return (
+  const dialog = (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px] no-print"
+      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px] no-print"
       role="dialog"
       aria-modal="true"
       aria-label={`پیش‌نمایش سریع ${title}`}
@@ -142,4 +143,6 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };

@@ -1,23 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { computeLiveTrialBalance } from '../../core/domain/accountingCore';
 import {
-  formatCompactRial,
   formatMoney,
   getTodayShamsi,
   toPersianDigits,
 } from '../../core/domain/accountingData';
 import {
-  AiAppCommand,
-  CATALOG_AI_MODELS,
+  type AiAppCommand,
   computePartySummaries,
   parseOfflineAiAppCommands,
   parseVoiceAccountingCommand,
   runEnterpriseAuditChecks,
   runLocalCopilotQuery,
-  VoiceParsedDraft,
+  type VoiceParsedDraft,
 } from '../../core/services/enterpriseEngines';
-import {
+import type {
   ChequeItem,
   CurrencyRate,
   CurrencyUnit,
@@ -30,6 +28,21 @@ import {
   VoiceAssistantLaunchRequest,
   VoiceLaunchPageContext,
 } from '../../core/domain/types';
+import {
+  type BrowserSpeechRecognition,
+  getSpeechRecognitionConstructor,
+  type MediaPermissionState,
+  probeMicrophonePermission,
+} from './aiMediaHelpers';
+import type {
+  DictationPayMode,
+  SecondaryAiTab,
+  VisionExtracted,
+} from './AiAssistantTools';
+
+const AiAssistantTools = lazy(() =>
+  import('./AiAssistantTools').then((m) => ({ default: m.AiAssistantTools }))
+);
 
 interface AiAssistantModalProps {
   open: boolean;
@@ -61,14 +74,15 @@ interface AiAssistantModalProps {
   onNotify: (msg: string) => void;
 }
 
-type AiTab = 'chat' | 'voice' | 'vision' | 'alerts' | 'simulator' | 'models';
+type AiTab = 'chat' | SecondaryAiTab;
 type AiEngine = 'local_slm' | 'online_gemini';
-type DictationPayMode = 'split' | 'cash' | 'bank' | 'cheque' | 'credit';
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  imagePreviewUrl?: string;
+  extractedInvoice?: VisionExtracted;
   engineLabel?: string;
   appliedLabels?: string[];
   actions?: {
@@ -78,22 +92,11 @@ interface ChatMessage {
   }[];
 }
 
-interface VisionExtracted {
-  documentKind: string;
-  partyName: string;
-  productOrDescription: string;
-  dateShamsi?: string;
-  quantity?: number;
-  unitPriceIrr?: number;
-  totalAmountIrr: number;
-  summary: string;
-}
-
 const WELCOME_MESSAGE: ChatMessage = {
   id: 'welcome-ai',
   role: 'assistant',
-  engineLabel: 'دستیار یکپارچه آفلاین بیلیون حساب',
-  text: 'سلام! کنترل کامل گزارش‌ها، اسناد و ظاهر برنامه در دسترس شماست. می‌توانید سوال مالی بپرسید، با صدا فرمان دهید یا دستورهایی مثل تغییر تم، واحد پول و جابجایی بین بخش‌ها را تایپ کنید.',
+  engineLabel: 'دستیار هوشمند بیلیون حساب',
+  text: 'سلام! کنترل گزارش‌ها، اسناد حسابداری، انبار و ظاهر برنامه اینجاست. می‌توانید بپرسید، عکس فاکتور بفرستید یا با صدا فرمان دهید.',
   actions: [
     { type: 'navigate', module: 'audit', label: 'مرکز حسابرسی' },
     { type: 'navigate', module: 'reports', label: 'گزارش‌های مالی' },
@@ -107,12 +110,6 @@ const STARTER_PROMPTS = [
   'واحد پول را تومان کن',
   'خلاصه فروش، سود و نقدینگی',
   'پایگاه داده را تست و همگام‌سازی کن',
-];
-
-const VOICE_EXAMPLES = [
-  'فروش 10 کارتن نخ پلی‌استر به مجتمع صنعتی کاوه فی 240 هزار تومان',
-  'پیش‌فاکتور 20 عدد پنل آلومینیوم برای فولاد گستر سپاهان فی 350 هزار تومان',
-  'پرداخت 28 میلیون ریال هزینه گمرک و ترخیص کانتینر از بانک ملت',
 ];
 
 const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
@@ -137,13 +134,21 @@ const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
   ],
 };
 
-const PAYMENT_MODE_OPTIONS: { id: DictationPayMode; label: string }[] = [
-  { id: 'credit', label: 'نسیه' },
-  { id: 'cash', label: 'نقدی' },
-  { id: 'bank', label: 'کارتخوان' },
-  { id: 'cheque', label: 'چک صیادی' },
-  { id: 'split', label: '۵۰/۵۰' },
-];
+const GeminiSparkleMark: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="bh-gemini-grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#4F46E5" />
+        <stop offset="52%" stopColor="#0EA5E9" />
+        <stop offset="100%" stopColor="#14B8A6" />
+      </linearGradient>
+    </defs>
+    <path
+      d="M12 2C12.7 7.1 16.9 11.3 22 12C16.9 12.7 12.7 16.9 12 22C11.3 16.9 7.1 12.7 2 12C7.1 11.3 11.3 7.1 12 2Z"
+      fill="url(#bh-gemini-grad)"
+    />
+  </svg>
+);
 
 export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   open,
@@ -187,20 +192,27 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [debtorReminders, setDebtorReminders] = useState<string[]>([]);
 
+  // Optional inline photo attached inside Chat composer
+  const [chatAttachedImageUrl, setChatAttachedImageUrl] = useState('');
+  const [chatAttachedMime, setChatAttachedMime] = useState('image/jpeg');
+
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatImageInputRef = useRef<HTMLInputElement>(null);
 
-  // Conversational speech recognition + TTS state
+  // Permissions & conversational speech recognition + TTS state
+  const [micPermission, setMicPermission] = useState<MediaPermissionState>('unknown');
+  const [cameraPermission, setCameraPermission] = useState<MediaPermissionState>('unknown');
   const [chatListening, setChatListening] = useState(false);
   const [chatInterimText, setChatInterimText] = useState('');
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const chatRecognitionRef = useRef<{ stop: () => void } | null>(null);
+  const chatRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   // Voice accounting state
   const [voiceText, setVoiceText] = useState('');
   const [dictationPayMode, setDictationPayMode] = useState<DictationPayMode>('credit');
   const [listening, setListening] = useState(false);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   // Vision OCR state
   const [visionImageUrl, setVisionImageUrl] = useState('');
@@ -270,7 +282,29 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     [journals, invoices, inventory, cheques, parties]
   );
 
-  // Auto-scroll chat feed to the newest message
+  // Sync browser permission indicators silently when available
+  useEffect(() => {
+    if (!open || typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+    let active = true;
+    const queryPerm = async (name: 'microphone' | 'camera', setter: (s: MediaPermissionState) => void) => {
+      try {
+        const res = await navigator.permissions.query({ name: name as PermissionName });
+        if (!active) return;
+        if (res.state === 'granted' || res.state === 'denied') {
+          setter(res.state);
+        }
+      } catch {
+        // Browsers like Safari/Firefox may not support querying camera/microphone via Permissions API
+      }
+    };
+    void queryPerm('microphone', setMicPermission);
+    void queryPerm('camera', setCameraPermission);
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  // Auto-scroll chat feed to newest message
   useEffect(() => {
     if (!open || isMinimized || activeTab !== 'chat') return;
     const el = chatScrollRef.current;
@@ -278,10 +312,19 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [messages, loadingChat, debtorReminders, open, isMinimized, activeTab]);
 
-  // Reset minimized state when reopened
+  // Reset minimized state and stop active mics when closed
   useEffect(() => {
     if (open) {
       setIsMinimized(false);
+    } else {
+      chatRecognitionRef.current?.stop();
+      recognitionRef.current?.stop();
+      setChatListening(false);
+      setListening(false);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      setIsSpeaking(false);
     }
   }, [open]);
 
@@ -328,9 +371,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     if (launchContext.autoListen) {
       const timer = window.setTimeout(() => {
         if (launchContext.tab === 'voice') {
-          if (!listening) toggleVoiceListening();
+          if (!listening) void toggleVoiceListening();
         } else {
-          if (!chatListening) toggleChatSpeechConversation();
+          if (!chatListening) void toggleChatSpeechConversation();
         }
       }, 160);
       return () => window.clearTimeout(timer);
@@ -358,6 +401,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     setDebtorReminders([]);
     setChatError(null);
     setShowSuggestions(false);
+    setChatAttachedImageUrl('');
     chatInputRef.current?.focus();
   };
 
@@ -387,18 +431,126 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     };
   };
 
+  const commitVisionInvoiceRecord = (extracted: VisionExtracted) => {
+    const total = Math.max(1000, Number(extracted.totalAmountIrr) || 0);
+    const num = `INV-OCR-${Math.floor(1000 + Math.random() * 8999)}`;
+    onCreateInvoiceFromAi({
+      id: `inv-ocr-${Date.now()}`,
+      invoiceNumber: num,
+      invoiceType: 'purchase',
+      partyName: extracted.partyName || 'تامین‌کننده (اسکن OCR)',
+      warehouse: 'انبار مرکزی FIFO',
+      date: extracted.dateShamsi || getTodayShamsi(),
+      dueDate: '۱۴۰۴/۱۰/۳۰',
+      subtotal: total,
+      discountAmount: 0,
+      vatAmount: 0,
+      amount: total,
+      paidAmount: 0,
+      creditAmount: total,
+      currencyCode: 'IRR',
+      exchangeRate: 1,
+      daysOverdue: 0,
+      status: 'پیش‌نویس',
+      paymentTerms: 'ثبت‌شده از اسکنر Gemini Vision OCR',
+      items: [
+        {
+          id: `it-ocr-${Date.now()}`,
+          sku: 'OCR-SCAN',
+          productName: extracted.productOrDescription || 'اقلام استخراج‌شده از تصویر',
+          quantity: Math.max(1, Number(extracted.quantity) || 1),
+          unit: 'عدد',
+          unitPrice: Math.max(1, Number(extracted.unitPriceIrr) || total),
+          discountPct: 0,
+          vatPct: 0,
+          lineTotal: total,
+        },
+      ],
+    });
+    onNavigateTab('invoices');
+    if (window.innerWidth < 768) onClose();
+  };
+
+  const handleChatImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setChatAttachedMime(file.type || 'image/jpeg');
+    setChatError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setChatAttachedImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleSendChat = async (customText?: string) => {
-    const q = (customText ?? promptInput).trim();
-    if (!q || loadingChat) return;
+    const rawText = (customText ?? promptInput).trim();
+    const attachedImg = customText ? '' : chatAttachedImageUrl;
+    const attachedMime = chatAttachedMime;
+    if ((!rawText && !attachedImg) || loadingChat) return;
+
+    const q = rawText || 'تصویر فاکتور یا رسید را اسکن و استخراج کن';
     setChatError(null);
     setShowSuggestions(false);
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
       text: q,
+      imagePreviewUrl: attachedImg || undefined,
     };
     setMessages((prev) => [...prev, userMsg]);
-    if (!customText) setPromptInput('');
+    if (!customText) {
+      setPromptInput('');
+      setChatAttachedImageUrl('');
+    }
+
+    // If user attached an image directly in Gemini chat bar, analyze via Gemini Vision OCR
+    if (attachedImg) {
+      setLoadingChat(true);
+      try {
+        const resp = await fetch('/api/ai/vision-scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: attachedImg,
+            mimeType: attachedMime,
+            note: rawText,
+          }),
+        });
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          error?: string;
+          extracted?: VisionExtracted;
+        };
+        if (!resp.ok || !data.ok || !data.extracted) {
+          setChatError(data.error || 'تحلیل تصویر فاکتور با Gemini Vision انجام نشد (برای استفاده آفلاین به تب «اسکن فاکتور» بروید).');
+          return;
+        }
+        const ex = data.extracted;
+        setVisionImageUrl(attachedImg);
+        setVisionMime(attachedMime);
+        setVisionExtracted(ex);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: 'Gemini Vision OCR',
+            text: `اطلاعات تصویر استخراج شد:\n• طرف‌حساب: ${ex.partyName || 'نامشخص'}\n• شرح / کالا: ${ex.productOrDescription}\n• مبلغ کل: ${formatMoney(ex.totalAmountIrr || 0, currencyUnit)}`,
+            extractedInvoice: ex,
+            actions: [{ type: 'open_vision_scanner', label: 'مشاهده و ویرایش در اسکنر' }],
+          },
+        ]);
+      } catch {
+        setChatError('عدم دسترسی به سرویس آنلاین اسکن تصویر؛ در حالت آفلاین می‌توانید از ثبت سریع استفاده کنید.');
+      } finally {
+        setLoadingChat(false);
+      }
+      return;
+    }
 
     if (engine === 'local_slm') {
       const localRes = runLocalCopilotQuery({
@@ -490,43 +642,26 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     }
   };
 
-  const toggleChatSpeechConversation = () => {
+  const toggleChatSpeechConversation = async () => {
     if (chatListening && chatRecognitionRef.current) {
       chatRecognitionRef.current.stop();
       setChatListening(false);
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: (ev: {
-          results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }>;
-        }) => void;
-        onerror: (ev?: { error?: string }) => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: (ev: {
-          results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }>;
-        }) => void;
-        onerror: (ev?: { error?: string }) => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    const Rec = getSpeechRecognitionConstructor();
     if (!Rec) {
+      setMicPermission('unsupported');
       onNotify(
         'مرورگر فعلی از تشخیص گفتار زنده پشتیبانی نمی‌کند؛ لطفاً از Chrome یا Edge استفاده کنید یا متن فرمان را تایپ کنید.'
       );
+      return;
+    }
+
+    const perm = await probeMicrophonePermission();
+    setMicPermission(perm.state);
+    if (!perm.ok) {
+      setChatError(perm.errorMessage || 'دسترسی به میکروفون تایید نشد.');
+      onNotify(perm.errorMessage || 'دسترسی به میکروفون مسدود است.');
       return;
     }
 
@@ -564,6 +699,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       setChatInterimText('');
       const errCode = ev?.error;
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+        setMicPermission('denied');
         onNotify('دسترسی به میکروفون توسط مرورگر مسدود شده است؛ مجوز میکروفون را تایید کنید.');
       } else if (errCode === 'no-speech') {
         onNotify('صدایی دریافت نشد؛ دوباره روی دکمه میکروفون بزنید.');
@@ -630,52 +766,51 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     }
   };
 
-  const toggleVoiceListening = () => {
+  const toggleVoiceListening = async () => {
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    const Rec = getSpeechRecognitionConstructor();
     if (!Rec) {
+      setMicPermission('unsupported');
       onNotify('مرورگر فعلی از میکروفون Web Speech پشتیبانی نمی‌کند؛ متن فرمان را مستقیم بنویسید.');
+      return;
+    }
+    const perm = await probeMicrophonePermission();
+    setMicPermission(perm.state);
+    if (!perm.ok) {
+      onNotify(perm.errorMessage || 'دسترسی به میکروفون مسدود است.');
       return;
     }
     const rec = new Rec();
     rec.lang = 'fa-IR';
     rec.interimResults = true;
+    rec.continuous = false;
     rec.onresult = (ev) => {
       const parts: string[] = [];
       for (let i = 0; i < ev.results.length; i += 1) {
-        parts.push(ev.results[i][0].transcript);
+        if (ev.results[i]?.[0]?.transcript) {
+          parts.push(ev.results[i][0].transcript);
+        }
       }
       setVoiceText(parts.join(' '));
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (ev) => {
+      setListening(false);
+      if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+        setMicPermission('denied');
+      }
+    };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
   };
 
   const handleCommitVoiceDraft = () => {
@@ -699,9 +834,6 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       onCreateInvoiceFromAi({
         id: `inv-ai-${Date.now()}`,
         invoiceNumber: num,
-        moadianTaxId: `A14040928${Math.floor(1000 + Math.random() * 8999)}`,
-        moadianType: 'type1',
-        moadianPattern: '1_sale',
         invoiceType: 'sale',
         partyName: parsedVoiceDraft.partyName,
         warehouse: 'انبار مرکزی FIFO',
@@ -789,6 +921,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleRunVisionScan = async () => {
@@ -822,53 +955,12 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     }
   };
 
-  const handleCommitVisionExtracted = () => {
-    if (!visionExtracted) return;
-    const total = Math.max(1000, Number(visionExtracted.totalAmountIrr) || 0);
-    const num = `INV-OCR-${Math.floor(1000 + Math.random() * 8999)}`;
-    onCreateInvoiceFromAi({
-      id: `inv-ocr-${Date.now()}`,
-      invoiceNumber: num,
-      invoiceType: 'purchase',
-      partyName: visionExtracted.partyName || 'تامین‌کننده (اسکن OCR)',
-      warehouse: 'انبار مرکزی FIFO',
-      date: visionExtracted.dateShamsi || getTodayShamsi(),
-      dueDate: '۱۴۰۴/۱۰/۳۰',
-      subtotal: total,
-      discountAmount: 0,
-      vatAmount: 0,
-      amount: total,
-      paidAmount: 0,
-      creditAmount: total,
-      currencyCode: 'IRR',
-      exchangeRate: 1,
-      daysOverdue: 0,
-      status: 'پیش‌نویس',
-      paymentTerms: 'ثبت‌شده از اسکنر Gemini Vision OCR',
-      items: [
-        {
-          id: `it-ocr-${Date.now()}`,
-          sku: 'OCR-SCAN',
-          productName: visionExtracted.productOrDescription || 'اقلام استخراج‌شده از تصویر',
-          quantity: Math.max(1, Number(visionExtracted.quantity) || 1),
-          unit: 'عدد',
-          unitPrice: Math.max(1, Number(visionExtracted.unitPriceIrr) || total),
-          discountPct: 0,
-          vatPct: 0,
-          lineTotal: total,
-        },
-      ],
-    });
-    onNavigateTab('invoices');
-    if (window.innerWidth < 768) onClose();
-  };
-
   const tabs: { id: AiTab; label: string; icon: string; badge?: number }[] = [
-    { id: 'chat', label: 'گفتگو', icon: 'smart_toy' },
-    { id: 'voice', label: 'صوت', icon: 'mic' },
-    { id: 'vision', label: 'اسکن', icon: 'document_scanner' },
-    { id: 'alerts', label: 'هشدار', icon: 'warning', badge: proactiveAlerts.length },
-    { id: 'simulator', label: 'ریسک', icon: 'monitoring' },
+    { id: 'chat', label: 'گفتگو', icon: 'auto_awesome' },
+    { id: 'voice', label: 'دیکته صوتی', icon: 'mic' },
+    { id: 'vision', label: 'اسکن فاکتور', icon: 'photo_camera' },
+    { id: 'alerts', label: 'هشدارها', icon: 'warning', badge: proactiveAlerts.length },
+    { id: 'simulator', label: 'شبیه‌ساز ریسک', icon: 'monitoring' },
     { id: 'models', label: 'مدل‌ها', icon: 'tune' },
   ];
 
@@ -880,13 +972,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         : `آفلاین · ${selectedModel?.name.split(' ')[0] ?? 'بومی'}`
       : 'آنلاین · Gemini 4';
 
-  const cashDelta = simulatorResult.projectedCash - simulatorResult.baseCash;
-
-  // Minimized sleek bar on desktop (lets user inspect numbers behind without closing chat)
+  // Minimized sleek bar on desktop
   if (isMinimized) {
     return (
       <div
-        className="hidden md:flex fixed bottom-5 end-5 z-[70] no-print items-center gap-2.5 ps-3 pe-2 py-2 rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-xl shadow-slate-950/15"
+        className="hidden md:flex fixed bottom-5 end-5 z-[90] no-print items-center gap-2.5 ps-3 pe-2 py-2 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border border-indigo-500/25 shadow-xl shadow-indigo-950/15"
         role="region"
         aria-label="دستیار هوشمند کوچک‌شده"
       >
@@ -895,8 +985,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           onClick={() => setIsMinimized(false)}
           className="flex items-center gap-2.5 text-start cursor-pointer group"
         >
-          <span className="w-8 h-8 rounded-xl bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 border border-emerald-600/20 flex items-center justify-center shrink-0">
-            <Icon name="auto_awesome" className="w-[17px] h-[17px]" />
+          <span className="w-8 h-8 rounded-full bg-indigo-500/12 border border-indigo-500/25 flex items-center justify-center shrink-0">
+            <GeminiSparkleMark className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <div className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight">
@@ -906,7 +996,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               {engineSubtitle}
             </div>
           </div>
-          <span className="w-7 h-7 rounded-lg flex items-center justify-center text-light-on-surface-variant group-hover:bg-light-surface-container-low dark:group-hover:bg-dark-surface-container ms-1">
+          <span className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant group-hover:bg-light-surface-container-low dark:group-hover:bg-dark-surface-container ms-1">
             <Icon name="expand_less" className="w-[16px] h-[16px]" />
           </span>
         </button>
@@ -914,7 +1004,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="بستن دستیار هوشمند"
-          className="w-7 h-7 rounded-lg flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface cursor-pointer"
+          className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface cursor-pointer"
         >
           <Icon name="close" className="w-[15px] h-[15px]" />
         </button>
@@ -924,59 +1014,80 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
   return (
     <>
-      {/* Mobile-only subtle dismiss backdrop (desktop stays 100% interactive & unblocked) */}
+      {/* Mobile-only subtle dismiss backdrop */}
       <div
-        className="md:hidden fixed inset-0 z-[69] bg-slate-950/35 backdrop-blur-[2px] no-print"
+        className="md:hidden fixed inset-0 z-[88] bg-slate-950/35 backdrop-blur-[2px] no-print"
         aria-hidden="true"
         onClick={onClose}
       />
 
-      {/* Floating Docked Panel (Desktop) / Elevated Floating Sheet (Mobile) */}
+      {/* Sleek Gemini-inspired Floating Assistant Panel with Dynamic Aurora Stage */}
       <aside
         role="dialog"
         aria-modal="false"
         aria-label="دستیار هوش مصنوعی بیلیون حساب"
-        className={`justify-end fixed z-[70] no-print flex flex-col overflow-hidden bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl shadow-slate-950/20 dark:shadow-slate-950/60 transition-[width,height,transform,opacity] duration-200 ease-out
-          inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] h-[min(84dvh,700px)] rounded-2xl
+        className={`bh-gemini-stage animate-modal-panel fixed z-[90] no-print flex flex-col bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-2xl border border-indigo-500/25 dark:border-indigo-400/25 shadow-2xl shadow-indigo-950/20 dark:shadow-slate-950/75 transition-[width,height] duration-200 ease-out
+          inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] h-[min(86dvh,740px)] rounded-3xl
           md:inset-x-auto md:bottom-5 md:end-5
           ${
             isExpanded
-              ? 'md:w-[min(860px,calc(100vw-2.5rem))] md:h-[min(780px,calc(100dvh-2.5rem))]'
-              : 'md:w-[430px] md:h-[min(670px,calc(100dvh-2.5rem))]'
+              ? 'md:w-[min(900px,calc(100vw-2.5rem))] md:h-[min(820px,calc(100dvh-2.5rem))]'
+              : 'md:w-[460px] md:h-[min(710px,calc(100dvh-2.5rem))]'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Dynamic Multi-Orb Aurora Background */}
+        <div className="bh-gemini-aurora-layer" aria-hidden="true">
+          <div className="bh-gemini-orb-1" />
+          <div className="bh-gemini-orb-2" />
+          <div className="bh-gemini-orb-3" />
+        </div>
+
         {/* Mobile grab affordance */}
-        <div className="md:hidden flex justify-center pt-2 pb-0.5 shrink-0" aria-hidden="true">
+        <div className="relative z-10 md:hidden flex justify-center pt-2 pb-0.5 shrink-0" aria-hidden="true">
           <span className="w-10 h-1 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant" />
         </div>
 
-        {/* Clean Single-Row Header */}
-        <header className="px-3.5 pt-2.5 md:pt-3 pb-2.5 flex items-center justify-between gap-2 border-b border-light-outline-variant/70 dark:border-dark-outline-variant/70 shrink-0">
+        {/* Authentic Gemini Header with Integrated Engine Switcher */}
+        <header className="relative z-10 px-4 pt-2.5 md:pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 border border-emerald-600/20 flex items-center justify-center shrink-0">
-              <Icon name="auto_awesome" className="w-[18px] h-[18px]" />
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-indigo-500/18 via-sky-500/18 to-teal-500/16 border border-indigo-500/30 flex items-center justify-center shrink-0 shadow-sm">
+              <GeminiSparkleMark className="w-5 h-5" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
-                دستیار هوشمند
-              </h2>
-              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-tight mt-0.5 truncate tabular-nums">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-[15px] font-bold bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-tight">
+                  Gemini
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngine((prev) => (prev === 'local_slm' ? 'online_gemini' : 'local_slm'));
+                    setChatError(null);
+                  }}
+                  title="تغییر موتور بین آفلاین بومی و Gemini 4"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low/85 dark:bg-dark-surface-container/85 border border-indigo-500/30 hover:border-indigo-500 text-[10.5px] font-bold text-light-on-surface dark:text-dark-on-surface cursor-pointer transition-colors"
+                >
+                  <span>{engine === 'local_slm' ? 'آفلاین' : 'Gemini 4'}</span>
+                  <Icon name="swap_horiz" className="w-[12px] h-[12px] text-indigo-500" />
+                </button>
+              </div>
+              <p className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-tight mt-0.5 truncate tabular-nums">
                 {engineSubtitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {activeTab === 'chat' && hasConversation && (
               <button
                 type="button"
                 onClick={handleResetChat}
                 title="شروع گفتگوی جدید"
                 aria-label="شروع گفتگوی جدید"
-                className="w-9 h-9 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer transition-colors"
+                className="bh-glass-btn w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
               >
-                <Icon name="refresh" className="w-[16px] h-[16px]" />
+                <Icon name="refresh" className="w-[15px] h-[15px]" />
               </button>
             )}
             <button
@@ -984,20 +1095,20 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               onClick={() => setIsMinimized(true)}
               title="کوچک‌کردن پنجره"
               aria-label="کوچک‌کردن پنجره"
-              className="hidden md:flex w-8 h-8 rounded-lg items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer transition-colors"
+              className="hidden md:flex bh-glass-btn w-8 h-8 rounded-full items-center justify-center cursor-pointer"
             >
-              <Icon name="expand_more" className="w-[17px] h-[17px]" />
+              <Icon name="expand_more" className="w-[16px] h-[16px]" />
             </button>
             <button
               type="button"
               onClick={() => setIsExpanded((v) => !v)}
               title={isExpanded ? 'حالت پنجره فشرده' : 'بزرگ‌نمایی پنجره'}
               aria-label={isExpanded ? 'حالت پنجره فشرده' : 'بزرگ‌نمایی پنجره'}
-              className="hidden md:flex w-8 h-8 rounded-lg items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer transition-colors"
+              className="hidden md:flex bh-glass-btn w-8 h-8 rounded-full items-center justify-center cursor-pointer"
             >
               <Icon
                 name={isExpanded ? 'close_fullscreen' : 'open_in_full'}
-                className="w-[15px] h-[15px]"
+                className="w-[14px] h-[14px]"
               />
             </button>
             <button
@@ -1005,19 +1116,19 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               onClick={onClose}
               title="بستن دستیار هوشمند"
               aria-label="بستن دستیار هوشمند"
-              className="w-9 h-9 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer transition-colors"
+              className="cursor-pointer shrink-0"
             >
-              <Icon name="close" className="w-[17px] h-[17px]" />
+              <Icon name="close" className="w-[18px] h-[18px]" />
             </button>
           </div>
         </header>
 
-        {/* Compact 6-Tab Segmented Navigation (Zero wrapping or clipping) */}
+        {/* Sleek Horizontal Scrollable Tool Pills */}
         <nav
           aria-label="ابزارهای دستیار هوشمند"
-          className="px-2.5 py-2 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 shrink-0"
+          className="relative z-10 px-3.5 pb-2 border-b border-light-outline-variant/45 dark:border-dark-outline-variant/45 shrink-0"
         >
-          <div className="grid grid-cols-6 gap-1 p-1 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {tabs.map((tb) => {
               const active = activeTab === tb.id;
               return (
@@ -1025,22 +1136,20 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   key={tb.id}
                   type="button"
                   onClick={() => setActiveTab(tb.id)}
-                  className={`relative flex items-center justify-center rounded-lg px-1 py-1.5 min-h-[42px] md:min-h-[38px] cursor-pointer transition-all ${
-                    isExpanded ? 'flex-row gap-1.5 text-[12px]' : 'flex-col gap-0.5 text-[10.5px]'
-                  } ${
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[33px] rounded-full text-[11.5px] whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                     active
-                      ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-emerald-700 dark:text-emerald-400 font-bold shadow-sm border border-light-outline-variant/80 dark:border-dark-outline-variant/80'
-                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium border border-transparent'
+                      ? 'bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 text-white font-bold shadow-sm shadow-indigo-950/20'
+                      : 'bh-glass-btn font-medium'
                   }`}
                 >
-                  <Icon name={tb.icon} className="w-[15px] h-[15px] shrink-0" />
-                  <span className="leading-none truncate">{tb.label}</span>
+                  <Icon name={tb.icon} className="w-[14px] h-[14px] shrink-0" />
+                  <span>{tb.label}</span>
                   {typeof tb.badge === 'number' && tb.badge > 0 && (
                     <span
-                      className={`tabular-nums leading-none font-bold ${
-                        isExpanded
-                          ? 'px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px]'
-                          : 'absolute top-1 end-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-white text-[9.5px] flex items-center justify-center'
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
+                        active
+                          ? 'bg-white/25 text-white'
+                          : 'bg-amber-500 text-white'
                       }`}
                     >
                       {toPersianDigits(tb.badge)}
@@ -1052,25 +1161,25 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           </div>
         </nav>
 
-        {/* TAB 1: Chat Copilot (Full-Height Flex Layout with Sticky Composer) */}
+        {/* TAB 1: Gemini-Style Conversational Copilot */}
         {activeTab === 'chat' && (
-          <div className="flex-1 min-h-0 flex flex-col">
-            {/* Slim Utility Strip: Engine Switch + TTS + Quick Suggestions */}
-            <div className="px-3.5 py-2 flex items-center justify-between gap-2 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/50 bg-light-surface-container-low/35 dark:bg-dark-surface-container/35 shrink-0 text-[11.5px]">
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/80 dark:border-dark-outline-variant/80">
+          <div className="relative z-10 flex-1 min-h-0 flex flex-col">
+            {/* Compact Engine & Voice Controls Bar */}
+            <div className="px-3.5 py-1.5 flex items-center justify-between gap-2 border-b border-light-outline-variant/35 dark:border-dark-outline-variant/35 bg-light-surface-container-low/25 dark:bg-dark-surface-container/25 backdrop-blur-sm shrink-0 text-[11px]">
+              <div className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/80 border border-light-outline-variant/75 dark:border-dark-outline-variant/75">
                 <button
                   type="button"
                   onClick={() => {
                     setEngine('local_slm');
                     setChatError(null);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
                     engine === 'local_slm'
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-indigo-600 text-white'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  آفلاین
+                  موتور آفلاین
                 </button>
                 <button
                   type="button"
@@ -1078,9 +1187,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     setEngine('online_gemini');
                     setChatError(null);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
                     engine === 'online_gemini'
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-gradient-to-l from-indigo-600 to-sky-500 text-white'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
@@ -1093,9 +1202,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   <button
                     type="button"
                     onClick={stopSpeaking}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-600 text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-600 text-white cursor-pointer"
                   >
-                    <span className="w-2 h-2 rounded-[2px] bg-white" aria-hidden="true" />
+                    <Icon name="stop" className="w-[11px] h-[11px]" />
                     <span>توقف</span>
                   </button>
                 )}
@@ -1103,15 +1212,15 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   type="button"
                   onClick={() => onToggleVoiceOutput(!voiceOutputEnabled)}
                   title="پخش صوتی پاسخ دستیار هوشمند"
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
                     voiceOutputEnabled
-                      ? 'bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 border-emerald-600/30'
-                      : 'border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bh-glass-btn'
                   }`}
                 >
                   <Icon
                     name={voiceOutputEnabled ? 'volume_up' : 'volume_off'}
-                    className="w-[14px] h-[14px]"
+                    className="w-[13.5px] h-[13.5px]"
                   />
                   <span>صدا</span>
                 </button>
@@ -1119,10 +1228,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowSuggestions((v) => !v)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
                       showSuggestions
-                        ? 'bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 border-emerald-600/30'
-                        : 'border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bh-glass-btn'
                     }`}
                   >
                     <span>پیشنهادها</span>
@@ -1131,15 +1240,14 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             </div>
 
-            {/* Optional Collapsible Starter Prompts after chat starts */}
             {hasConversation && showSuggestions && (
-              <div className="px-3.5 py-2 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 flex flex-wrap gap-1.5 shrink-0">
+              <div className="px-3.5 py-2 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/50 bg-light-surface-container-low/55 dark:bg-dark-surface-container/55 backdrop-blur-md flex flex-wrap gap-1.5 shrink-0">
                 {activeStarterPrompts.map((sp) => (
                   <button
                     key={sp}
                     type="button"
                     onClick={() => void handleSendChat(sp)}
-                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant hover:border-emerald-600 text-[11px] font-medium text-start cursor-pointer transition-colors"
+                    className="bh-glass-btn px-2.5 py-1.5 rounded-xl text-[11px] text-start cursor-pointer"
                   >
                     {sp}
                   </button>
@@ -1147,135 +1255,204 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             )}
 
-            {/* Scrollable Message Stream */}
+            {/* Message Feed OR Authentic Gemini Centered Welcome Hero */}
             <div
               ref={chatScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3 text-[12.5px] overscroll-contain"
+              className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-5 text-[13px] overscroll-contain"
             >
-              {messages.map((msg) => {
-                const isUser = msg.role === 'user';
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${isUser ? 'items-start' : 'items-end'}`}
-                  >
-                    <div
-                      className={`max-w-[92%] sm:max-w-[88%] flex flex-col gap-1.5 px-3.5 py-2.5 leading-relaxed ${
-                        isUser
-                          ? 'bg-emerald-600 text-white rounded-2xl rounded-es-md shadow-xs'
-                          : 'bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/75 dark:border-dark-outline-variant/75 text-light-on-surface dark:text-dark-on-surface rounded-2xl rounded-ee-md'
-                      }`}
+              {!hasConversation ? (
+                <div className="min-h-full flex flex-col justify-between gap-5 py-2">
+                  <div className="flex flex-col items-center text-center px-3 pt-4">
+                    <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500/20 via-sky-500/20 to-teal-500/20 border border-indigo-500/30 flex items-center justify-center mb-3 shadow-md shadow-indigo-500/10">
+                      <GeminiSparkleMark className="w-8 h-8" />
+                    </div>
+                    <span className="text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">
+                      سلام!
+                    </span>
+                    <h3 className="text-[20px] sm:text-[22px] font-bold bg-gradient-to-l from-indigo-600 via-sky-500 to-teal-500 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-snug">
+                      چطور می‌توانم کمکتان کنم؟
+                    </h3>
+                    <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1.5 max-w-md leading-relaxed">
+                      تحلیل لحظه‌ای سود و نقدینگی، تغییر تم برنامه، دیکته صوتی فاکتور یا اسکن تصویر قبض و فاکتور
+                    </p>
+                  </div>
+
+                  {/* Quick Voice & Camera Frosted Cards */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('voice')}
+                      className="p-3 rounded-2xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/75 backdrop-blur-md border border-indigo-500/25 hover:border-indigo-500/60 flex items-center gap-2.5 text-start cursor-pointer transition-all shadow-sm"
                     >
-                      {!isUser && (
-                        <div className="flex items-center justify-between gap-3 text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          <span className="font-semibold truncate">
-                            {msg.engineLabel || 'دستیار هوشمند'}
-                          </span>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                copyText(msg.id, msg.text, 'پاسخ دستیار در حافظه کپی شد.')
-                              }
-                              title="کپی متن پاسخ"
-                              aria-label="کپی متن پاسخ"
-                              className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-light-surface-container-lowest dark:hover:bg-dark-surface-container-low hover:text-light-on-surface cursor-pointer transition-colors"
-                            >
-                              <Icon
-                                name={copiedId === msg.id ? 'check' : 'content_copy'}
-                                className={`w-[12.5px] h-[12.5px] ${
-                                  copiedId === msg.id ? 'text-emerald-600' : ''
-                                }`}
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => speakPersianReply(msg.text)}
-                              title="خواندن صوتی"
-                              aria-label="خواندن صوتی"
-                              className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-light-surface-container-lowest dark:hover:bg-dark-surface-container-low hover:text-light-on-surface cursor-pointer transition-colors"
-                            >
-                              <Icon name="volume_up" className="w-[13px] h-[13px]" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                      <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <Icon name="mic" className="w-[17px] h-[17px]" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-bold truncate text-light-on-surface dark:text-dark-on-surface">دیکته صوتی</div>
+                        <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">ثبت فاکتور با صدا</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('vision')}
+                      className="p-3 rounded-2xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/75 backdrop-blur-md border border-sky-500/25 hover:border-sky-500/60 flex items-center gap-2.5 text-start cursor-pointer transition-all shadow-sm"
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-600 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <Icon name="photo_camera" className="w-[17px] h-[17px]" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-bold truncate text-light-on-surface dark:text-dark-on-surface">دوربین و اسکن</div>
+                        <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">خواندن عکس فاکتور</div>
+                      </div>
+                    </button>
+                  </div>
 
-                      <div className="whitespace-pre-line tabular-nums">{msg.text}</div>
-
-                      {msg.appliedLabels && msg.appliedLabels.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {msg.appliedLabels.map((lbl, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 border border-emerald-600/25 text-[11px] font-semibold"
-                            >
-                              <Icon name="task_alt" className="w-[12.5px] h-[12.5px]" />
-                              {lbl}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {msg.actions && msg.actions.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1.5">
-                          {msg.actions.map((act, idx) => (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => handleRunChatAction(act)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-emerald-600/35 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-600 hover:text-white hover:border-emerald-600 cursor-pointer transition-colors"
-                            >
-                              <span>{act.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                  {/* Gemini Suggestion Prompt Cards */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant px-0.5">
+                      پیشنهادهای آماده
+                    </div>
+                    <div className={`grid gap-2 ${isExpanded ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                      {activeStarterPrompts.map((sp) => (
+                        <button
+                          key={sp}
+                          type="button"
+                          onClick={() => void handleSendChat(sp)}
+                          className="group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-light-surface-container-lowest/78 dark:bg-dark-surface-container/78 backdrop-blur-md border border-light-outline-variant/85 dark:border-dark-outline-variant/75 hover:border-indigo-500/65 hover:bg-light-surface-container-lowest/95 dark:hover:bg-dark-surface-container-high/90 text-start text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer transition-all shadow-xs"
+                        >
+                          <span className="min-w-0 truncate">{sp}</span>
+                          <Icon
+                            name="chevron_left"
+                            className="w-[15px] h-[15px] text-light-on-surface-variant group-hover:text-indigo-500 shrink-0 transition-transform group-hover:-translate-x-0.5"
+                          />
+                        </button>
+                      ))}
                     </div>
                   </div>
-                );
-              })}
-
-              {/* Clean Starter Prompts shown right inside the empty canvas */}
-              {!hasConversation && (
-                <div className="pt-1 space-y-2">
-                  <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    پیشنهادهای سریع
-                  </div>
-                  <div
-                    className={`grid gap-1.5 ${
-                      isExpanded ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
-                    {activeStarterPrompts.map((sp) => (
-                      <button
-                        key={sp}
-                        type="button"
-                        onClick={() => void handleSendChat(sp)}
-                        className="group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 hover:border-emerald-600/60 hover:bg-emerald-600/5 text-start text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer transition-colors"
-                      >
-                        <span className="min-w-0 truncate">{sp}</span>
-                        <Icon
-                          name="chevron_left"
-                          className="w-[15px] h-[15px] text-light-on-surface-variant group-hover:text-emerald-600 shrink-0"
-                        />
-                      </button>
-                    ))}
-                  </div>
                 </div>
+              ) : (
+                messages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  if (isUser) {
+                    return (
+                      <div key={msg.id} className="flex flex-col items-start">
+                        <div className="max-w-[88%] sm:max-w-[82%] flex flex-col gap-1.5 px-4 py-2.5 leading-relaxed bg-light-surface-container-high/90 dark:bg-dark-surface-container-high/90 backdrop-blur-md border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-light-on-surface dark:text-dark-on-surface rounded-[22px] rounded-es-md shadow-xs">
+                          {msg.imagePreviewUrl && (
+                            <img
+                              src={msg.imagePreviewUrl}
+                              alt="تصویر پیوست‌شده"
+                              className="max-h-40 rounded-xl object-contain bg-black/10 border border-light-outline-variant/40 mb-1"
+                            />
+                          )}
+                          <div className="whitespace-pre-line tabular-nums font-medium">{msg.text}</div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  /* Editorial Unboxed Gemini Assistant Reply with Side Sparkle Emblem */
+                  return (
+                    <div key={msg.id} className="flex items-start gap-2.5 group">
+                      <span className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500/18 via-sky-500/18 to-teal-500/18 border border-indigo-500/30 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                        <GeminiSparkleMark className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          <span className="font-semibold truncate">{msg.engineLabel || 'Gemini · دستیار هوشمند'}</span>
+                        </div>
+
+                        <div className="whitespace-pre-line tabular-nums leading-[1.82] text-light-on-surface dark:text-dark-on-surface">
+                          {msg.text}
+                        </div>
+
+                        {msg.extractedInvoice && (
+                          <button
+                            type="button"
+                            onClick={() => commitVisionInvoiceRecord(msg.extractedInvoice!)}
+                            className="mt-0.5 w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-gradient-to-l from-indigo-600 to-sky-600 hover:brightness-110 text-white text-[11.5px] font-semibold cursor-pointer shadow-sm"
+                          >
+                            ثبت مستقیم پیش‌نویس فاکتور از اسکن
+                          </button>
+                        )}
+
+                        {msg.appliedLabels && msg.appliedLabels.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {msg.appliedLabels.map((lbl, idx) => (
+                              <span
+                                key={idx}
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/14 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold"
+                              >
+                                <Icon name="task_alt" className="w-[12.5px] h-[12.5px]" />
+                                {lbl}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {msg.actions && msg.actions.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {msg.actions.map((act, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => handleRunChatAction(act)}
+                                className="bh-glass-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold hover:border-indigo-500 cursor-pointer"
+                              >
+                                <span>{act.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Gemini Response Toolbar (Copy + Read Aloud) */}
+                        <div className="flex items-center gap-1 pt-0.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyText(msg.id, msg.text, 'پاسخ دستیار در حافظه کپی شد.')
+                            }
+                            title="کپی متن پاسخ"
+                            aria-label="کپی متن پاسخ"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-light-surface-container-low/80 dark:hover:bg-dark-surface-container/80 hover:text-light-on-surface dark:hover:text-dark-on-surface text-[10.5px] cursor-pointer transition-colors"
+                          >
+                            <Icon
+                              name={copiedId === msg.id ? 'check' : 'content_copy'}
+                              className={`w-[13px] h-[13px] ${
+                                copiedId === msg.id ? 'text-indigo-500' : ''
+                              }`}
+                            />
+                            <span>{copiedId === msg.id ? 'کپی شد' : 'کپی'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => speakPersianReply(msg.text)}
+                            title="خواندن صوتی"
+                            aria-label="خواندن صوتی"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-light-surface-container-low/80 dark:hover:bg-dark-surface-container/80 hover:text-light-on-surface dark:hover:text-dark-on-surface text-[10.5px] cursor-pointer transition-colors"
+                          >
+                            <Icon name="volume_up" className="w-[13.5px] h-[13.5px]" />
+                            <span>شنیدن</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
               )}
 
               {loadingChat && (
-                <div className="flex items-end">
-                  <div className="px-3.5 py-2.5 rounded-2xl rounded-ee-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[12px] text-light-on-surface-variant flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-                    <span>در حال تحلیل داده‌های مالی با Gemini...</span>
+                <div className="flex items-center gap-2.5 px-1">
+                  <span className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500/20 via-sky-500/20 to-teal-500/20 border border-indigo-500/35 flex items-center justify-center shrink-0">
+                    <GeminiSparkleMark className="w-4 h-4 animate-spin" />
+                  </span>
+                  <div className="px-3.5 py-2 rounded-2xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/75 backdrop-blur-md border border-indigo-500/25 text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    در حال تحلیل و نگارش پاسخ با Gemini...
                   </div>
                 </div>
               )}
 
               {chatError && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 flex flex-col gap-2 text-[12px]">
+                <div className="p-3 rounded-2xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 flex flex-col gap-2 text-[12px]">
                   <span>{chatError}</span>
                   <button
                     type="button"
@@ -1283,7 +1460,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                       setEngine('local_slm');
                       setChatError(null);
                     }}
-                    className="self-start px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                    className="self-start px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     ادامه با موتور آفلاین
                   </button>
@@ -1291,15 +1468,15 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               )}
 
               {debtorReminders.length > 0 && (
-                <div className="p-3 rounded-xl bg-emerald-600/8 border border-emerald-600/25 space-y-2">
+                <div className="p-3 rounded-2xl bg-indigo-500/[0.1] backdrop-blur-md border border-indigo-500/30 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-bold text-emerald-700 dark:text-emerald-300">
+                    <span className="text-[12px] font-bold text-indigo-700 dark:text-indigo-300">
                       متن یادآوری بدهکاران
                     </span>
                     <button
                       type="button"
                       onClick={() => setDebtorReminders([])}
-                      className="text-[11px] text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+                      className="text-[11px] font-semibold text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
                     >
                       بستن
                     </button>
@@ -1310,7 +1487,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                       return (
                         <div
                           key={rId}
-                          className="flex items-start justify-between gap-2 p-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-[11.5px] leading-relaxed"
+                          className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/85 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[11.5px] leading-relaxed"
                         >
                           <span className="min-w-0 tabular-nums">{txt}</span>
                           <button
@@ -1318,7 +1495,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                             onClick={() =>
                               copyText(rId, txt, 'متن یادآوری در حافظه کپی شد.')
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                           >
                             <Icon
                               name={copiedId === rId ? 'check' : 'content_copy'}
@@ -1336,45 +1513,98 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
             {/* Active Speech Recognition Strip */}
             {chatListening && (
-              <div className="mx-3.5 mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11.5px] shrink-0">
+              <div className="mx-3.5 mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-rose-500/12 backdrop-blur-md border border-rose-500/35 text-[11.5px] shrink-0">
                 <span className="flex items-center gap-2 font-medium text-rose-700 dark:text-rose-300 min-w-0 truncate">
-                  <Icon name="mic" className="w-[15px] h-[15px] shrink-0" />
+                  <Icon name="mic" className="w-[15px] h-[15px] shrink-0 animate-pulse" />
                   <span className="truncate">
                     {chatInterimText ? `«${chatInterimText}»` : 'در حال شنیدن صدای فارسی شما...'}
                   </span>
                 </span>
                 <button
                   type="button"
-                  onClick={toggleChatSpeechConversation}
-                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                  onClick={() => void toggleChatSpeechConversation()}
+                  className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                 >
-                  ارسال
+                  توقف و ارسال
                 </button>
               </div>
             )}
 
-            {/* Sticky Unified Composer */}
+            {/* Inline Photo Attachment Preview */}
+            {chatAttachedImageUrl && (
+              <div className="mx-3.5 mb-1.5 flex items-center justify-between gap-2 p-2 rounded-2xl bg-indigo-500/[0.1] backdrop-blur-md border border-indigo-500/30 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src={chatAttachedImageUrl}
+                    alt="پیوست فاکتور"
+                    className="w-10 h-10 rounded-xl object-cover border border-indigo-500/35 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-bold truncate">تصویر آماده اسکن</div>
+                    <div className="text-[10.5px] text-light-on-surface-variant truncate">
+                      دکمه ارسال را بزنید تا اطلاعات فاکتور استخراج شود
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChatAttachedImageUrl('')}
+                  aria-label="حذف تصویر پیوست"
+                  className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-rose-500/15 text-rose-600 cursor-pointer shrink-0"
+                >
+                  <Icon name="close" className="w-[14px] h-[14px]" />
+                </button>
+              </div>
+            )}
+
+            {/* Floating Gemini Capsule Prompt Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSendChat();
               }}
-              className="px-3 pb-3 pt-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 shrink-0"
+              className="px-3.5 pb-3.5 pt-1.5 shrink-0"
             >
-              <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-600/20 transition-shadow">
+              <input
+                ref={chatImageInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={handleChatImagePick}
+              />
+              <div className="flex items-center gap-1.5 p-1.5 rounded-[28px] bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-high/90 backdrop-blur-xl border border-light-outline-variant/90 dark:border-dark-outline-variant/85 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/25 shadow-md shadow-indigo-950/10 transition-all">
                 <button
                   type="button"
-                  onClick={toggleChatSpeechConversation}
+                  onClick={() => chatImageInputRef.current?.click()}
+                  aria-label="افزودن عکس فاکتور یا دوربین"
+                  title="عکسبرداری یا بارگذاری تصویر فاکتور"
+                  className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer transition-colors"
+                >
+                  <Icon name="photo_camera" className="w-[18px] h-[18px]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void toggleChatSpeechConversation()}
                   aria-label={chatListening ? 'توقف تشخیص گفتار' : 'گفتگوی صوتی فارسی'}
-                  title={chatListening ? 'توقف ضبط صدا' : 'صحبت با دستیار هوشمند'}
-                  className={`w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  title={
+                    micPermission === 'denied'
+                      ? 'مجوز میکروفون مسدود است — کلیک برای تلاش مجدد'
+                      : chatListening
+                      ? 'توقف ضبط صدا'
+                      : 'صحبت با دستیار هوشمند'
+                  }
+                  className={`w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                     chatListening
                       ? 'bg-rose-600 text-white'
-                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest dark:hover:bg-dark-surface-container-low hover:text-emerald-600'
+                      : micPermission === 'denied'
+                      ? 'text-rose-500 hover:bg-rose-500/10'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300'
                   }`}
                 >
                   {chatListening ? (
-                    <span className="w-3 h-3 rounded-[2px] bg-white" aria-hidden="true" />
+                    <Icon name="stop" className="w-[14px] h-[14px]" />
                   ) : (
                     <Icon name="mic" className="w-[18px] h-[18px]" />
                   )}
@@ -1385,519 +1615,93 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   type="text"
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder="سوال مالی یا فرمان (مثلاً تم تیره، چک‌های نزدیک)..."
-                  className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/75 dark:placeholder:text-dark-on-surface-variant/75 outline-none"
+                  placeholder="از Gemini بپرسید..."
+                  className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/80 dark:placeholder:text-dark-on-surface-variant/80 outline-none"
                 />
 
                 <button
                   type="submit"
-                  disabled={loadingChat || !promptInput.trim()}
+                  disabled={loadingChat || (!promptInput.trim() && !chatAttachedImageUrl)}
                   aria-label="ارسال پیام"
                   title="ارسال پیام"
-                  className="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center justify-center shrink-0 disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors active:scale-95"
+                  className="w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white inline-flex items-center justify-center shrink-0 disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-all active:scale-95 shadow-sm"
                 >
-                  <Icon name="send" className="w-[17px] h-[17px] rtl:rotate-180" />
+                  <Icon name="arrow_upward" className="w-[17px] h-[17px]" />
                 </button>
               </div>
             </form>
           </div>
         )}
 
-        {/* OTHER TABS: Scrollable Body */}
+        {/* SECONDARY TABS: Lazy-Loaded Split Module */}
         {activeTab !== 'chat' && (
-          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3 text-[12px] overscroll-contain">
-            {/* TAB 2: Voice Accounting */}
-            {activeTab === 'voice' && (
-              <>
-                <div className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-3">
-                  <div>
-                    <h3 className="text-[13.5px] font-bold">دیکته صوتی فاکتور و سند</h3>
-                    <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 leading-relaxed">
-                      مقدار، نام کالا، طرف‌حساب و فی واحد را به زبان طبیعی بیان یا تایپ کنید.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={toggleVoiceListening}
-                    className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-white cursor-pointer transition-colors active:scale-[0.98] ${
-                      listening ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'
-                    }`}
-                  >
-                    {listening ? (
-                      <span className="w-3 h-3 rounded-[2px] bg-white" aria-hidden="true" />
-                    ) : (
-                      <Icon name="mic" className="w-[18px] h-[18px]" />
-                    )}
-                    <span>{listening ? 'توقف ضبط صدا' : 'شروع ضبط صوتی فارسی'}</span>
-                  </button>
+          <div className="relative z-10 flex-1 min-h-0 flex flex-col">
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center p-8 text-[12px] text-light-on-surface-variant gap-2">
+                  <GeminiSparkleMark className="w-5 h-5 animate-pulse" />
+                  <span>در حال بارگذاری ابزار هوشمند...</span>
                 </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    نحوه تسویه
-                  </div>
-                  <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
-                    {PAYMENT_MODE_OPTIONS.map((pm) => (
-                      <button
-                        key={pm.id}
-                        type="button"
-                        onClick={() => setDictationPayMode(pm.id)}
-                        className={`min-h-[36px] px-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
-                          dictationPayMode === pm.id
-                            ? 'bg-emerald-600 text-white'
-                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
-                        }`}
-                      >
-                        {pm.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <textarea
-                  rows={3}
-                  value={voiceText}
-                  onChange={(e) => setVoiceText(e.target.value)}
-                  placeholder="متن فرمان حسابداری را اینجا بنویسید یا ضبط کنید..."
-                  className="w-full p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant dark:border-dark-outline-variant focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 outline-none text-[13px] leading-relaxed"
-                />
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    نمونه‌های آماده
-                  </div>
-                  <div className="space-y-1.5">
-                    {VOICE_EXAMPLES.map((ex) => (
-                      <button
-                        key={ex}
-                        type="button"
-                        onClick={() => setVoiceText(ex)}
-                        className="w-full text-start px-3 py-2 rounded-xl bg-light-surface-container-low/55 dark:bg-dark-surface-container/55 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-emerald-600/60 text-[11.5px] leading-relaxed cursor-pointer transition-colors"
-                      >
-                        {ex}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {parsedVoiceDraft && (
-                  <div className="p-3.5 rounded-xl bg-emerald-600/8 border border-emerald-600/30 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                        {parsedVoiceDraft.kind === 'invoice' ? 'پیش‌نویس فاکتور فروش' : 'پیش‌نویس سند حسابداری'}
-                      </span>
-                      <span className="font-bold tabular-nums sensitive-money">
-                        {formatMoney(parsedVoiceDraft.totalIrr, currencyUnit)}
-                      </span>
-                    </div>
-                    <p className="text-[12px] leading-relaxed">{parsedVoiceDraft.summary}</p>
-                    <button
-                      type="button"
-                      onClick={handleCommitVoiceDraft}
-                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer active:scale-[0.98]"
-                    >
-                      ثبت پیش‌نویس در سامانه
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* TAB 3: Vision Receipt OCR */}
-            {activeTab === 'vision' && (
-              <>
-                <label className="block p-5 rounded-xl border-2 border-dashed border-light-outline-variant dark:border-dark-outline-variant hover:border-emerald-600/70 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 text-center cursor-pointer transition-colors">
-                  <div className="w-11 h-11 rounded-xl bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 border border-emerald-600/20 flex items-center justify-center mx-auto mb-2.5">
-                    <Icon name="upload_file" className="w-[22px] h-[22px]" />
-                  </div>
-                  <div className="text-[13px] font-bold">بارگذاری تصویر فاکتور یا قبض</div>
-                  <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
-                    استخراج خودکار طرف‌حساب، اقلام و مبلغ کل با Gemini Vision
-                  </p>
-                  <input type="file" accept="image/*" className="hidden" onChange={handleVisionUpload} />
-                </label>
-
-                {visionImageUrl && (
-                  <div className="p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 space-y-2.5">
-                    <div className="relative">
-                      <img
-                        src={visionImageUrl}
-                        alt="تصویر بارگذاری‌شده"
-                        className="w-full max-h-48 object-contain rounded-lg bg-slate-950/10"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVisionImageUrl('');
-                          setVisionExtracted(null);
-                          setVisionError(null);
-                        }}
-                        aria-label="حذف تصویر"
-                        className="absolute top-2 end-2 w-8 h-8 rounded-lg bg-slate-950/70 text-white flex items-center justify-center cursor-pointer hover:bg-slate-950"
-                      >
-                        <Icon name="close" className="w-[15px] h-[15px]" />
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={visionNote}
-                      onChange={(e) => setVisionNote(e.target.value)}
-                      placeholder="توضیح تکمیلی برای دقت بیشتر (اختیاری)..."
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant focus:border-emerald-600 outline-none text-[12.5px]"
-                    />
-                    <button
-                      type="button"
-                      disabled={visionLoading}
-                      onClick={handleRunVisionScan}
-                      className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50 cursor-pointer active:scale-[0.98]"
-                    >
-                      {visionLoading ? 'در حال تحلیل تصویر...' : 'استخراج اطلاعات فاکتور'}
-                    </button>
-                  </div>
-                )}
-
-                {visionError && (
-                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300">
-                    {visionError}
-                  </div>
-                )}
-
-                {visionExtracted && (
-                  <div className="p-3.5 rounded-xl bg-emerald-600/8 border border-emerald-600/30 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-emerald-700 dark:text-emerald-300 truncate">
-                        {visionExtracted.partyName}
-                      </span>
-                      <span className="font-bold tabular-nums sensitive-money shrink-0">
-                        {formatMoney(visionExtracted.totalAmountIrr || 0, currencyUnit)}
-                      </span>
-                    </div>
-                    <p className="text-[12px] leading-relaxed">
-                      {visionExtracted.productOrDescription}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleCommitVisionExtracted}
-                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer active:scale-[0.98]"
-                    >
-                      ثبت فاکتور از خروجی اسکن
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* TAB 4: Proactive Financial Alerts */}
-            {activeTab === 'alerts' && (
-              <>
-                <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/80 dark:border-dark-outline-variant/80">
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-bold">پایش ریسک و هشدارها</div>
-                    <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                      {toPersianDigits(proactiveAlerts.length)} مورد نیازمند بررسی
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenTimeMachine();
-                      onClose();
-                    }}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant hover:border-emerald-600 text-[11.5px] font-semibold shrink-0 cursor-pointer"
-                  >
-                    <Icon name="history" className="w-[15px] h-[15px]" />
-                    <span>ماشین زمان</span>
-                  </button>
-                </div>
-
-                {proactiveAlerts.length === 0 ? (
-                  <div className="p-6 rounded-xl border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-center space-y-1.5">
-                    <Icon name="task_alt" className="w-[26px] h-[26px] text-emerald-600 mx-auto" />
-                    <div className="font-bold text-[13px]">همه بخش‌ها سالم هستند</div>
-                    <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      در حال حاضر هشدار فعالی برای چک، موجودی یا اسناد باز ثبت نشده است.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {proactiveAlerts.map((al) => {
-                      const isError = al.status === 'error';
-                      return (
-                        <div
-                          key={al.id}
-                          className="p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-2"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                                    isError
-                                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                  }`}
-                                >
-                                  {isError ? 'بحرانی' : 'هشدار'}
-                                </span>
-                                <span className="font-bold text-[12.5px] truncate">{al.title}</span>
-                              </div>
-                              <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 leading-relaxed">
-                                {al.details}
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onNavigateTab(al.targetTab);
-                              if (window.innerWidth < 768) onClose();
-                            }}
-                            className="self-end min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-semibold cursor-pointer"
-                          >
-                            رسیدگی فوری
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* TAB 5: What-If Cashflow Simulator */}
-            {activeTab === 'simulator' && (
-              <>
-                <div className="p-3.5 rounded-xl bg-emerald-600/8 border border-emerald-600/25 space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      نقدینگی پیش‌بینی‌شده
-                    </span>
-                    <span
-                      className={`text-[11px] font-bold tabular-nums ${
-                        cashDelta >= 0
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {cashDelta >= 0 ? 'افزایش ' : 'کاهش '}
-                      {formatCompactRial(Math.abs(cashDelta), currencyUnit)}
-                    </span>
-                  </div>
-                  <div className="text-[22px] font-bold tabular-nums sensitive-money text-light-on-surface dark:text-dark-on-surface">
-                    {formatCompactRial(simulatorResult.projectedCash, currencyUnit)}
-                  </div>
-                  <div className="pt-2 border-t border-emerald-600/20 flex items-center justify-between gap-2 text-[11.5px]">
-                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                      فعلی: {formatCompactRial(simulatorResult.baseCash, currencyUnit)}
-                    </span>
-                    <span
-                      className={`font-bold ${
-                        simulatorResult.riskTone === 'error'
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : simulatorResult.riskTone === 'warning'
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-700 dark:text-emerald-300'
-                      }`}
-                    >
-                      {simulatorResult.riskLevel}
-                    </span>
-                  </div>
-                </div>
-
-                <div className={`grid gap-2.5 ${isExpanded ? 'grid-cols-1 md:grid-cols-3' : 'grid-cols-1'}`}>
-                  <label className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-2">
-                    <div className="flex justify-between font-semibold">
-                      <span>شوک نرخ ارز</span>
-                      <span dir="ltr" className="tabular-nums font-bold">
-                        {fxShockPct >= 0 ? `+${fxShockPct}%` : `${fxShockPct}%`}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-25}
-                      max={45}
-                      value={fxShockPct}
-                      onChange={(e) => setFxShockPct(Number(e.target.value))}
-                      className="accent-emerald-600"
-                    />
-                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">
-                      اثر: {formatCompactRial(simulatorResult.fxEffect, currencyUnit)}
-                    </span>
-                  </label>
-
-                  <label className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-2">
-                    <div className="flex justify-between font-semibold">
-                      <span>رشد / افت فروش</span>
-                      <span dir="ltr" className="tabular-nums font-bold">
-                        {salesDeltaPct >= 0 ? `+${salesDeltaPct}%` : `${salesDeltaPct}%`}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-40}
-                      max={60}
-                      value={salesDeltaPct}
-                      onChange={(e) => setSalesDeltaPct(Number(e.target.value))}
-                      className="accent-emerald-600"
-                    />
-                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">
-                      اثر: {formatCompactRial(simulatorResult.salesEffect, currencyUnit)}
-                    </span>
-                  </label>
-
-                  <label className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-2">
-                    <div className="flex justify-between font-semibold">
-                      <span>تاخیر وصول مطالبات</span>
-                      <span className="tabular-nums font-bold">{toPersianDigits(arDelayDays)} روز</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={60}
-                      value={arDelayDays}
-                      onChange={(e) => setArDelayDays(Number(e.target.value))}
-                      className="accent-emerald-600"
-                    />
-                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">
-                      فشار نقدینگی: {formatCompactRial(simulatorResult.delayPenalty, currencyUnit)}
-                    </span>
-                  </label>
-                </div>
-              </>
-            )}
-
-            {/* TAB 6: Multi-Model AI Manager */}
-            {activeTab === 'models' && (
-              <>
-                <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 cursor-pointer">
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-bold">ترکیب چندمدلی (Ensemble)</div>
-                    <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                      وزن‌دهی همزمان مدل‌های بومی برای دقت بالاتر
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={ensembleEnabled}
-                    onChange={(e) => onToggleEnsemble(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
-                  />
-                </label>
-
-                <div className={`grid gap-2.5 ${isExpanded ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
-                  {models.map((m) => {
-                    const isSelected = m.id === selectedModelId;
-                    return (
-                      <div
-                        key={m.id}
-                        className={`p-3 rounded-xl border flex flex-col gap-2.5 ${
-                          isSelected
-                            ? 'bg-emerald-600/8 border-emerald-600/50'
-                            : 'bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border-light-outline-variant/80 dark:border-dark-outline-variant/80'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-bold text-[13px] truncate">{m.name}</div>
-                            <div className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                              {m.provider} · {m.size} · {m.version}
-                            </div>
-                          </div>
-                          <input
-                            type="checkbox"
-                            aria-label={`فعال‌سازی ${m.name}`}
-                            checked={m.enabled}
-                            onChange={() => onToggleModel(m.id)}
-                            className="w-4 h-4 accent-emerald-600 mt-0.5 cursor-pointer shrink-0"
-                          />
-                        </div>
-
-                        <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
-                          {m.description}
-                        </p>
-
-                        <div className="flex items-center justify-between text-[11px] tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          <span>دقت: {toPersianDigits(m.accuracyScore)}٪</span>
-                          <span>تاخیر: {toPersianDigits(m.latencyMs)}ms</span>
-                        </div>
-
-                        <label className="flex flex-col gap-1 text-[11px]">
-                          <div className="flex justify-between">
-                            <span>وزن در Ensemble</span>
-                            <span className="font-mono font-bold tabular-nums">
-                              {toPersianDigits(m.weight)}٪
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={5}
-                            max={80}
-                            value={m.weight}
-                            onChange={(e) => onUpdateModelWeight(m.id, Number(e.target.value))}
-                            className="accent-emerald-600"
-                          />
-                        </label>
-
-                        <button
-                          type="button"
-                          onClick={() => onSelectModel(m.id)}
-                          className={`min-h-[36px] py-1.5 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-colors ${
-                            isSelected
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant hover:border-emerald-600'
-                          }`}
-                        >
-                          {isSelected ? 'مدل اصلی فعال' : 'انتخاب به عنوان مدل اصلی'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-2 space-y-2">
-                  <div className="text-[12px] font-bold">افزودن از کاتالوگ مدل‌های بومی</div>
-                  {CATALOG_AI_MODELS.every((cm) => models.some((m) => m.id === cm.id)) ? (
-                    <div className="text-[11.5px] text-emerald-700 dark:text-emerald-300 font-medium">
-                      تمامی مدل‌های کاتالوگ نصب شده‌اند.
-                    </div>
-                  ) : (
-                    <div className={`grid gap-2 ${isExpanded ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
-                      {CATALOG_AI_MODELS.filter((cm) => !models.some((m) => m.id === cm.id)).map(
-                        (cm) => (
-                          <div
-                            key={cm.id}
-                            className="p-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col justify-between gap-2"
-                          >
-                            <div>
-                              <div className="font-bold text-[12.5px]">{cm.name}</div>
-                              <div className="text-[11px] font-mono text-light-on-surface-variant tabular-nums">
-                                {cm.provider} · {cm.size} · دقت {toPersianDigits(cm.accuracyScore)}٪
-                              </div>
-                              <p className="text-[11px] text-light-on-surface-variant mt-1 leading-relaxed">
-                                {cm.description}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onInstallModel({
-                                  ...cm,
-                                  enabled: true,
-                                  weight: 25,
-                                })
-                              }
-                              className="min-h-[36px] py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-semibold cursor-pointer"
-                            >
-                              نصب و فعال‌سازی
-                            </button>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
+              }
+            >
+              <AiAssistantTools
+                activeTab={activeTab}
+                isExpanded={isExpanded}
+                currencyUnit={currencyUnit}
+                micPermission={micPermission}
+                cameraPermission={cameraPermission}
+                onCameraPermissionChange={setCameraPermission}
+                voiceText={voiceText}
+                onChangeVoiceText={setVoiceText}
+                dictationPayMode={dictationPayMode}
+                onChangeDictationPayMode={setDictationPayMode}
+                listening={listening}
+                onToggleVoiceListening={() => void toggleVoiceListening()}
+                parsedVoiceDraft={parsedVoiceDraft}
+                onCommitVoiceDraft={handleCommitVoiceDraft}
+                visionImageUrl={visionImageUrl}
+                visionNote={visionNote}
+                visionLoading={visionLoading}
+                visionError={visionError}
+                visionExtracted={visionExtracted}
+                onChangeVisionNote={setVisionNote}
+                onVisionUpload={handleVisionUpload}
+                onVisionCaptureDataUrl={(dataUrl, mime) => {
+                  setVisionImageUrl(dataUrl);
+                  setVisionMime(mime);
+                  setVisionError(null);
+                  setVisionExtracted(null);
+                }}
+                onClearVisionImage={() => {
+                  setVisionImageUrl('');
+                  setVisionExtracted(null);
+                  setVisionError(null);
+                }}
+                onRunVisionScan={() => void handleRunVisionScan()}
+                onCommitVisionExtracted={() => {
+                  if (visionExtracted) commitVisionInvoiceRecord(visionExtracted);
+                }}
+                proactiveAlerts={proactiveAlerts}
+                onOpenTimeMachine={onOpenTimeMachine}
+                onNavigateTab={onNavigateTab}
+                onCloseModal={onClose}
+                fxShockPct={fxShockPct}
+                salesDeltaPct={salesDeltaPct}
+                arDelayDays={arDelayDays}
+                onChangeFxShockPct={setFxShockPct}
+                onChangeSalesDeltaPct={setSalesDeltaPct}
+                onChangeArDelayDays={setArDelayDays}
+                simulatorResult={simulatorResult}
+                models={models}
+                selectedModelId={selectedModelId}
+                ensembleEnabled={ensembleEnabled}
+                onSelectModel={onSelectModel}
+                onToggleModel={onToggleModel}
+                onUpdateModelWeight={onUpdateModelWeight}
+                onInstallModel={onInstallModel}
+                onToggleEnsemble={onToggleEnsemble}
+              />
+            </Suspense>
           </div>
         )}
       </aside>

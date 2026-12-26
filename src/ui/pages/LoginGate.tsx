@@ -4,6 +4,7 @@ import {
   enrollDevicePasscode,
   getAllDeviceCredentialMeta,
   getLastAuthDeviceId,
+  hasWrappedDekVault,
   MIN_PASSCODE_LENGTH,
   normalizePasscode,
   setLastAuthDeviceId,
@@ -150,6 +151,14 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   );
   const activeAccent = selectedManager.accent;
   const isEnrolled = credentialMeta[selectedDeviceId]?.enrolled ?? false;
+  const otherEnrolledNames = useMemo(
+    () =>
+      MANAGERS.filter((m) => m.id !== selectedDeviceId && credentialMeta[m.id]?.enrolled).map(
+        (m) => m.name
+      ),
+    [credentialMeta, selectedDeviceId]
+  );
+  const needsExistingManagerAuth = !isEnrolled && otherEnrolledNames.length > 0 && hasWrappedDekVault();
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [panelClosing, setPanelClosing] = useState(false);
@@ -159,6 +168,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
   const [passcode, setPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
+  const [authorizingPasscode, setAuthorizingPasscode] = useState('');
+  const [forceManagerAuthField, setForceManagerAuthField] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberSession, setRememberSession] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
@@ -442,6 +453,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({
     setLastAuthDeviceId(mgr.id);
     setPasscode('');
     setConfirmPasscode('');
+    setAuthorizingPasscode('');
+    setForceManagerAuthField(false);
     setErrorBanner(null);
     setShaking(false);
     playCrystalTone(
@@ -553,7 +566,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
     const startedAt = performance.now();
     const res = isEnrolled
       ? await verifyDevicePasscode(selectedDeviceId, passcode)
-      : await enrollDevicePasscode(selectedDeviceId, passcode);
+      : await enrollDevicePasscode(selectedDeviceId, passcode, {
+          authorizingManagerPasscode: authorizingPasscode || undefined,
+        });
     const elapsed = performance.now() - startedAt;
     if (elapsed < 420) {
       await new Promise((r) => window.setTimeout(r, 420 - elapsed));
@@ -563,6 +578,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       setIsLoading(false);
       if (res.cooldownSeconds && res.cooldownSeconds > 0) {
         setCooldownSec(res.cooldownSeconds);
+      }
+      if (res.requiresExistingManagerAuth) {
+        setForceManagerAuthField(true);
       }
       triggerShakeFeedback(res.errorFa ?? 'رمز عبور صحیح نیست');
       if (isEnrolled) {
@@ -1121,6 +1139,31 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                             }}
                             disabled={isLoading || exiting}
                             placeholder="تکرار رمز عبور جدید..."
+                            className="lux-input"
+                          />
+                        </div>
+                      )}
+
+                      {!isEnrolled && (needsExistingManagerAuth || forceManagerAuthField) && (
+                        <div className="lux-input-wrap mt-2.5">
+                          <span
+                            className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
+                            style={{ color: 'var(--gold-primary)' }}
+                          >
+                            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z" />
+                            </svg>
+                          </span>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="off"
+                            value={authorizingPasscode}
+                            onChange={(e) => {
+                              setAuthorizingPasscode(e.target.value);
+                              if (errorBanner) setErrorBanner(null);
+                            }}
+                            disabled={isLoading || exiting}
+                            placeholder={`رمز تایید مدیر فعلی (${otherEnrolledNames.join(' یا ') || 'مدیر ثبت‌شده'})...`}
                             className="lux-input"
                           />
                         </div>

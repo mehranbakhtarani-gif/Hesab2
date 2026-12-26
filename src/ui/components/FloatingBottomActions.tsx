@@ -54,7 +54,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 onOpenNewInvoice();
               }}
               title="صدور فاکتور فروش جدید"
-              className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-emerald-500 cursor-pointer transition-all"
+              className="bh-glass-btn group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full border shadow-xl text-[12px] font-bold hover:border-emerald-500 cursor-pointer transition-all"
             >
               <span className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow">
                 <Icon name="point_of_sale" className="w-[17px] h-[17px]" />
@@ -71,7 +71,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                   onOpenQuickCashflow();
                 }}
                 title="ثبت دریافت، پرداخت یا هزینه ساده"
-                className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-amber-500 cursor-pointer transition-all"
+                className="bh-glass-btn group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full border shadow-xl text-[12px] font-bold hover:border-amber-500 cursor-pointer transition-all"
               >
                 <span className="w-8 h-8 rounded-full bg-amber-600 text-white flex items-center justify-center shrink-0 shadow">
                   <Icon name="payments" className="w-[17px] h-[17px]" />
@@ -88,7 +88,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 onOpenNewJournal();
               }}
               title="ثبت سند حسابداری جدید"
-              className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-tertiary cursor-pointer transition-all"
+              className="bh-glass-btn group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full border shadow-xl text-[12px] font-bold hover:border-light-tertiary cursor-pointer transition-all"
             >
               <span className="w-8 h-8 rounded-full bg-light-tertiary text-white flex items-center justify-center shrink-0 shadow">
                 <Icon name="receipt_long" className="w-[17px] h-[17px]" />
@@ -104,7 +104,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 onOpenParties();
               }}
               title="مدیریت طرف‌حساب‌ها"
-              className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-indigo-500 cursor-pointer transition-all"
+              className="bh-glass-btn group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full border shadow-xl text-[12px] font-bold hover:border-indigo-500 cursor-pointer transition-all"
             >
               <span className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow">
                 <Icon name="person_add" className="w-[17px] h-[17px]" />
@@ -140,7 +140,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
           aria-label="دستیار هوشمند"
           aria-expanded={aiOpen}
           title="دستیار هوشمند (Ctrl+J)"
-          className="group flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl shadow-emerald-950/20 hover:scale-105 active:scale-95 transition-transform cursor-pointer border border-white/20"
+          className="group flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white shadow-xl shadow-indigo-950/30 hover:scale-105 active:scale-95 transition-all cursor-pointer border border-white/25"
         >
           <Icon name="auto_awesome" className="w-[22px] h-[22px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true" />
         </button>

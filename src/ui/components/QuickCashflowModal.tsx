@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { SHOP_EXPENSE_CATEGORIES } from '../../core/domain/accountingCore';
+import { normalizeAndValidateSayadiId, SHOP_EXPENSE_CATEGORIES } from '../../core/domain/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
@@ -44,6 +44,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
   const [note, setNote] = useState('');
   const [expenseCode, setExpenseCode] = useState(SHOP_EXPENSE_CATEGORIES[0].code);
   const [chequeNumber, setChequeNumber] = useState('');
+  const [chequeSayadiId, setChequeSayadiId] = useState('');
   const [chequeBank, setChequeBank] = useState('بانک ملت');
   const [chequeDueDate, setChequeDueDate] = useState('۱۴۰۴/۱۱/۱۵');
   const [autoSettle, setAutoSettle] = useState(true);
@@ -57,6 +58,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
     setAmountStr('');
     setNote('');
     setChequeNumber('');
+    setChequeSayadiId('');
     setErrorMsg('');
   }, [open, initialKind]);
 
@@ -99,19 +101,30 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       setErrorMsg('نام مشتری یا طرف‌حساب را وارد یا انتخاب کنید.');
       return;
     }
+    const effectiveChannel = kind === 'shop_expense' && channel === 'cheque' ? 'bank' : channel;
+    let normalizedSayadi: string | undefined;
+    if (effectiveChannel === 'cheque') {
+      try {
+        normalizedSayadi = normalizeAndValidateSayadiId(chequeSayadiId);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'شناسه صیادی واردشده معتبر نیست.');
+        return;
+      }
+    }
     const expCat = SHOP_EXPENSE_CATEGORIES.find((c) => c.code === expenseCode);
     onSubmit({
       kind,
-      channel: kind === 'shop_expense' && channel === 'cheque' ? 'bank' : channel,
+      channel: effectiveChannel,
       amountIrr,
       date: date.trim() || getTodayShamsi(),
       partyName: partyName.trim() || undefined,
       expenseCategoryCode: kind === 'shop_expense' ? expenseCode : undefined,
       expenseCategoryTitle: kind === 'shop_expense' ? expCat?.title : undefined,
       note: note.trim() || undefined,
-      chequeNumber: channel === 'cheque' ? chequeNumber.trim() || undefined : undefined,
-      chequeBank: channel === 'cheque' ? chequeBank.trim() || undefined : undefined,
-      chequeDueDate: channel === 'cheque' ? chequeDueDate.trim() || undefined : undefined,
+      chequeNumber: effectiveChannel === 'cheque' ? chequeNumber.trim() || undefined : undefined,
+      chequeSayadiId: effectiveChannel === 'cheque' ? normalizedSayadi : undefined,
+      chequeBank: effectiveChannel === 'cheque' ? chequeBank.trim() || undefined : undefined,
+      chequeDueDate: effectiveChannel === 'cheque' ? chequeDueDate.trim() || undefined : undefined,
       autoSettleOpenInvoices: kind !== 'shop_expense' ? autoSettle : false,
     });
     onClose();
@@ -354,15 +367,31 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
 
         {/* Conditional Cheque Details */}
         {channel === 'cheque' && kind !== 'shop_expense' && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant">
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold">شماره چک / صیادی</span>
+              <span className="text-[11px] font-semibold">شماره سریال چک</span>
               <input
                 type="text"
                 dir="ltr"
                 value={chequeNumber}
                 onChange={(e) => setChequeNumber(e.target.value)}
-                placeholder="شماره ۱۶ رقمی یا سریال"
+                placeholder="مثلاً 489210"
+                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold">شناسه صیادی ۱۶ رقمی (اختیاری)</span>
+              <input
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                maxLength={20}
+                value={chequeSayadiId}
+                onChange={(e) => {
+                  setChequeSayadiId(e.target.value);
+                  setErrorMsg('');
+                }}
+                placeholder="مثلاً 1404882910044112"
                 className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
               />
             </label>

@@ -19,6 +19,8 @@ export type NavTab =
 
 export type ThemeMode = 'light' | 'dark' | 'aura';
 
+export type WorkspaceMode = 'uninitialized' | 'real' | 'demo';
+
 export type UserRole = 'chief_accountant' | 'cfo' | 'warehouse' | 'auditor';
 
 export type CurrencyUnit = 'IRR' | 'IRT';
@@ -876,6 +878,7 @@ export interface InvoiceInitialSettlement {
   bankIrr: number;
   chequeIrr: number;
   chequeNumber?: string;
+  chequeSayadiId?: string;
   chequeBank?: string;
   chequeDueDate?: string;
 }
@@ -903,6 +906,7 @@ export interface SimpleCashflowEntryInput {
   note?: string;
   bankTitle?: string;
   chequeNumber?: string;
+  chequeSayadiId?: string;
   chequeBank?: string;
   chequeDueDate?: string;
   autoSettleOpenInvoices?: boolean;

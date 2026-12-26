@@ -28,6 +28,43 @@ function shamsiSerialDay(dateStr: string): number {
   return p.year * 372 + p.month * 31 + p.day;
 }
 
+function isBankAccountCode(accountCode: string | undefined): boolean {
+  return normalizeDigitsToAscii(accountCode ?? '').trim().startsWith('102');
+}
+
+function extractDirectionalBankAmounts(
+  j: JournalEntry,
+  txType: 'واریز' | 'برداشت'
+): number[] {
+  const lines = Array.isArray(j.lineItems) ? j.lineItems : [];
+  if (lines.length > 0) {
+    const flows: number[] = [];
+    for (const l of lines) {
+      if (!isBankAccountCode(l.accountCode)) continue;
+      const debit = Math.max(0, Number(l.debit) || 0);
+      const credit = Math.max(0, Number(l.credit) || 0);
+      const flow = txType === 'واریز' ? debit - credit : credit - debit;
+      if (flow > 0) {
+        flows.push(flow);
+      }
+    }
+    if (flows.length > 1) {
+      const totalFlow = flows.reduce((s, v) => s + v, 0);
+      if (totalFlow > 0) flows.push(totalFlow);
+    }
+    return flows;
+  }
+
+  // Legacy single-line fallback only if summary accountCode itself is a 102* bank account
+  if (!isBankAccountCode(j.accountCode)) return [];
+  const debit = Math.max(0, Number(j.debit) || 0);
+  const credit = Math.max(0, Number(j.credit) || 0);
+  const flow = txType === 'واریز' ? debit - credit : credit - debit;
+  return flow > 0 ? [flow] : [];
+}
+
+const SETTLED_CHEQUE_STATUSES = new Set(['پاس شده', 'برگشتی', 'خرج شده']);
+
 export function matchBankTransactionsToLedger(params: {
   bankTxs: BankTransaction[];
   journals: JournalEntry[];
@@ -36,27 +73,59 @@ export function matchBankTransactionsToLedger(params: {
   const { bankTxs, journals, cheques } = params;
   const results: Record<string, BankTxMatchResult> = {};
 
+  const settledDocNumbers = new Set(
+    bankTxs
+      .filter((b) => b.reconciled && Boolean(b.matchedDocNumber))
+      .map((b) => normalizeDigitsToAscii(b.matchedDocNumber ?? '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
   for (const tx of bankTxs) {
+    if (tx.reconciled) {
+      results[tx.id] = {
+        bankTxId: tx.id,
+        candidates: [],
+        bestMatch: null,
+      };
+      continue;
+    }
+
     const candidates: BankMatchCandidate[] = [];
     const txDescNorm = normalizeFuzzyText(`${tx.description} ${tx.bankName}`);
     const txDay = shamsiSerialDay(tx.date);
 
     for (const j of journals) {
-      const amtDiff = Math.abs(j.debit - tx.amount);
-      const lineBankMatch = (j.lineItems ?? []).some((l) =>
-        normalizeDigitsToAscii(l.accountCode).startsWith('102')
-      );
-      const amtExact = amtDiff === 0;
-      const amtClose = !amtExact && tx.amount > 0 && amtDiff / tx.amount <= 0.025;
+      // Exclude draft / non-finalized vouchers
+      if (j.status !== 'قطعی') continue;
+
+      // Exclude journals already matched/settled against reconciled bank transactions
+      const docNorm = normalizeDigitsToAscii(j.docNumber).trim().toUpperCase();
+      if (settledDocNumbers.has(docNorm)) continue;
+
+      // Compare strictly against 102* bank line(s) in matching deposit/withdrawal direction
+      const directionalAmounts = extractDirectionalBankAmounts(j, tx.type);
+      if (directionalAmounts.length === 0) continue;
+
+      let bestBankLineAmt = directionalAmounts[0];
+      let bestDiff = Math.abs(bestBankLineAmt - tx.amount);
+      for (let idx = 1; idx < directionalAmounts.length; idx += 1) {
+        const candAmt = directionalAmounts[idx];
+        const diff = Math.abs(candAmt - tx.amount);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestBankLineAmt = candAmt;
+        }
+      }
+
+      const amtExact = bestDiff === 0;
+      const amtClose = !amtExact && tx.amount > 0 && bestDiff / tx.amount <= 0.025;
       if (!amtExact && !amtClose) continue;
 
-      let score = amtExact ? 65 : 42;
-      const reasons: string[] = [amtExact ? 'تطابق دقیق مبلغ' : 'مبلغ نزدیک (±۲.۵٪)'];
-
-      if (lineBankMatch || normalizeDigitsToAscii(j.accountCode).startsWith('102')) {
-        score += 12;
-        reasons.push('درگیر با حساب بانکی');
-      }
+      let score = amtExact ? 77 : 54;
+      const reasons: string[] = [
+        amtExact ? 'تطابق دقیق خط بانکی (۱۰۲)' : 'مبلغ نزدیک خط بانکی (±۲.۵٪)',
+        tx.type === 'واریز' ? 'جهت واریز (بدهکار ۱۰۲)' : 'جهت برداشت (بستانکار ۱۰۲)',
+      ];
 
       const dayDiff = Math.abs(shamsiSerialDay(j.date) - txDay);
       if (dayDiff === 0) {
@@ -80,27 +149,41 @@ export function matchBankTransactionsToLedger(params: {
         sourceKind: 'journal',
         title: `${j.docNumber} — ${j.description}`,
         date: j.date,
-        amountIrr: j.debit,
+        amountIrr: bestBankLineAmt,
         score: Math.min(100, score),
         reason: reasons.join(' · '),
       });
     }
 
     for (const ch of cheques) {
-      const amtDiff = Math.abs(ch.amount - tx.amount);
-      if (amtDiff !== 0) continue;
+      // Exclude settled/bounced/endorsed cheques or already matched cheque numbers
+      if (SETTLED_CHEQUE_STATUSES.has(ch.status)) continue;
+      const chNorm = normalizeDigitsToAscii(ch.chequeNumber).trim().toUpperCase();
+      if (settledDocNumbers.has(chNorm)) continue;
+
+      // Enforce strict deposit/withdrawal direction match
       const dirMatches =
         (tx.type === 'واریز' && ch.type === 'دریافتنی') ||
         (tx.type === 'برداشت' && ch.type === 'پرداختنی');
-      let score = dirMatches ? 74 : 52;
-      const reasons: string[] = ['تطابق مبلغ چک'];
-      if (dirMatches) reasons.push(tx.type === 'واریز' ? 'چک دریافتنی' : 'چک پرداختنی');
+      if (!dirMatches) continue;
+
+      const amtDiff = Math.abs(ch.amount - tx.amount);
+      if (amtDiff !== 0) continue;
+
+      let score = 74;
+      const reasons: string[] = [
+        'تطابق مبلغ چک',
+        tx.type === 'واریز' ? 'چک دریافتنی' : 'چک پرداختنی',
+      ];
       const dayDiff = Math.abs(shamsiSerialDay(ch.dueDate) - txDay);
       if (dayDiff <= 4) {
         score += 16;
         reasons.push('سررسید نزدیک');
       }
-      if (txDescNorm.includes(normalizeFuzzyText(ch.party)) || txDescNorm.includes(normalizeFuzzyText(ch.chequeNumber))) {
+      if (
+        txDescNorm.includes(normalizeFuzzyText(ch.party)) ||
+        txDescNorm.includes(normalizeFuzzyText(ch.chequeNumber))
+      ) {
         score += 10;
         reasons.push('تطابق طرف‌حساب/شماره چک');
       }

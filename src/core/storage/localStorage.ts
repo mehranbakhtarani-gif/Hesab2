@@ -38,17 +38,26 @@ import {
   DEFAULT_INVOICE_FILTER_PRESETS,
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_USER_PREFERENCES,
-  INITIAL_ASSETS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_BANK_TXS,
-  INITIAL_CHEQUES,
-  INITIAL_INVENTORY,
-  INITIAL_INVOICES,
-  INITIAL_JOURNAL_ENTRIES,
-  INITIAL_MOVEMENTS,
-  INITIAL_NOTIFICATIONS,
 } from '../domain/accountingData';
-import { clearAllDeviceAuthCredentials } from '../auth';
+import {
+  clearAllDeviceAuthCredentials,
+  decryptPayloadWithVault,
+  encryptPayloadWithVault,
+  hasAnyEnrolledDevice,
+  hasWrappedDekVault,
+  isEncryptedVaultEnvelope,
+  isVaultSessionUnlocked,
+  type EncryptedVaultEnvelope,
+} from '../auth';
+import {
+  loadAllIndexedDbKvRecords,
+  mirrorToIndexedDb,
+} from './indexedDbVault';
+import {
+  isValidWorkspaceMode,
+  WORKSPACE_MODE_STORAGE_KEY,
+  type WorkspaceMode,
+} from '../services/workspaceMode';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -90,42 +99,560 @@ export const STORAGE_KEYS = {
   followupNotes: 'billion_hesab_followup_notes_v2',
   chequeCalibration: 'billion_hesab_cheque_cal_v2',
   enterprisePlus: 'billion_hesab_enterprise_plus_v1',
+  cashAccounts: 'bh_cash_accounts_v1',
+  workspaceMode: WORKSPACE_MODE_STORAGE_KEY,
   role: 'billion_hesab_role_v2',
   theme: 'billion_hesab_theme_v2',
   themeMode: 'billion_hesab_theme_mode_v2',
 } as const;
 
-export function loadStored<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
+export const PUBLIC_COMPANY_TITLE_KEY = 'billion_hesab_public_title_v1';
+
+const NON_SENSITIVE_BOOT_KEYS = new Set<string>([
+  STORAGE_KEYS.theme,
+  STORAGE_KEYS.themeMode,
+  STORAGE_KEYS.workspaceMode,
+]);
+
+export interface VersionedStorageEnvelope {
+  __bhEnv: 1;
+  rev: number;
+  updatedAtMs: number;
+  spilledToIdb?: boolean;
+  enc?: EncryptedVaultEnvelope;
+  data?: unknown;
+}
+
+export interface SaveStoredResult {
+  ok: boolean;
+  rev: number;
+  quotaExceeded: boolean;
+  persistedToIdb?: boolean;
+  error?: string;
+}
+
+export interface VaultHydrationReport {
+  hydratedValues: Record<string, unknown>;
+  newerFromIdbKeys: string[];
+  migratedPlaintextKeys: string[];
+  quotaSpilledKeys: string[];
+  detectedWorkspaceMode: WorkspaceMode;
+}
+
+interface CacheEntry {
+  rev: number;
+  updatedAtMs: number;
+  value: unknown;
+}
+
+const hydratedCache = new Map<string, CacheEntry>();
+const pendingWriteChains = new Map<string, Promise<SaveStoredResult>>();
+const quotaSpilledKeys = new Set<string>();
+const quotaListeners = new Set<(info: { key: string; rev: number }) => void>();
+
+function getLsSafe(): Storage | null {
+  if (typeof globalThis === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(key);
+    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function isStorageEnvelope(raw: unknown): raw is VersionedStorageEnvelope {
+  return Boolean(
+    raw &&
+      typeof raw === 'object' &&
+      (raw as VersionedStorageEnvelope).__bhEnv === 1 &&
+      typeof (raw as VersionedStorageEnvelope).rev === 'number'
+  );
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof DOMException !== 'undefined' && err instanceof DOMException) {
+    return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014;
+  }
+  const name = typeof (err as { name?: unknown }).name === 'string' ? (err as { name: string }).name : '';
+  const msg = typeof (err as { message?: unknown }).message === 'string' ? (err as { message: string }).message.toLowerCase() : '';
+  return name.includes('Quota') || msg.includes('quota');
+}
+
+function mergeWithFallback<T>(parsed: unknown, fallback: T): T {
+  if (parsed === undefined || parsed === null) return fallback;
+  if (Array.isArray(fallback)) {
+    return (Array.isArray(parsed) ? parsed : fallback) as T;
+  }
+  if (typeof fallback === 'object' && fallback !== null && typeof parsed === 'object') {
+    return { ...fallback, ...(parsed as Record<string, unknown>) } as T;
+  }
+  return parsed as T;
+}
+
+function notifyQuotaExceeded(key: string, rev: number): void {
+  quotaSpilledKeys.add(key);
+  quotaListeners.forEach((cb) => {
+    try {
+      cb({ key, rev });
+    } catch {
+      // ignore listener errors
+    }
+  });
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('bh-storage-quota-exceeded', { detail: { key, rev } }));
+  }
+}
+
+export function subscribeQuotaExceeded(cb: (info: { key: string; rev: number }) => void): () => void {
+  quotaListeners.add(cb);
+  return () => {
+    quotaListeners.delete(cb);
+  };
+}
+
+export function getQuotaSpilledKeys(): string[] {
+  return Array.from(quotaSpilledKeys);
+}
+
+export function readPublicCompanyTitle(fallback = 'شرکت بازرگانی و تولیدی بیلیون حساب'): string {
+  const ls = getLsSafe();
+  if (!ls) return fallback;
+  try {
+    const pub = ls.getItem(PUBLIC_COMPANY_TITLE_KEY);
+    if (pub) {
+      const parsed = JSON.parse(pub) as { companyName?: unknown };
+      if (typeof parsed?.companyName === 'string' && parsed.companyName.trim()) {
+        return parsed.companyName.trim();
+      }
+    }
+    const legacy = ls.getItem(STORAGE_KEYS.company);
+    if (legacy) {
+      const parsed = JSON.parse(legacy) as { companyName?: unknown; __bhEnv?: number };
+      if (!parsed?.__bhEnv && typeof parsed?.companyName === 'string' && parsed.companyName.trim()) {
+        return parsed.companyName.trim();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+function updatePublicCompanyTitleCache(value: unknown): void {
+  const ls = getLsSafe();
+  if (!ls || !value || typeof value !== 'object') return;
+  const companyName = (value as { companyName?: unknown }).companyName;
+  if (typeof companyName === 'string' && companyName.trim()) {
+    try {
+      ls.setItem(PUBLIC_COMPANY_TITLE_KEY, JSON.stringify({ companyName: companyName.trim() }));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function loadStored<T>(key: string, fallback: T): T {
+  const cached = hydratedCache.get(key);
+  if (cached !== undefined) {
+    return mergeWithFallback(cached.value, fallback);
+  }
+
+  const ls = getLsSafe();
+  if (!ls) return fallback;
+  try {
+    const raw = ls.getItem(key);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(fallback)) {
-      return (Array.isArray(parsed) ? parsed : fallback) as T;
+    const parsed = JSON.parse(raw) as unknown;
+
+    if (isStorageEnvelope(parsed)) {
+      if (parsed.enc || parsed.spilledToIdb) {
+        // Encrypted or spilled payload cannot be parsed synchronously before async hydration
+        return fallback;
+      }
+      if ('data' in parsed) {
+        hydratedCache.set(key, {
+          rev: parsed.rev,
+          updatedAtMs: parsed.updatedAtMs,
+          value: parsed.data,
+        });
+        return mergeWithFallback(parsed.data, fallback);
+      }
+      return fallback;
     }
-    if (typeof fallback === 'object' && fallback !== null) {
-      return { ...fallback, ...(parsed ?? {}) } as T;
+
+    if (isEncryptedVaultEnvelope(parsed)) {
+      return fallback;
     }
-    return parsed as T;
+
+    // Legacy unencrypted localStorage value (for pre-upgrade migration or non-sensitive values)
+    hydratedCache.set(key, { rev: 0, updatedAtMs: 0, value: parsed });
+    return mergeWithFallback(parsed, fallback);
   } catch {
     return fallback;
   }
 }
 
-export function saveStored<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
+function writeLocalStorageEnvelopeWithQuotaFallback(
+  ls: Storage,
+  key: string,
+  envelope: VersionedStorageEnvelope
+): { ok: boolean; quotaExceeded: boolean } {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors; IndexedDB mirror handles durable persistence
+    ls.setItem(key, JSON.stringify(envelope));
+    quotaSpilledKeys.delete(key);
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    const quota = isQuotaError(err);
+    // Free up stale entry and write minimal spill pointer so localStorage never retains older revision
+    try {
+      ls.removeItem(key);
+      const pointer: VersionedStorageEnvelope = {
+        __bhEnv: 1,
+        rev: envelope.rev,
+        updatedAtMs: envelope.updatedAtMs,
+        spilledToIdb: true,
+      };
+      ls.setItem(key, JSON.stringify(pointer));
+    } catch {
+      // even minimal pointer failed (0 bytes available); IDB still holds authoritative newer rev
+    }
+    notifyQuotaExceeded(key, envelope.rev);
+    return { ok: false, quotaExceeded: quota || true };
   }
+}
+
+export function saveStored<T>(key: string, value: T): SaveStoredResult {
+  const prev = hydratedCache.get(key);
+  const rev = (prev?.rev ?? 0) + 1;
+  const updatedAtMs = Date.now();
+  hydratedCache.set(key, { rev, updatedAtMs, value });
+
+  if (key === STORAGE_KEYS.company) {
+    updatePublicCompanyTitleCache(value);
+  }
+
+  const ls = getLsSafe();
+  const isSensitive = !NON_SENSITIVE_BOOT_KEYS.has(key);
+
+  if (!isSensitive) {
+    const env: VersionedStorageEnvelope = {
+      __bhEnv: 1,
+      rev,
+      updatedAtMs,
+      data: value,
+    };
+    const lsRes = ls ? writeLocalStorageEnvelopeWithQuotaFallback(ls, key, env) : { ok: true, quotaExceeded: false };
+    const p = mirrorToIndexedDb(key, env, { rev, updatedAtMs }).then((idbOk) => ({
+      ok: lsRes.ok || idbOk,
+      rev,
+      quotaExceeded: lsRes.quotaExceeded,
+      persistedToIdb: idbOk,
+    }));
+    pendingWriteChains.set(key, p);
+    return { ok: lsRes.ok, rev, quotaExceeded: lsRes.quotaExceeded };
+  }
+
+  const prevChain = pendingWriteChains.get(key) ?? Promise.resolve<SaveStoredResult>({ ok: true, rev: 0, quotaExceeded: false });
+  const nextChain = prevChain
+    .catch(() => ({ ok: true, rev: 0, quotaExceeded: false }))
+    .then(async (): Promise<SaveStoredResult> => {
+      let envelope: VersionedStorageEnvelope;
+      if (isVaultSessionUnlocked()) {
+        const enc = await encryptPayloadWithVault(JSON.stringify(value));
+        envelope = {
+          __bhEnv: 1,
+          rev,
+          updatedAtMs,
+          enc,
+        };
+      } else if (hasAnyEnrolledDevice() || hasWrappedDekVault()) {
+        // Never downgrade/write plaintext when vault exists and is locked
+        return {
+          ok: false,
+          rev,
+          quotaExceeded: false,
+          error: 'vault_locked',
+        };
+      } else {
+        // Headless test fallback when no auth vault exists
+        envelope = {
+          __bhEnv: 1,
+          rev,
+          updatedAtMs,
+          data: value,
+        };
+      }
+
+      // Write authoritative encrypted record to IndexedDB first, then localStorage
+      const idbOk = await mirrorToIndexedDb(key, envelope, { rev, updatedAtMs });
+      const lsRes = ls ? writeLocalStorageEnvelopeWithQuotaFallback(ls, key, envelope) : { ok: true, quotaExceeded: false };
+      return {
+        ok: lsRes.ok || idbOk,
+        rev,
+        quotaExceeded: lsRes.quotaExceeded,
+        persistedToIdb: idbOk,
+      };
+    });
+
+  pendingWriteChains.set(key, nextChain);
+  return { ok: true, rev, quotaExceeded: quotaSpilledKeys.has(key) };
+}
+
+export async function flushPendingStorageWrites(): Promise<SaveStoredResult[]> {
+  const chains = Array.from(pendingWriteChains.values());
+  if (chains.length === 0) return [];
+  return Promise.all(chains);
+}
+
+interface ParsedSide {
+  present: boolean;
+  rev: number;
+  updatedAtMs: number;
+  spilledToIdb: boolean;
+  enc?: EncryptedVaultEnvelope;
+  data?: unknown;
+  legacyPlain?: boolean;
+}
+
+function parseLocalStorageSide(rawStr: string | null): ParsedSide {
+  if (!rawStr) {
+    return { present: false, rev: -1, updatedAtMs: -1, spilledToIdb: false };
+  }
+  try {
+    const parsed = JSON.parse(rawStr) as unknown;
+    if (isStorageEnvelope(parsed)) {
+      return {
+        present: true,
+        rev: parsed.rev,
+        updatedAtMs: parsed.updatedAtMs ?? 0,
+        spilledToIdb: Boolean(parsed.spilledToIdb),
+        enc: parsed.enc,
+        data: parsed.data,
+      };
+    }
+    if (isEncryptedVaultEnvelope(parsed)) {
+      return { present: true, rev: 0, updatedAtMs: 0, spilledToIdb: false, enc: parsed };
+    }
+    return { present: true, rev: 0, updatedAtMs: 0, spilledToIdb: false, data: parsed, legacyPlain: true };
+  } catch {
+    return { present: false, rev: -1, updatedAtMs: -1, spilledToIdb: false };
+  }
+}
+
+function parseIndexedDbSide(
+  rec: { value: unknown; rev: number; updatedAtMs: number } | undefined
+): ParsedSide {
+  if (!rec || rec.value === undefined) {
+    return { present: false, rev: -1, updatedAtMs: -1, spilledToIdb: false };
+  }
+  const v = rec.value;
+  if (isStorageEnvelope(v)) {
+    return {
+      present: true,
+      rev: Math.max(rec.rev, v.rev),
+      updatedAtMs: Math.max(rec.updatedAtMs, v.updatedAtMs ?? 0),
+      spilledToIdb: Boolean(v.spilledToIdb),
+      enc: v.enc,
+      data: v.data,
+    };
+  }
+  if (isEncryptedVaultEnvelope(v)) {
+    return {
+      present: true,
+      rev: rec.rev,
+      updatedAtMs: rec.updatedAtMs,
+      spilledToIdb: false,
+      enc: v,
+    };
+  }
+  return {
+    present: true,
+    rev: rec.rev,
+    updatedAtMs: rec.updatedAtMs,
+    spilledToIdb: false,
+    data: v,
+    legacyPlain: true,
+  };
+}
+
+async function decodeParsedSide(side: ParsedSide): Promise<{ decoded: unknown; wasEncrypted: boolean } | null> {
+  if (!side.present) return null;
+  if (side.enc) {
+    if (!isVaultSessionUnlocked()) return null;
+    const json = await decryptPayloadWithVault(side.enc);
+    return { decoded: JSON.parse(json) as unknown, wasEncrypted: true };
+  }
+  if ('data' in side && side.data !== undefined) {
+    return { decoded: side.data, wasEncrypted: false };
+  }
+  return null;
+}
+
+/**
+ * Reconciles every key across localStorage and IndexedDB by monotonic revision & updatedAtMs,
+ * preventing stale localStorage after QuotaExceededError from overwriting newer IndexedDB data.
+ */
+export async function reconcileAndHydrateVault(
+  expectedKeys: string[]
+): Promise<VaultHydrationReport> {
+  await flushPendingStorageWrites();
+
+  const ls = getLsSafe();
+  const idbRecords = await loadAllIndexedDbKvRecords();
+
+  const hydratedValues: Record<string, unknown> = {};
+  const newerFromIdbKeys: string[] = [];
+  const migratedPlaintextKeys: string[] = [];
+  const spilledOnHydrate: string[] = [];
+
+  for (const key of expectedKeys) {
+    const lsRaw = ls ? ls.getItem(key) : null;
+    const lsSide = parseLocalStorageSide(lsRaw);
+    const idbSide = parseIndexedDbSide(idbRecords[key]);
+
+    if (!lsSide.present && !idbSide.present) continue;
+
+    let winner: 'idb' | 'ls';
+    if (idbSide.present && !lsSide.present) {
+      winner = 'idb';
+    } else if (!idbSide.present && lsSide.present) {
+      winner = 'ls';
+    } else if (lsSide.spilledToIdb && !lsSide.enc && lsSide.data === undefined && idbSide.present) {
+      winner = 'idb';
+    } else if (idbSide.rev > lsSide.rev) {
+      winner = 'idb';
+    } else if (lsSide.rev > idbSide.rev) {
+      winner = 'ls';
+    } else {
+      winner = idbSide.updatedAtMs >= lsSide.updatedAtMs ? 'idb' : 'ls';
+    }
+
+    const chosenSide = winner === 'idb' ? idbSide : lsSide;
+    let decodedObj: { decoded: unknown; wasEncrypted: boolean } | null = null;
+    try {
+      decodedObj = await decodeParsedSide(chosenSide);
+    } catch {
+      // If winner cannot be decoded (e.g. corrupt), try fallback to the other side
+      const altSide = winner === 'idb' ? lsSide : idbSide;
+      try {
+        decodedObj = await decodeParsedSide(altSide);
+        winner = winner === 'idb' ? 'ls' : 'idb';
+      } catch {
+        decodedObj = null;
+      }
+    }
+
+    if (!decodedObj) continue;
+
+    const chosenRev = Math.max(1, chosenSide.rev, hydratedCache.get(key)?.rev ?? 0);
+    const chosenTs = Math.max(chosenSide.updatedAtMs, 0);
+
+    hydratedCache.set(key, {
+      rev: chosenRev,
+      updatedAtMs: chosenTs,
+      value: decodedObj.decoded,
+    });
+    hydratedValues[key] = decodedObj.decoded;
+
+    if (key === STORAGE_KEYS.company) {
+      updatePublicCompanyTitleCache(decodedObj.decoded);
+    }
+
+    if (winner === 'idb' && (!lsSide.present || lsSide.spilledToIdb || idbSide.rev > lsSide.rev || idbSide.updatedAtMs > lsSide.updatedAtMs)) {
+      newerFromIdbKeys.push(key);
+    }
+
+    const isSensitive = !NON_SENSITIVE_BOOT_KEYS.has(key);
+    // Migrate legacy plaintext OR backfill missing/stale localStorage/IDB cleanly
+    if (isSensitive && isVaultSessionUnlocked() && (!decodedObj.wasEncrypted || !idbSide.present || winner === 'ls' || (winner === 'idb' && !lsSide.spilledToIdb))) {
+      const enc = await encryptPayloadWithVault(JSON.stringify(decodedObj.decoded));
+      const nextEnv: VersionedStorageEnvelope = {
+        __bhEnv: 1,
+        rev: chosenRev,
+        updatedAtMs: chosenTs || Date.now(),
+        enc,
+      };
+      if (!decodedObj.wasEncrypted) {
+        migratedPlaintextKeys.push(key);
+      }
+      if (!idbSide.present || winner === 'ls' || !decodedObj.wasEncrypted) {
+        await mirrorToIndexedDb(key, nextEnv, { rev: nextEnv.rev, updatedAtMs: nextEnv.updatedAtMs });
+      }
+      if (ls && (!lsSide.present || !decodedObj.wasEncrypted || (winner === 'idb' && !lsSide.spilledToIdb))) {
+        const res = writeLocalStorageEnvelopeWithQuotaFallback(ls, key, nextEnv);
+        if (res.quotaExceeded) spilledOnHydrate.push(key);
+      }
+    } else if (winner === 'idb' && ls && !lsSide.spilledToIdb && chosenSide.data !== undefined) {
+      const plainEnv: VersionedStorageEnvelope = {
+        __bhEnv: 1,
+        rev: chosenRev,
+        updatedAtMs: chosenTs || Date.now(),
+        data: decodedObj.decoded,
+      };
+      const res = writeLocalStorageEnvelopeWithQuotaFallback(ls, key, plainEnv);
+      if (res.quotaExceeded) spilledOnHydrate.push(key);
+    }
+  }
+
+  // Determine workspaceMode (preserving backward compatibility for existing pre-upgrade vaults)
+  let detectedWorkspaceMode: WorkspaceMode = 'uninitialized';
+  const rawMode = hydratedValues[STORAGE_KEYS.workspaceMode];
+  if (isValidWorkspaceMode(rawMode)) {
+    detectedWorkspaceMode = rawMode;
+  } else if (hasRealStoreStarted()) {
+    detectedWorkspaceMode = 'real';
+  } else if (
+    (Array.isArray(hydratedValues[STORAGE_KEYS.journals]) && (hydratedValues[STORAGE_KEYS.journals] as unknown[]).length > 0) ||
+    (Array.isArray(hydratedValues[STORAGE_KEYS.invoices]) && (hydratedValues[STORAGE_KEYS.invoices] as unknown[]).length > 0)
+  ) {
+    detectedWorkspaceMode = 'demo';
+  }
+  hydratedCache.set(STORAGE_KEYS.workspaceMode, {
+    rev: Math.max(1, hydratedCache.get(STORAGE_KEYS.workspaceMode)?.rev ?? 0),
+    updatedAtMs: Date.now(),
+    value: detectedWorkspaceMode,
+  });
+  hydratedValues[STORAGE_KEYS.workspaceMode] = detectedWorkspaceMode;
+
+  return {
+    hydratedValues,
+    newerFromIdbKeys,
+    migratedPlaintextKeys,
+    quotaSpilledKeys: Array.from(new Set([...quotaSpilledKeys, ...spilledOnHydrate])),
+    detectedWorkspaceMode,
+  };
+}
+
+export function getWorkspaceModeStored(): WorkspaceMode {
+  const cached = hydratedCache.get(STORAGE_KEYS.workspaceMode)?.value;
+  if (isValidWorkspaceMode(cached)) return cached;
+  const loaded = loadStored<unknown>(STORAGE_KEYS.workspaceMode, 'uninitialized');
+  if (isValidWorkspaceMode(loaded)) return loaded;
+  if (hasRealStoreStarted()) return 'real';
+  return 'uninitialized';
+}
+
+export function setWorkspaceModeStored(mode: WorkspaceMode): void {
+  saveStored(STORAGE_KEYS.workspaceMode, mode);
+  if (mode === 'real') {
+    markRealStoreStarted();
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('bh-workspace-mode-changed', { detail: mode }));
+  }
+}
+
+export function resetStorageRuntimeCacheForTests(): void {
+  hydratedCache.clear();
+  pendingWriteChains.clear();
+  quotaSpilledKeys.clear();
 }
 
 export interface FullBackupSnapshot {
   version: number;
   exportedAt: string;
   role: UserRole;
+  workspaceMode?: WorkspaceMode;
   company: CompanySettings;
   invoiceSettings: InvoicePrintSettings;
   userPrefs: UserPreferences;
@@ -163,23 +690,24 @@ export interface FullBackupSnapshot {
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
+    workspaceMode: getWorkspaceModeStored(),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
     invoiceSettings: loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS),
     userPrefs: loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
-    journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
-    invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
-    cheques: loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES),
-    assets: loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS),
-    inventory: loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY),
-    movements: loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS),
+    journals: loadStored<JournalEntry[]>(STORAGE_KEYS.journals, []),
+    invoices: loadStored<InvoiceRecord[]>(STORAGE_KEYS.invoices, []),
+    cheques: loadStored<ChequeItem[]>(STORAGE_KEYS.cheques, []),
+    assets: loadStored<FixedAsset[]>(STORAGE_KEYS.assets, []),
+    inventory: loadStored<InventoryItem[]>(STORAGE_KEYS.inventory, []),
+    movements: loadStored<WarehouseMovement[]>(STORAGE_KEYS.movements, []),
     fifoLayers: loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []),
-    bankTxs: loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS),
-    auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
-    notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
+    bankTxs: loadStored<BankTransaction[]>(STORAGE_KEYS.bankTxs, []),
+    auditLogs: loadStored<AuditLogEntry[]>(STORAGE_KEYS.auditLogs, []),
+    notifications: loadStored<NotificationItem[]>(STORAGE_KEYS.notifications, []),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, []),
     parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
@@ -209,9 +737,10 @@ export const FRESH_STORE_FIRST_VISIT_DONE_KEY = 'bh_fresh_store_first_visit_done
 const FRESH_STORE_SESSION_ACTIVE_KEY = 'bh_fresh_store_opening_session_v1';
 
 export function hasRealStoreStarted(): boolean {
-  if (typeof window === 'undefined') return false;
+  const ls = getLsSafe();
+  if (!ls) return false;
   try {
-    return window.localStorage.getItem(REAL_STORE_STARTED_KEY) === '1';
+    return ls.getItem(REAL_STORE_STARTED_KEY) === '1';
   } catch {
     return false;
   }
@@ -221,35 +750,36 @@ export function shouldShowFreshStoreOpeningCard(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     if (hasRealStoreStarted()) return false;
-    if (window.localStorage.getItem(FRESH_STORE_BANNER_DISMISSED_KEY) === '1') return false;
-    if (window.sessionStorage.getItem(FRESH_STORE_SESSION_ACTIVE_KEY) === '1') return true;
-    if (window.localStorage.getItem(FRESH_STORE_FIRST_VISIT_DONE_KEY) === '1') return false;
-    window.sessionStorage.setItem(FRESH_STORE_SESSION_ACTIVE_KEY, '1');
-    window.localStorage.setItem(FRESH_STORE_FIRST_VISIT_DONE_KEY, '1');
-    return true;
+    return getWorkspaceModeStored() === 'demo';
   } catch {
     return !hasRealStoreStarted();
   }
 }
 
 export function dismissFreshStoreOpeningCard(): void {
-  if (typeof window === 'undefined') return;
+  const ls = getLsSafe();
+  if (!ls) return;
   try {
-    window.localStorage.setItem(FRESH_STORE_BANNER_DISMISSED_KEY, '1');
-    window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
-    window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+    ls.setItem(FRESH_STORE_BANNER_DISMISSED_KEY, '1');
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
+      window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+    }
   } catch {
     // ignore storage quota
   }
 }
 
 export function markRealStoreStarted(): void {
-  if (typeof window === 'undefined') return;
+  const ls = getLsSafe();
+  if (!ls) return;
   try {
-    window.localStorage.setItem(REAL_STORE_STARTED_KEY, '1');
-    window.localStorage.setItem(FRESH_STORE_BANNER_DISMISSED_KEY, '1');
-    window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
-    window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+    ls.setItem(REAL_STORE_STARTED_KEY, '1');
+    ls.setItem(FRESH_STORE_BANNER_DISMISSED_KEY, '1');
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
+      window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+    }
   } catch {
     // ignore storage quota
   }
@@ -266,9 +796,10 @@ export interface EncryptedBackupMeta {
 }
 
 export function getLastEncryptedBackupMeta(): EncryptedBackupMeta | null {
-  if (typeof window === 'undefined') return null;
+  const ls = getLsSafe();
+  if (!ls) return null;
   try {
-    const raw = window.localStorage.getItem(LAST_ENCRYPTED_BACKUP_KEY);
+    const raw = ls.getItem(LAST_ENCRYPTED_BACKUP_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as EncryptedBackupMeta;
     return parsed && typeof parsed.exportedAtIso === 'string' ? parsed : null;
@@ -278,28 +809,46 @@ export function getLastEncryptedBackupMeta(): EncryptedBackupMeta | null {
 }
 
 export function recordEncryptedBackupMeta(meta: EncryptedBackupMeta): void {
-  if (typeof window === 'undefined') return;
+  const ls = getLsSafe();
+  if (!ls) return;
   try {
-    window.localStorage.setItem(LAST_ENCRYPTED_BACKUP_KEY, JSON.stringify(meta));
-    window.dispatchEvent(new CustomEvent('bh-encrypted-backup-updated', { detail: meta }));
+    ls.setItem(LAST_ENCRYPTED_BACKUP_KEY, JSON.stringify(meta));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bh-encrypted-backup-updated', { detail: meta }));
+    }
   } catch {
     // ignore storage quota
   }
 }
 
-export function resetAllDemoData(): void {
-  if (typeof window === 'undefined') return;
-  Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
-  window.localStorage.removeItem(LAST_ENCRYPTED_BACKUP_KEY);
-  window.localStorage.removeItem(REAL_STORE_STARTED_KEY);
-  window.localStorage.removeItem(FRESH_STORE_BANNER_DISMISSED_KEY);
-  window.localStorage.removeItem(FRESH_STORE_FIRST_VISIT_DONE_KEY);
-  try {
-    window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
-  } catch {
-    // ignore storage errors
+export function resetAllDemoData(options?: { preserveAuthCredentials?: boolean }): void {
+  hydratedCache.clear();
+  pendingWriteChains.clear();
+  quotaSpilledKeys.clear();
+  const ls = getLsSafe();
+  if (ls) {
+    Object.values(STORAGE_KEYS).forEach((k) => ls.removeItem(k));
+    ls.removeItem(LAST_ENCRYPTED_BACKUP_KEY);
+    ls.removeItem(REAL_STORE_STARTED_KEY);
+    ls.removeItem(FRESH_STORE_BANNER_DISMISSED_KEY);
+    ls.removeItem(FRESH_STORE_FIRST_VISIT_DONE_KEY);
+    ls.removeItem(PUBLIC_COMPANY_TITLE_KEY);
+    ls.removeItem(WORKSPACE_MODE_STORAGE_KEY);
   }
-  clearAllDeviceAuthCredentials();
-  window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (!options?.preserveAuthCredentials) {
+    clearAllDeviceAuthCredentials();
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+    window.dispatchEvent(new CustomEvent('bh-workspace-mode-changed', { detail: 'uninitialized' }));
+  }
 }
+
 

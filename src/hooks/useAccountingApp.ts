@@ -6,7 +6,7 @@ import {
   mergeRecordsByKey,
   type UndoPayload,
 } from '../core/services/appHelpers';
-import { getActiveDeviceShortCode } from '../core/sync/types';
+import { getActiveDeviceShortCode, type SyncDeviceId } from '../core/sync/types';
 import { isDateInLockedPeriod } from '../core/services/holooCorporateEngine';
 import {
   normalizeShamsiDatePadded,
@@ -14,9 +14,20 @@ import {
 } from '../core/domain/accountingPrimitives';
 import { INITIAL_OFFLINE_QUEUE } from '../core/services/parityEngines';
 import {
+  buildDefaultEnterprisePlusState,
+  createEmptyEnterprisePlusState,
   type EnterprisePlusState,
-  loadEnterprisePlusState,
 } from '../core/services/enterprisePlusStore';
+import {
+  checkRbacAction,
+  getLastAuthDeviceId,
+  lockVaultSession,
+  type RbacAction,
+  sanitizePermissionsForRole,
+  verifyRbacOrOperatorPin,
+  type AuthActionResult,
+} from '../core/auth';
+import { canPostFinancialTransactions } from '../core/services/workspaceMode';
 import { isEditableTarget } from './useAccountingShortcuts';
 import {
   applyInvoiceInventoryAndFifo,
@@ -35,10 +46,8 @@ import {
   loadPairedPeersFromIdb,
   MESH_CHANNEL_NAME,
   MeshDeltaPacket,
-  mirrorToIndexedDb,
   pollMeshRelayInbox,
   pushMeshRelayPacket,
-  recoverMissingKeysFromIndexedDb,
   registerMeshRelayDevice,
   revokePairedPeerInIdb,
   saveAutoSnapshotToIdb,
@@ -86,12 +95,18 @@ import {
 } from '../core/services/enterpriseEngines';
 import {
   createFullBackupSnapshot,
+  flushPendingStorageWrites,
   FullBackupSnapshot,
+  getWorkspaceModeStored,
   loadStored,
   markRealStoreStarted,
+  reconcileAndHydrateVault,
   resetAllDemoData,
   saveStored,
+  setWorkspaceModeStored,
   STORAGE_KEYS,
+  subscribeQuotaExceeded,
+  type VaultHydrationReport,
 } from '../core/storage/localStorage';
 import {
   AccountNode,
@@ -134,10 +149,16 @@ import {
   VoucherTemplateRecord,
   WarehouseMovement,
   WarehouseSlipRecord,
+  WorkspaceMode,
 } from '../core/domain/types';
 
+export interface UseAccountingAppOptions {
+  activeDeviceId?: SyncDeviceId;
+  hydrationReport?: VaultHydrationReport | null;
+  onRequestAppLock?: () => void;
+}
 
-export function useAccountingApp() {
+export function useAccountingApp(options?: UseAccountingAppOptions) {
   const {
     activeTab,
     setActiveTab,
@@ -229,37 +250,42 @@ export function useAccountingApp() {
     setSendCustomerInvoice,
   } = useOverlayState();
 
+  const activeDeviceId = options?.activeDeviceId ?? getLastAuthDeviceId();
+  const [workspaceMode, setWorkspaceModeState] = useState<WorkspaceMode>(() =>
+    options?.hydrationReport?.detectedWorkspaceMode ?? getWorkspaceModeStored()
+  );
+
   const [role, setRole] = useState<UserRole>(() =>
     loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant')
   );
 
-  // Core ERP State persisted in localStorage
+  // Clean empty transactional state by default (zero mock mixing for new/uninitialized stores)
   const [journals, setJournals] = useState<JournalEntry[]>(() =>
-    loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES)
+    loadStored(STORAGE_KEYS.journals, [])
   );
   const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
-    loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
+    loadStored(STORAGE_KEYS.invoices, [])
   );
   const [cheques, setCheques] = useState<ChequeItem[]>(() =>
-    loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
+    loadStored(STORAGE_KEYS.cheques, [])
   );
   const [assets, setAssets] = useState<FixedAsset[]>(() =>
-    loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS)
+    loadStored(STORAGE_KEYS.assets, [])
   );
   const [inventory, setInventory] = useState<InventoryItem[]>(() =>
-    loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
+    loadStored(STORAGE_KEYS.inventory, [])
   );
   const [movements, setMovements] = useState<WarehouseMovement[]>(() =>
-    loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
+    loadStored(STORAGE_KEYS.movements, [])
   );
   const [bankTxs, setBankTxs] = useState<BankTransaction[]>(() =>
-    loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS)
+    loadStored(STORAGE_KEYS.bankTxs, [])
   );
   const [currencies, setCurrencies] = useState<CurrencyRate[]>(() =>
     loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES)
   );
   const [parties, setParties] = useState<PartyRecord[]>(() =>
-    loadStored(STORAGE_KEYS.parties, INITIAL_PARTIES)
+    loadStored(STORAGE_KEYS.parties, [])
   );
   const [operators, setOperators] = useState<RbacOperatorRecord[]>(() =>
     loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS)
@@ -271,28 +297,28 @@ export function useAccountingApp() {
     loadStored(STORAGE_KEYS.aiModels, DEFAULT_AI_MODELS)
   );
   const [voucherTemplates, setVoucherTemplates] = useState<VoucherTemplateRecord[]>(() =>
-    loadStored(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES)
+    loadStored(STORAGE_KEYS.voucherTemplates, [])
   );
   const [pettyCash, setPettyCash] = useState<PettyCashFund[]>(() =>
-    loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH)
+    loadStored(STORAGE_KEYS.pettyCash, [])
   );
   const [recurringVouchers, setRecurringVouchers] = useState<RecurringVoucherRule[]>(() =>
-    loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS)
+    loadStored(STORAGE_KEYS.recurringVouchers, [])
   );
   const [bankLoans, setBankLoans] = useState<BankLoanRecord[]>(() =>
-    loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS)
+    loadStored(STORAGE_KEYS.bankLoans, [])
   );
   const [dyeLots, setDyeLots] = useState<DyeLotRecord[]>(() =>
-    loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS)
+    loadStored(STORAGE_KEYS.dyeLots, [])
   );
   const [warehouseSlips, setWarehouseSlips] = useState<WarehouseSlipRecord[]>(() =>
-    loadStored(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS)
+    loadStored(STORAGE_KEYS.warehouseSlips, [])
   );
   const [bomFormulas, setBomFormulas] = useState<BomFormulaRecord[]>(() =>
-    loadStored(STORAGE_KEYS.bomFormulas, INITIAL_BOM_FORMULAS)
+    loadStored(STORAGE_KEYS.bomFormulas, [])
   );
   const [installments, setInstallments] = useState<InstallmentPlanRecord[]>(() =>
-    loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS)
+    loadStored(STORAGE_KEYS.installments, [])
   );
   const [pinnedInvoices, setPinnedInvoices] = useState<string[]>(() =>
     loadStored(STORAGE_KEYS.pinnedInvoices, [])
@@ -302,35 +328,29 @@ export function useAccountingApp() {
     loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS)
   );
   const [employees, setEmployees] = useState<EmployeeRecord[]>(() =>
-    loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES)
+    loadStored(STORAGE_KEYS.employees, [])
   );
   const [costCenters, setCostCenters] = useState<CostCenterRecord[]>(() =>
-    loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS)
+    loadStored(STORAGE_KEYS.costCenters, [])
   );
   const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() =>
-    loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS)
+    loadStored(STORAGE_KEYS.importDossiers, [])
   );
   const [subcontractJobs, setSubcontractJobs] = useState<SubcontractJob[]>(() =>
-    loadStored(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS)
+    loadStored(STORAGE_KEYS.subcontractJobs, [])
   );
   const [enterprisePlus, setEnterprisePlus] = useState<EnterprisePlusState>(() =>
-    loadEnterprisePlusState(
-      loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
-      loadStored(STORAGE_KEYS.parties, INITIAL_PARTIES)
-    )
+    loadStored(STORAGE_KEYS.enterprisePlus, createEmptyEnterprisePlusState())
   );
-  const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() => {
-    const stored = loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
-    if (stored.length > 0) return stored;
-    const inv = loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY);
-    return seedInitialFifoLayers(inv);
-  });
+  const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() =>
+    loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, [])
+  );
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
-    loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS)
+    loadStored(STORAGE_KEYS.auditLogs, [])
   );
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
+    loadStored(STORAGE_KEYS.notifications, [])
   );
   const [savedFilterPresets, setSavedFilterPresets] = useState<SavedInvoiceFilterPreset[]>(() =>
     loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS)
@@ -343,20 +363,26 @@ export function useAccountingApp() {
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
   );
-  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
-    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
-  );
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() => {
+    const storedRole = loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant');
+    const loaded = loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES);
+    return {
+      ...loaded,
+      permissions: sanitizePermissionsForRole(storedRole, loaded.permissions),
+    };
+  });
   // Modals & Drawers State
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() =>
-    loadStored(STORAGE_KEYS.offlineQueue, INITIAL_OFFLINE_QUEUE)
+    loadStored(STORAGE_KEYS.offlineQueue, [])
   );
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
-  const [idbReady, setIdbReady] = useState(false);
+  const [idbReady, setIdbReady] = useState(Boolean(options?.hydrationReport));
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const relaySyncingRef = useRef(false);
   const relayFailCountRef = useRef(0);
+  const lastPersistedValuesRef = useRef<Map<string, unknown>>(new Map());
 
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
@@ -441,55 +467,126 @@ export function useAccountingApp() {
   }, [userPrefs.uiAccentPreset, userPrefs.customThemeColors, themeMode]);
 
 
-  // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
+  const setWorkspaceMode = useCallback((mode: WorkspaceMode) => {
+    setWorkspaceModeState(mode);
+    setWorkspaceModeStored(mode);
+  }, []);
+
+  const assertCanMutate = useCallback(
+    (action?: RbacAction, opts?: { allowUninitialized?: boolean }): boolean => {
+      if (!opts?.allowUninitialized && !canPostFinancialTransactions(workspaceMode)) {
+        playAudioCue('warning', audioEnabled);
+        setFreshStoreWizardOpen(true);
+        showToast(
+          'ابتدا در پنجره آغازین، حالت «دفتر واقعی» یا «حالت آزمایشی» را انتخاب کنید تا امکان ثبت اسناد و تغییرات فعال شود.'
+        );
+        return false;
+      }
+      if (action) {
+        const res = checkRbacAction(role, userPrefs.permissions, action);
+        if (!res.allowed) {
+          playAudioCue('warning', audioEnabled);
+          showToast(res.errorFa ?? 'شما مجوز انجام این عملیات را ندارید.');
+          return false;
+        }
+      }
+      return true;
+    },
+    [workspaceMode, role, userPrefs.permissions, audioEnabled, setFreshStoreWizardOpen, showToast]
+  );
+
+  // Prompt uninitialized users to choose Real Store vs Demo Mode right on entry
+  useEffect(() => {
+    if (workspaceMode === 'uninitialized') {
+      setFreshStoreWizardOpen(true);
+    }
+  }, [workspaceMode, setFreshStoreWizardOpen]);
+
+  // Listen to IndexedDB vs localStorage reconciliation & quota overflow warnings
   useEffect(() => {
     let active = true;
-    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
-      .then(({ recoveredKeys, recoveredValues }) => {
-        if (!active) return;
-        if (recoveredKeys.length > 0) {
-          if (recoveredValues[STORAGE_KEYS.journals]) setJournals(recoveredValues[STORAGE_KEYS.journals] as JournalEntry[]);
-          if (recoveredValues[STORAGE_KEYS.invoices]) setInvoices(recoveredValues[STORAGE_KEYS.invoices] as InvoiceRecord[]);
-          if (recoveredValues[STORAGE_KEYS.cheques]) setCheques(recoveredValues[STORAGE_KEYS.cheques] as ChequeItem[]);
-          if (recoveredValues[STORAGE_KEYS.assets]) setAssets(recoveredValues[STORAGE_KEYS.assets] as FixedAsset[]);
-          if (recoveredValues[STORAGE_KEYS.inventory]) setInventory(recoveredValues[STORAGE_KEYS.inventory] as InventoryItem[]);
-          if (recoveredValues[STORAGE_KEYS.movements]) setMovements(recoveredValues[STORAGE_KEYS.movements] as WarehouseMovement[]);
-          if (recoveredValues[STORAGE_KEYS.fifoLayers]) setFifoLayers(recoveredValues[STORAGE_KEYS.fifoLayers] as FifoCostLayer[]);
-          if (recoveredValues[STORAGE_KEYS.bankTxs]) setBankTxs(recoveredValues[STORAGE_KEYS.bankTxs] as BankTransaction[]);
-          if (recoveredValues[STORAGE_KEYS.currencies]) setCurrencies(recoveredValues[STORAGE_KEYS.currencies] as CurrencyRate[]);
-          if (recoveredValues[STORAGE_KEYS.parties]) setParties(recoveredValues[STORAGE_KEYS.parties] as PartyRecord[]);
-          if (recoveredValues[STORAGE_KEYS.accounts]) setAccounts(recoveredValues[STORAGE_KEYS.accounts] as AccountNode[]);
-          if (recoveredValues[STORAGE_KEYS.employees]) setEmployees(recoveredValues[STORAGE_KEYS.employees] as EmployeeRecord[]);
-          if (recoveredValues[STORAGE_KEYS.costCenters]) setCostCenters(recoveredValues[STORAGE_KEYS.costCenters] as CostCenterRecord[]);
-          if (recoveredValues[STORAGE_KEYS.importDossiers]) setImportDossiers(recoveredValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
-          if (recoveredValues[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(recoveredValues[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
-          if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
-          if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
-          if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
-          if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
-          if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
-          if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
-          if (recoveredValues[STORAGE_KEYS.enterprisePlus]) {
-            setEnterprisePlus(recoveredValues[STORAGE_KEYS.enterprisePlus] as EnterprisePlusState);
+    const unsubQuota = subscribeQuotaExceeded(() => {
+      showToast(
+        'سهمیه حافظه سریع مرورگر (localStorage) پر شد؛ داده‌های جدید با نسخه بالاتر در پایگاه‌داده IndexedDB ذخیره شدند. لطفاً از بخش تنظیمات خروجی پشتیبان تهیه کنید.'
+      );
+    });
+
+    const report = options?.hydrationReport;
+    if (report) {
+      if (report.newerFromIdbKeys.length > 0) {
+        showToast(
+          `${toPersianDigits(report.newerFromIdbKeys.length)} کلید با نسخه جدیدتر از پایگاه‌داده پایدار IndexedDB بازیابی و همگام‌سازی شد.`
+        );
+      } else if (report.quotaSpilledKeys.length > 0) {
+        showToast(
+          'سهمیه localStorage تکمیل شده است؛ داده‌ها از IndexedDB بازیابی شدند و توصیه می‌شود پشتیبان ذخیره کنید.'
+        );
+      }
+      setIdbReady(true);
+    } else {
+      void reconcileAndHydrateVault(Object.values(STORAGE_KEYS))
+        .then((res) => {
+          if (!active) return;
+          const v = res.hydratedValues;
+          if (v[STORAGE_KEYS.journals]) setJournals(v[STORAGE_KEYS.journals] as JournalEntry[]);
+          if (v[STORAGE_KEYS.invoices]) setInvoices(v[STORAGE_KEYS.invoices] as InvoiceRecord[]);
+          if (v[STORAGE_KEYS.cheques]) setCheques(v[STORAGE_KEYS.cheques] as ChequeItem[]);
+          if (v[STORAGE_KEYS.assets]) setAssets(v[STORAGE_KEYS.assets] as FixedAsset[]);
+          if (v[STORAGE_KEYS.inventory]) setInventory(v[STORAGE_KEYS.inventory] as InventoryItem[]);
+          if (v[STORAGE_KEYS.movements]) setMovements(v[STORAGE_KEYS.movements] as WarehouseMovement[]);
+          if (v[STORAGE_KEYS.fifoLayers]) setFifoLayers(v[STORAGE_KEYS.fifoLayers] as FifoCostLayer[]);
+          if (v[STORAGE_KEYS.bankTxs]) setBankTxs(v[STORAGE_KEYS.bankTxs] as BankTransaction[]);
+          if (v[STORAGE_KEYS.currencies]) setCurrencies(v[STORAGE_KEYS.currencies] as CurrencyRate[]);
+          if (v[STORAGE_KEYS.parties]) setParties(v[STORAGE_KEYS.parties] as PartyRecord[]);
+          if (v[STORAGE_KEYS.accounts]) setAccounts(v[STORAGE_KEYS.accounts] as AccountNode[]);
+          if (v[STORAGE_KEYS.employees]) setEmployees(v[STORAGE_KEYS.employees] as EmployeeRecord[]);
+          if (v[STORAGE_KEYS.costCenters]) setCostCenters(v[STORAGE_KEYS.costCenters] as CostCenterRecord[]);
+          if (v[STORAGE_KEYS.importDossiers]) setImportDossiers(v[STORAGE_KEYS.importDossiers] as ImportDossier[]);
+          if (v[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(v[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
+          if (v[STORAGE_KEYS.operators]) setOperators(v[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
+          if (v[STORAGE_KEYS.snapshots]) setSnapshots(v[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
+          if (v[STORAGE_KEYS.company]) setCompany(v[STORAGE_KEYS.company] as CompanySettings);
+          if (v[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(v[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
+          if (v[STORAGE_KEYS.role]) setRole(v[STORAGE_KEYS.role] as UserRole);
+          if (v[STORAGE_KEYS.userPrefs]) {
+            const p = v[STORAGE_KEYS.userPrefs] as UserPreferences;
+            const r = (v[STORAGE_KEYS.role] as UserRole) ?? role;
+            setUserPrefs({ ...p, permissions: sanitizePermissionsForRole(r, p.permissions) });
           }
-          showToast(
-            `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setIdbReady(true);
-      });
+          if (v[STORAGE_KEYS.enterprisePlus]) {
+            setEnterprisePlus(v[STORAGE_KEYS.enterprisePlus] as EnterprisePlusState);
+          }
+          setWorkspaceModeState(res.detectedWorkspaceMode);
+          if (res.newerFromIdbKeys.length > 0) {
+            showToast(
+              `${toPersianDigits(res.newerFromIdbKeys.length)} کلید با نسخه جدیدتر از پایگاه‌داده پایدار IndexedDB بازیابی شد.`
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setIdbReady(true);
+        });
+    }
+
     return () => {
       active = false;
+      unsubQuota();
     };
-  }, [showToast]);
+  }, [options?.hydrationReport, showToast]);
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
-      saveStored(key, value);
+      // Skip initial mount pass so hydrated/older state never overwrites reconciled IndexedDB data
+      if (!lastPersistedValuesRef.current.has(key)) {
+        lastPersistedValuesRef.current.set(key, value);
+        return;
+      }
+      if (Object.is(lastPersistedValuesRef.current.get(key), value)) {
+        return;
+      }
+      lastPersistedValuesRef.current.set(key, value);
       if (idbReady) {
-        void mirrorToIndexedDb(key, value);
+        saveStored(key, value);
       }
     },
     [idbReady]
@@ -727,6 +824,7 @@ export function useAccountingApp() {
     if (userPrefs.autoBackupOnClose === false) return;
     const onUnload = () => {
       saveStored(STORAGE_KEYS.snapshots, snapshots);
+      void flushPendingStorageWrites();
     };
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);
@@ -1073,33 +1171,65 @@ export function useAccountingApp() {
     playAudioCue('click', audioEnabled);
   };
 
-  const handleChangeRole = (nextRole: UserRole) => {
+  const handleChangeRole = async (nextRole: UserRole, rawPin = ''): Promise<AuthActionResult> => {
+    const verification = await verifyRbacOrOperatorPin({
+      rawPin,
+      activeDeviceId,
+      operators,
+      requireDevicePasscodeFallback: true,
+    });
+    if (!verification.ok) {
+      playAudioCue('warning', audioEnabled);
+      showToast(verification.errorFa ?? 'رمز تایید (PIN) برای تغییر نقش صحیح نیست.');
+      return verification;
+    }
     setRole(nextRole);
     setUserPrefs((prev) => ({
       ...prev,
-      permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
+      permissions: sanitizePermissionsForRole(nextRole, RBAC_ROLE_PRESETS[nextRole]),
     }));
     if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefs.showAllModules))) {
       setActiveTab('overview');
     }
+    appendAudit('تغییر نقش کاربری', 'تنظیمات RBAC', `نقش فعال پس از احراز PIN به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
     playAudioCue('click', audioEnabled);
     showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+    return { ok: true };
   };
 
-  const handleSwitchOperator = (op: RbacOperatorRecord) => {
+  const handleSwitchOperator = async (op: RbacOperatorRecord, rawPin = ''): Promise<AuthActionResult> => {
+    if (!op.active) {
+      playAudioCue('warning', audioEnabled);
+      const errMsg = `اپراتور «${op.fullName}» غیرفعال است و اجازه ورود ندارد.`;
+      showToast(errMsg);
+      return { ok: false, errorFa: errMsg };
+    }
+    const verification = await verifyRbacOrOperatorPin({
+      rawPin,
+      activeDeviceId,
+      targetOperator: op,
+      operators,
+      requireDevicePasscodeFallback: !op.pinHash,
+    });
+    if (!verification.ok) {
+      playAudioCue('warning', audioEnabled);
+      showToast(verification.errorFa ?? `رمز تایید (PIN) برای «${op.fullName}» صحیح نیست.`);
+      return verification;
+    }
     setRole(op.role);
     setUserPrefs((prev) => ({
       ...prev,
       displayName: op.fullName,
       email: op.email,
-      permissions: { ...op.permissions },
+      permissions: sanitizePermissionsForRole(op.role, op.permissions),
     }));
     if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) {
       setActiveTab('overview');
     }
-    appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
+    appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست پس از احراز PIN به ${op.fullName} منتقل شد.`);
     playAudioCue('success', audioEnabled);
     showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
+    return { ok: true };
   };
 
   const recordOfflineMutationAndBroadcast = (
@@ -1203,8 +1333,7 @@ export function useAccountingApp() {
   };
 
   const handleUpdateJournal = (updated: JournalEntry) => {
-    if (!userPrefs.permissions.canCreateVoucher) {
-      showToast('شما مجوز ویرایش اسناد حسابداری را ندارید.');
+    if (!assertCanMutate('create_voucher')) {
       return;
     }
     const existing = journals.find((j) => j.id === updated.id);
@@ -1275,8 +1404,7 @@ export function useAccountingApp() {
   };
 
   const handleReverseJournal = (original: JournalEntry, reversalDate?: string) => {
-    if (!userPrefs.permissions.canCreateVoucher) {
-      showToast('شما مجوز صدور سند برگشتی (معکوس) ندارید.');
+    if (!assertCanMutate('create_voucher')) {
       return;
     }
     const effectiveDate = reversalDate || getTodayShamsi();
@@ -1340,12 +1468,15 @@ export function useAccountingApp() {
   };
 
   const submitSimpleCashflow = (input: SimpleCashflowEntryInput) => {
-    const canProceed =
+    const requiredAction: RbacAction =
       input.kind === 'shop_expense'
-        ? userPrefs.permissions.canCreateVoucher || userPrefs.permissions.canManageTreasury
-        : userPrefs.permissions.canManageTreasury || userPrefs.permissions.canCreateVoucher;
-    if (!canProceed) {
-      showToast('شما مجوز ثبت دریافت، پرداخت یا هزینه خزانه را ندارید.');
+        ? userPrefs.permissions.canCreateVoucher
+          ? 'create_voucher'
+          : 'manage_treasury'
+        : userPrefs.permissions.canManageTreasury
+          ? 'manage_treasury'
+          : 'create_voucher';
+    if (!assertCanMutate(requiredAction)) {
       return;
     }
     const effectiveDate = input.date || getTodayShamsi();
@@ -1415,9 +1546,10 @@ export function useAccountingApp() {
       existingInventory: inventory,
       existingParties: parties,
     });
-    resetAllDemoData();
+    resetAllDemoData({ preserveAuthCredentials: true });
     void clearIndexedDbVault();
     markRealStoreStarted();
+    setWorkspaceMode('real');
     saveStored('bh_cash_accounts_v1', res.cashAccounts);
 
     const nextCompany: CompanySettings = {
@@ -1437,7 +1569,7 @@ export function useAccountingApp() {
       role,
       action: 'راه‌اندازی دفتر واقعی مغازه',
       module: 'سیستم',
-      details: `داده‌های نمونه پاک شد (${res.keptInventory.length} کالا و ${res.keptParties.length} طرف‌حساب نگهداری شد).`,
+      details: `دفتر واقعی آغاز شد (${res.keptInventory.length} کالا و ${res.keptParties.length} طرف‌حساب نگهداری شد).`,
     };
 
     setCompany(nextCompany);
@@ -1462,13 +1594,53 @@ export function useAccountingApp() {
     setInstallments([]);
     setImportDossiers([]);
     setSubcontractJobs([]);
+    setEmployees([]);
+    setCostCenters([]);
+    setVoucherTemplates([]);
+    setEnterprisePlus(createEmptyEnterprisePlusState());
     setPinnedInvoices([]);
     setOfflineQueue([]);
     setNotifications([]);
     setAuditLogs([freshAudit]);
+    setFreshStoreWizardOpen(false);
     setActiveTab('overview');
     playAudioCue('success', audioEnabled);
     showToast(`دفتر واقعی «${setup.companyName}» آماده کار روزانه است.`);
+  };
+
+  const handleActivateDemoMode = () => {
+    setWorkspaceMode('demo');
+    setJournals(INITIAL_JOURNAL_ENTRIES);
+    setInvoices(INITIAL_INVOICES);
+    setCheques(INITIAL_CHEQUES);
+    setAssets(INITIAL_ASSETS);
+    setInventory(INITIAL_INVENTORY);
+    setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
+    setMovements(INITIAL_MOVEMENTS);
+    setBankTxs(INITIAL_BANK_TXS);
+    setCurrencies(DEFAULT_CURRENCY_RATES);
+    setParties(INITIAL_PARTIES);
+    setAccounts(INITIAL_ACCOUNTS);
+    setEmployees(INITIAL_EMPLOYEES);
+    setCostCenters(INITIAL_COST_CENTERS);
+    setImportDossiers(INITIAL_IMPORT_DOSSIERS);
+    setSubcontractJobs(INITIAL_SUBCONTRACT_JOBS);
+    setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
+    setPettyCash(INITIAL_PETTY_CASH);
+    setRecurringVouchers(INITIAL_RECURRING_VOUCHERS);
+    setBankLoans(INITIAL_BANK_LOANS);
+    setDyeLots(INITIAL_DYE_LOTS);
+    setWarehouseSlips(INITIAL_WAREHOUSE_SLIPS);
+    setBomFormulas(INITIAL_BOM_FORMULAS);
+    setInstallments(INITIAL_INSTALLMENT_PLANS);
+    setOfflineQueue(INITIAL_OFFLINE_QUEUE);
+    setAuditLogs(INITIAL_AUDIT_LOGS);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setEnterprisePlus(buildDefaultEnterprisePlusState(INITIAL_EMPLOYEES, INITIAL_PARTIES));
+    setFreshStoreWizardOpen(false);
+    setActiveTab('overview');
+    playAudioCue('success', audioEnabled);
+    showToast('حالت آزمایشی با داده‌های نمونه آموزشی فعال شد. هر زمان می‌توانید به «دفتر واقعی» سوییچ کنید.');
   };
 
   const issueInvoiceWithAccounting = (
@@ -1476,8 +1648,7 @@ export function useAccountingApp() {
     customToast?: string,
     initialSettlement?: InvoiceInitialSettlement
   ) => {
-    if (!userPrefs.permissions.canIssueInvoice) {
-      showToast('شما مجوز صدور فاکتور جدید را ندارید.');
+    if (!assertCanMutate('issue_invoice')) {
       return;
     }
     if (inv.invoiceType !== 'proforma' && isDateInLockedPeriod(inv.date, company.lockedPeriodUntilShamsi)) {
@@ -1589,8 +1760,7 @@ export function useAccountingApp() {
   };
 
   const bulkImportInvoicesWithAccounting = (importedInvoices: InvoiceRecord[]) => {
-    if (!userPrefs.permissions.canIssueInvoice) {
-      showToast('شما مجوز صدور فاکتور جدید را ندارید.');
+    if (!assertCanMutate('issue_invoice')) {
       return;
     }
     if (importedInvoices.length === 0) return;
@@ -1708,8 +1878,16 @@ export function useAccountingApp() {
   };
 
   const handleImportBackup = (jsonText: string) => {
+    if (!assertCanMutate('manage_settings', { allowUninitialized: true })) {
+      return;
+    }
     try {
       const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot>;
+      if (snap.workspaceMode === 'real' || snap.workspaceMode === 'demo') {
+        setWorkspaceMode(snap.workspaceMode);
+      } else if (workspaceMode === 'uninitialized') {
+        setWorkspaceMode('real');
+      }
       if (snap.journals) setJournals(snap.journals);
       if (snap.invoices) setInvoices(snap.invoices);
       if (snap.cheques) setCheques(snap.cheques);
@@ -1783,70 +1961,83 @@ export function useAccountingApp() {
   };
 
   const handleSelectiveReset = (scope: 'invoices' | 'journals' | 'settings') => {
+    if (!assertCanMutate('delete_records', { allowUninitialized: true })) {
+      return;
+    }
+    const isDemo = workspaceMode === 'demo';
     if (scope === 'invoices') {
-      setInvoices(INITIAL_INVOICES);
+      setInvoices(isDemo ? INITIAL_INVOICES : []);
       setPinnedInvoices([]);
-      showToast('بخش فاکتورها به داده‌های نمونه بازنشانی شد.');
+      showToast(isDemo ? 'بخش فاکتورها به داده‌های نمونه بازنشانی شد.' : 'بخش فاکتورها پاکسازی و بازنشانی شد.');
     } else if (scope === 'journals') {
-      setJournals(INITIAL_JOURNAL_ENTRIES);
-      setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
+      setJournals(isDemo ? INITIAL_JOURNAL_ENTRIES : []);
+      setVoucherTemplates(isDemo ? INITIAL_VOUCHER_TEMPLATES : []);
       showToast('بخش اسناد حسابداری بازنشانی شد.');
     } else {
       setCompany(DEFAULT_COMPANY_SETTINGS);
       setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
-      setUserPrefs(DEFAULT_USER_PREFERENCES);
+      setUserPrefs({
+        ...DEFAULT_USER_PREFERENCES,
+        permissions: sanitizePermissionsForRole(role, RBAC_ROLE_PRESETS[role]),
+      });
       showToast('تنظیمات شرکت، کاربر و فاکتور بازنشانی شد.');
     }
     playAudioCue('click', audioEnabled);
   };
 
   const handleResetDemo = () => {
+    if (!assertCanMutate('delete_records', { allowUninitialized: true })) {
+      return;
+    }
     resetAllDemoData();
     void clearIndexedDbVault();
-    setJournals(INITIAL_JOURNAL_ENTRIES);
-    setInvoices(INITIAL_INVOICES);
-    setCheques(INITIAL_CHEQUES);
-    setAssets(INITIAL_ASSETS);
-    setInventory(INITIAL_INVENTORY);
-    setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
-    setMovements(INITIAL_MOVEMENTS);
-    setBankTxs(INITIAL_BANK_TXS);
+    lockVaultSession();
+    setWorkspaceModeState('uninitialized');
+    setJournals([]);
+    setInvoices([]);
+    setCheques([]);
+    setAssets([]);
+    setInventory([]);
+    setFifoLayers([]);
+    setMovements([]);
+    setBankTxs([]);
     setCurrencies(DEFAULT_CURRENCY_RATES);
-    setParties(INITIAL_PARTIES);
+    setParties([]);
     setOperators(INITIAL_OPERATORS);
     setSnapshots([]);
     setAiModels(DEFAULT_AI_MODELS);
-    setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
-    setPettyCash(INITIAL_PETTY_CASH);
-    setRecurringVouchers(INITIAL_RECURRING_VOUCHERS);
-    setBankLoans(INITIAL_BANK_LOANS);
-    setDyeLots(INITIAL_DYE_LOTS);
-    setWarehouseSlips(INITIAL_WAREHOUSE_SLIPS);
-    setBomFormulas(INITIAL_BOM_FORMULAS);
-    setInstallments(INITIAL_INSTALLMENT_PLANS);
+    setVoucherTemplates([]);
+    setPettyCash([]);
+    setRecurringVouchers([]);
+    setBankLoans([]);
+    setDyeLots([]);
+    setWarehouseSlips([]);
+    setBomFormulas([]);
+    setInstallments([]);
     setPinnedInvoices([]);
     setAccounts(INITIAL_ACCOUNTS);
-    setEmployees(INITIAL_EMPLOYEES);
-    setCostCenters(INITIAL_COST_CENTERS);
-    setSubcontractJobs(INITIAL_SUBCONTRACT_JOBS);
-    setImportDossiers(INITIAL_IMPORT_DOSSIERS);
-    setOfflineQueue(INITIAL_OFFLINE_QUEUE);
+    setEmployees([]);
+    setCostCenters([]);
+    setSubcontractJobs([]);
+    setImportDossiers([]);
+    setOfflineQueue([]);
+    setEnterprisePlus(createEmptyEnterprisePlusState());
     setCompany(DEFAULT_COMPANY_SETTINGS);
     setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
     setUserPrefs(DEFAULT_USER_PREFERENCES);
     setSavedFilterPresets(DEFAULT_INVOICE_FILTER_PRESETS);
-    setAuditLogs(INITIAL_AUDIT_LOGS);
-    setNotifications(INITIAL_NOTIFICATIONS);
+    setAuditLogs([]);
+    setNotifications([]);
     setThemeMode('light');
     setSettingsModalOpen(false);
     setSessionLocked(true);
     playAudioCue('success', audioEnabled);
-    showToast('تمام داده‌های برنامه و رمزهای دستگاه‌ها به حالت استاندارد بازنشانی شد.');
+    showToast('تمام داده‌های برنامه و رمزهای دستگاه‌ها پاکسازی و به حالت آغازین بازنشانی شد.');
+    options?.onRequestAppLock?.();
   };
 
   const handleFinalizeAllDrafts = (): number => {
-    if (!userPrefs.permissions.canFinalizeVoucher) {
-      showToast('شما مجوز قطعی‌سازی دسته‌ای اسناد را ندارید.');
+    if (!assertCanMutate('finalize_voucher')) {
       return 0;
     }
     let finalizedCount = 0;
@@ -1893,8 +2084,7 @@ export function useAccountingApp() {
   };
 
   const handleRenumberJournals = () => {
-    if (!userPrefs.permissions.canFinalizeVoucher && !userPrefs.permissions.canManageSettings) {
-      showToast('شما مجوز مرتب‌سازی و شماره‌گذاری مجدد اسناد را ندارید.');
+    if (!assertCanMutate(userPrefs.permissions.canFinalizeVoucher ? 'finalize_voucher' : 'manage_settings')) {
       return;
     }
     const maxFinalizedSeq = journals.reduce((max, j) => {
@@ -1936,6 +2126,81 @@ export function useAccountingApp() {
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
 
+  // Data-layer RBAC + WorkspaceMode guards wrapping setters exposed to UI modules
+  const makeGuardedSetter = <T,>(
+    setter: React.Dispatch<React.SetStateAction<T>>,
+    action: RbacAction,
+    opts?: { allowUninitialized?: boolean }
+  ): React.Dispatch<React.SetStateAction<T>> => {
+    return (valueOrUpdater) => {
+      if (!assertCanMutate(action, opts)) return;
+      setter(valueOrUpdater);
+    };
+  };
+
+  const guardedSetJournals = makeGuardedSetter(setJournals, 'create_voucher');
+  const guardedSetInvoices = makeGuardedSetter(setInvoices, 'issue_invoice');
+  const guardedSetCheques = makeGuardedSetter(setCheques, 'manage_treasury');
+  const guardedSetAssets = makeGuardedSetter(setAssets, 'create_voucher');
+  const guardedSetInventory = makeGuardedSetter(setInventory, 'edit_inventory');
+  const guardedSetMovements = makeGuardedSetter(setMovements, 'edit_inventory');
+  const guardedSetFifoLayers = makeGuardedSetter(setFifoLayers, 'edit_inventory');
+  const guardedSetBankTxs = makeGuardedSetter(setBankTxs, 'manage_treasury');
+  const guardedSetParties = makeGuardedSetter(setParties, 'manage_parties');
+  const guardedSetAccounts = makeGuardedSetter(setAccounts, 'manage_settings');
+  const guardedSetCurrencies = makeGuardedSetter(setCurrencies, 'manage_currencies');
+  const guardedSetEmployees = makeGuardedSetter(setEmployees, 'create_voucher');
+  const guardedSetCostCenters = makeGuardedSetter(setCostCenters, 'create_voucher');
+  const guardedSetImportDossiers = makeGuardedSetter(setImportDossiers, 'create_voucher');
+  const guardedSetSubcontractJobs = makeGuardedSetter(setSubcontractJobs, 'edit_inventory');
+  const guardedSetVoucherTemplates = makeGuardedSetter(setVoucherTemplates, 'create_voucher');
+  const guardedSetPettyCash = makeGuardedSetter(setPettyCash, 'manage_treasury');
+  const guardedSetRecurringVouchers = makeGuardedSetter(setRecurringVouchers, 'create_voucher');
+  const guardedSetBankLoans = makeGuardedSetter(setBankLoans, 'manage_treasury');
+  const guardedSetDyeLots = makeGuardedSetter(setDyeLots, 'edit_inventory');
+  const guardedSetWarehouseSlips = makeGuardedSetter(setWarehouseSlips, 'edit_inventory');
+  const guardedSetBomFormulas = makeGuardedSetter(setBomFormulas, 'edit_inventory');
+  const guardedSetInstallments = makeGuardedSetter(setInstallments, 'manage_treasury');
+  const guardedSetPinnedInvoices = makeGuardedSetter(setPinnedInvoices, 'issue_invoice');
+  const guardedSetCompany = makeGuardedSetter(setCompany, 'manage_settings', { allowUninitialized: true });
+  const guardedSetInvoiceSettings = makeGuardedSetter(setInvoiceSettings, 'manage_settings', { allowUninitialized: true });
+  const guardedSetOperators = makeGuardedSetter(setOperators, 'manage_settings', { allowUninitialized: true });
+
+  const guardedSetEnterprisePlus: React.Dispatch<React.SetStateAction<EnterprisePlusState>> = (updater) => {
+    const allowedAction: RbacAction =
+      role === 'warehouse'
+        ? 'edit_inventory'
+        : userPrefs.permissions.canManageSettings
+          ? 'manage_settings'
+          : userPrefs.permissions.canCreateVoucher
+            ? 'create_voucher'
+            : userPrefs.permissions.canIssueInvoice
+              ? 'issue_invoice'
+              : userPrefs.permissions.canManageTreasury
+                ? 'manage_treasury'
+                : 'edit_inventory';
+    if (!assertCanMutate(allowedAction)) return;
+    setEnterprisePlus(updater);
+  };
+
+  const guardedSetUserPrefs: React.Dispatch<React.SetStateAction<UserPreferences>> = (updater) => {
+    setUserPrefs((prev) => {
+      const candidate = typeof updater === 'function' ? updater(prev) : updater;
+      const permChanged = JSON.stringify(candidate.permissions) !== JSON.stringify(prev.permissions);
+      const securityChanged =
+        permChanged ||
+        candidate.sessionPin !== prev.sessionPin ||
+        candidate.idleLockMinutes !== prev.idleLockMinutes;
+      if (securityChanged && !assertCanMutate('manage_settings', { allowUninitialized: true })) {
+        return prev;
+      }
+      return {
+        ...candidate,
+        permissions: sanitizePermissionsForRole(role, candidate.permissions),
+      };
+    });
+  };
+
   return {
     accounts,
     actionPaletteOpen,
@@ -1943,6 +2208,7 @@ export function useAccountingApp() {
     aiAssistantOpen,
     aiModels,
     appendAudit,
+    assertCanMutate,
     assets,
     audioEnabled,
     auditLogOpen,
@@ -1965,6 +2231,7 @@ export function useAccountingApp() {
     fifoLayers,
     fontScale,
     fullWidthMode,
+    handleActivateDemoMode,
     handleChangeRole,
     handleCreateSnapshot,
     handleCycleThemeMode,
@@ -2022,57 +2289,57 @@ export function useAccountingApp() {
     selectedModelId,
     sendCustomerInvoice,
     sessionLocked,
-    setAccounts,
+    setAccounts: guardedSetAccounts,
     setActionPaletteOpen,
     setActiveTab,
     setAiAssistantOpen,
     setAiModels,
-    setAssets,
+    setAssets: guardedSetAssets,
     setAuditLogOpen,
-    setBankLoans,
-    setBankTxs,
-    setBomFormulas,
+    setBankLoans: guardedSetBankLoans,
+    setBankTxs: guardedSetBankTxs,
+    setBomFormulas: guardedSetBomFormulas,
     setCalculatorOpen,
-    setCheques,
+    setCheques: guardedSetCheques,
     setCompactHeaderNav,
-    setCompany,
+    setCompany: guardedSetCompany,
     setConflictItemTarget,
-    setCostCenters,
-    setCurrencies,
+    setCostCenters: guardedSetCostCenters,
+    setCurrencies: guardedSetCurrencies,
     setDeferredPwaPrompt,
-    setDyeLots,
+    setDyeLots: guardedSetDyeLots,
     setEditingJournal,
-    setEmployees,
-    setEnterprisePlus,
-    setFifoLayers,
+    setEmployees: guardedSetEmployees,
+    setEnterprisePlus: guardedSetEnterprisePlus,
+    setFifoLayers: guardedSetFifoLayers,
     setFontScale,
     setHighContrast,
-    setImportDossiers,
-    setInstallments,
-    setInventory,
+    setImportDossiers: guardedSetImportDossiers,
+    setInstallments: guardedSetInstallments,
+    setInventory: guardedSetInventory,
     setInvoiceComposerSignal,
     setInvoiceComposerTypeSignal,
-    setInvoiceSettings,
-    setInvoices,
+    setInvoiceSettings: guardedSetInvoiceSettings,
+    setInvoices: guardedSetInvoices,
     setJournalPrefill,
-    setJournals,
+    setJournals: guardedSetJournals,
     setMobileQuickEntryOpen,
-    setMovements,
+    setMovements: guardedSetMovements,
     setNewJournalModalOpen,
     setNotifications,
     setOfflineGuideOpen,
     setOfflineQueue,
     setOfflineQueueOpen,
     setOnboardingOpen,
-    setOperators,
-    setParties,
-    setPettyCash,
-    setPinnedInvoices,
+    setOperators: guardedSetOperators,
+    setParties: guardedSetParties,
+    setPettyCash: guardedSetPettyCash,
+    setPinnedInvoices: guardedSetPinnedInvoices,
     setPrintTarget,
     setQuickSearchOpen,
     setRecentTabs,
     setReconcileOpen,
-    setRecurringVouchers,
+    setRecurringVouchers: guardedSetRecurringVouchers,
     setSavedFilterPresets,
     setSelectedAccount,
     setSendCustomerInvoice,
@@ -2080,7 +2347,7 @@ export function useAccountingApp() {
     setSettingsInitialTab,
     setSettingsModalOpen,
     setShortcutHelpOpen,
-    setSubcontractJobs,
+    setSubcontractJobs: guardedSetSubcontractJobs,
     setSystemHealthOpen,
     setThemeMode,
     setTimeMachineOpen,
@@ -2095,10 +2362,10 @@ export function useAccountingApp() {
     freshStoreWizardOpen,
     setFreshStoreWizardOpen,
     setEncryptedBackupModalOpen,
-    setUserPrefs,
+    setUserPrefs: guardedSetUserPrefs,
     setVoiceLaunchRequest,
-    setVoucherTemplates,
-    setWarehouseSlips,
+    setVoucherTemplates: guardedSetVoucherTemplates,
+    setWarehouseSlips: guardedSetWarehouseSlips,
     setZenTableMode,
     settingsInitialTab,
     settingsModalOpen,
@@ -2121,6 +2388,8 @@ export function useAccountingApp() {
     voiceLaunchRequest,
     voucherTemplates,
     warehouseSlips,
+    workspaceMode,
+    workspaceSetupRequired: workspaceMode === 'uninitialized',
     zenTableMode,
   };
 }

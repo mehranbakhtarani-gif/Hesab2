@@ -7,28 +7,33 @@ import type {
   FreshStoreSetupInput,
   InventoryItem,
   PartyRecord,
+  WorkspaceMode,
 } from '../../core/domain/types';
 import { Icon } from './Icon';
 import { AmountInput, BottomSheetGrabHandle, handleFormEnterKeyDown } from './UiPrimitives';
 
 interface FreshStoreWizardModalProps {
   open: boolean;
+  workspaceMode?: WorkspaceMode;
   company: CompanySettings;
   currencyUnit: CurrencyUnit;
   inventory: InventoryItem[];
   parties: PartyRecord[];
   onClose: () => void;
   onApplyFreshStore: (input: FreshStoreSetupInput) => void;
+  onActivateDemoMode?: () => void;
 }
 
 export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
   open,
+  workspaceMode = 'demo',
   company,
   currencyUnit,
   inventory,
   parties,
   onClose,
   onApplyFreshStore,
+  onActivateDemoMode,
 }) => {
   const [companyName, setCompanyName] = useState(company.companyName);
   const [fiscalYear, setFiscalYear] = useState(company.fiscalYear);
@@ -95,6 +100,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
 
   if (!open) return null;
 
+  const isMandatory = workspaceMode === 'uninitialized';
   const unitLabel = selectedCurrency === 'IRT' ? 'تومان' : 'ریال';
 
   const handleSubmit = (e?: React.FormEvent) => {
@@ -109,8 +115,8 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/65 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
-      aria-label="ویزارد شروع تمیز مغازه واقعی"
-      onClick={onClose}
+      aria-label="ویزارد شروع تمیز دفتر واقعی"
+      onClick={isMandatory ? undefined : onClose}
     >
       <form
         data-enter-nav="true"
@@ -125,20 +131,28 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
           <div>
             <h2 className="font-title text-[15.5px] font-bold flex items-center gap-1.5 text-light-on-surface dark:text-dark-on-surface">
               <Icon name="storefront" className="w-[18px] h-[18px] text-emerald-600 dark:text-emerald-400" />
-              <span>شروع تمیز مغازه واقعی (پاک‌سازی داده‌های نمونه)</span>
+              <span>
+                {isMandatory
+                  ? 'انتخاب نحوه شروع دفتر حسابداری (دفتر واقعی یا آزمایشی)'
+                  : 'شروع تمیز دفتر واقعی (پاک‌سازی داده‌های نمونه)'}
+              </span>
             </h2>
             <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-              ساختار کدینگ استاندارد حساب‌ها حفظ می‌شود و اسناد آزمایشی حذف می‌گردند تا حسابداری واقعی مغازه با موجودی اول دوره شما آغاز شود.
+              {isMandatory
+                ? 'برای جلوگیری از ترکیب داده‌های آزمایشی با حساب‌های واقعی، سیستم با فهرست خالی باز شده است. پیش از ثبت اولین سند یا فاکتور، دفتر واقعی را راه‌اندازی کنید یا وارد حالت آزمایشی شوید.'
+                : 'ساختار کدینگ استاندارد حساب‌ها حفظ می‌شود و اسناد آزمایشی حذف می‌گردند تا حسابداری واقعی شرکت با موجودی اول دوره شما آغاز شود.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن ویزارد شروع مغازه"
-            className="min-h-[40px] min-w-[40px] md:min-h-[32px] md:min-w-[32px] flex items-center justify-center rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer"
-          >
-            <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          {!isMandatory && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="بستن ویزارد شروع مغازه"
+              className="min-h-[40px] min-w-[40px] md:min-h-[32px] md:min-w-[32px] flex items-center justify-center rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer"
+            >
+              <Icon name="close" className="w-[18px] h-[18px]" />
+            </button>
+          )}
         </div>
 
         {/* Store Identity & Currency */}
@@ -287,24 +301,43 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
             onChange={(e) => setConfirmedClean(e.target.checked)}
             className="w-4 h-4 accent-rose-600"
           />
-          <span>تایید می‌کنم اسناد و فاکتورهای آزمایشی حذف و دفتر واقعی مغازه شروع شود.</span>
+          <span>
+            {isMandatory
+              ? 'تایید می‌کنم دفتر واقعی و خالی با کدینگ استاندارد حساب‌ها برای این شرکت ایجاد شود.'
+              : 'تایید می‌کنم اسناد و فاکتورهای آزمایشی حذف و دفتر واقعی مغازه شروع شود.'}
+          </span>
         </label>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl border border-light-outline-variant font-semibold cursor-pointer whitespace-nowrap"
-          >
-            انصراف
-          </button>
-          <button
-            type="submit"
-            disabled={!confirmedClean}
-            className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
-          >
-            شروع دفتر واقعی مغازه
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          {isMandatory && onActivateDemoMode ? (
+            <button
+              type="button"
+              onClick={onActivateDemoMode}
+              className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl border border-amber-500/40 bg-amber-500/12 text-amber-900 dark:text-amber-200 font-bold cursor-pointer whitespace-nowrap hover:bg-amber-500/20"
+            >
+              ورود به حالت آزمایشی (داده‌های نمونه)
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2 ms-auto">
+            {!isMandatory && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl border border-light-outline-variant font-semibold cursor-pointer whitespace-nowrap"
+              >
+                انصراف
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={!confirmedClean}
+              className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              {isMandatory ? 'شروع دفتر واقعی (تمیز و خالی)' : 'شروع دفتر واقعی مغازه'}
+            </button>
+          </div>
         </div>
       </form>
     </div>

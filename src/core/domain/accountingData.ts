@@ -330,7 +330,7 @@ export const LEDGER_STATUS_CARDS: LedgerStatus[] = [
     ],
   },
   {
-    id: 'l-moadian',
+    id: 'l-journals',
     title: 'اسناد حسابداری و مالی',
     codeRange: 'No-4378770221',
     percent: 96,

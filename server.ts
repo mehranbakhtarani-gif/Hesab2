@@ -60,7 +60,12 @@ function classifyGeminiError(err: unknown): { status: number; code: string; mess
 
 let cachedFxRates: { fetchedAt: number; rates: Record<string, number> } | null = null;
 
-async function startServer() {
+export interface CreateServerAppOptions {
+  enableVite?: boolean;
+  meshSpoolFile?: string;
+}
+
+export async function createServerApp(options: CreateServerAppOptions = {}) {
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
@@ -308,7 +313,7 @@ async function startServer() {
   /* ============================================================================
    * AUTHENTICATED LAN / NETWORK MESH RELAY (/api/mesh/*)
    * ============================================================================ */
-  const MESH_SPOOL_FILE = '/tmp/billion-hesab-mesh-spool.json';
+  const MESH_SPOOL_FILE = options.meshSpoolFile ?? '/tmp/billion-hesab-mesh-spool.json';
   const MAX_QUEUE_PER_DEVICE = 100;
   const MAX_SEEN_NONCES = 2000;
   const MAX_ENVELOPE_BYTES = 512 * 1024;
@@ -993,56 +998,41 @@ async function startServer() {
     });
   });
 
-  if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        ws: false,
-      },
-      appType: 'spa',
-    });
-    // Workaround for Vite 8.3 client unconditionally opening a WebSocket even when server.ws === false
-    app.get('/@vite/client', async (_req: Request, res: Response, next) => {
-      try {
-        const result = await vite.transformRequest('/@vite/client');
-        if (!result) return next();
-        const patched = result.code
-          .replace(
-            'transport.connect(createHMRHandler(handleMessage));',
-            '/* HMR WebSocket disabled in middlewareMode */'
-          )
-          .replace(
-            'else throw new SendBeforeConnectError("send was called before connect");',
-            'else return;'
-          )
-          .replace(
-            'else throw new SendBeforeConnectError("invoke was called before connect");',
-            'else return;'
-          );
-        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache');
-        res.send(patched);
-      } catch {
-        next();
-      }
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  if (options.enableVite !== false) {
+    if (!isProd) {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          ws: false,
+        },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(__dirname, 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req: Request, res: Response) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  return app;
+}
+
+export async function startServer() {
+  const app = await createServerApp({ enableVite: true });
+  return app.listen(PORT, '0.0.0.0', () => {
     console.log(`Billion Hesab server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const invokedEntryPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+if (invokedEntryPath === path.resolve(__filename)) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

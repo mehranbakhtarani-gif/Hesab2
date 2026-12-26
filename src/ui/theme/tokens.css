@@ -119,7 +119,7 @@
   --color-light-surface-container-highest: #CBD5E1;
   --color-light-on-surface: #0F172A;
   --color-light-surface-variant: #E2E8F0;
-  --color-light-on-surface-variant: #334155;
+  --color-light-on-surface-variant: #1E293B;
   --color-light-outline: #64748B;
   --color-light-outline-variant: #E2E8F0;
   --color-light-inverse-surface: #1E293B;
@@ -697,40 +697,44 @@ html.aura .warehouse-bg-scrim {
   animation: modalBackdropIn 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
-[role="dialog"].fixed {
+[role="dialog"].fixed:not(.bh-gemini-stage) {
   z-index: 85 !important;
 }
 
+[role="dialog"].fixed.bh-dialog-child {
+  z-index: 95 !important;
+}
+
 /* Global fix: prevent flex-shrink compression causing cards, headers & scrollbars to overlap inside scrolling dialogs */
-[role="dialog"] > .flex-col.overflow-y-auto > :not(.flex-1):not(.min-h-0),
-[role="dialog"] > form.flex-col.overflow-y-auto > :not(.flex-1):not(.min-h-0),
-[role="dialog"] .flex-col.overflow-y-auto > :not(.flex-1):not(.min-h-0) {
+[role="dialog"]:not(.bh-gemini-stage) > .flex-col.overflow-y-auto > :not(.flex-1):not(.min-h-0),
+[role="dialog"]:not(.bh-gemini-stage) > form.flex-col.overflow-y-auto > :not(.flex-1):not(.min-h-0),
+[role="dialog"]:not(.bh-gemini-stage) .flex-col.overflow-y-auto > :not(.flex-1):not(.min-h-0) {
   flex-shrink: 0;
 }
 
 /* Keep direct inner cards/sections isolated inside scrolling modal bodies */
-[role="dialog"] > .flex-col.overflow-y-auto > *,
-[role="dialog"] > form.flex-col.overflow-y-auto > * {
+[role="dialog"]:not(.bh-gemini-stage) > .flex-col.overflow-y-auto > *,
+[role="dialog"]:not(.bh-gemini-stage) > form.flex-col.overflow-y-auto > * {
   min-width: 0;
 }
 
-[role="dialog"]:not(.justify-end):not(.justify-start) > div,
-[role="dialog"]:not(.justify-end):not(.justify-start) > form,
-[role="dialog"]:not(.justify-end):not(.justify-start) > aside {
+[role="dialog"]:not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > div,
+[role="dialog"]:not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > form,
+[role="dialog"]:not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > aside {
   animation: modalDialogIn 290ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
-[role="dialog"].justify-end > div,
-[role="dialog"].justify-end > form,
-[role="dialog"].justify-end > aside {
+[role="dialog"]:not(.bh-gemini-stage).justify-end > div,
+[role="dialog"]:not(.bh-gemini-stage).justify-end > form,
+[role="dialog"]:not(.bh-gemini-stage).justify-end > aside {
   animation: drawerSlideInRtl 310ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
-[role="dialog"].justify-start > div,
-[role="dialog"].justify-start > form,
-[role="dialog"].justify-start > aside {
+[role="dialog"]:not(.bh-gemini-stage).justify-start > div,
+[role="dialog"]:not(.bh-gemini-stage).justify-start > form,
+[role="dialog"]:not(.bh-gemini-stage).justify-start > aside {
   animation: drawerSlideInStart 310ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
@@ -852,33 +856,265 @@ html.aura .bh-mobile-card {
 }
 
 /* Enforce 50% lower card background opacity & completely flat canvas-adhered feel across ALL viewports */
-html:not(.high-contrast) .glass-bento:not(.bh-open-stage):not(.bg-white) {
+html:not(.high-contrast) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(.bg-white) {
   background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 17%, transparent);
   box-shadow: none;
 }
-html.dark:not(.high-contrast) .glass-bento:not(.bh-open-stage):not(.bg-white),
-html.aura:not(.high-contrast) .glass-bento:not(.bh-open-stage):not(.bg-white) {
+html.dark:not(.high-contrast) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(.bg-white),
+html.aura:not(.high-contrast) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(.bg-white) {
   background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 18%, transparent);
   box-shadow: none;
 }
 html:not(.high-contrast) .glass-bento-inner {
-  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 16%, transparent);
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 34%, transparent);
   box-shadow: none;
 }
 html.dark:not(.high-contrast) .glass-bento-inner,
 html.aura:not(.high-contrast) .glass-bento-inner {
-  background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 17%, transparent);
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 38%, transparent);
   box-shadow: none;
 }
 html:not(.high-contrast) .glass-bento-callout {
-  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 20%, transparent);
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 24%, transparent);
   box-shadow: none;
 }
 html.dark:not(.high-contrast) .glass-bento-callout,
 html.aura:not(.high-contrast) .glass-bento-callout {
-  background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 21%, transparent);
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 26%, transparent);
   box-shadow: none;
 }
+
+/* Crisp legibility & contrast for glass buttons inside transparent bento cards and toolbars */
+html:not(.high-contrast) :is(
+  button.glass-bento-inner,
+  a.glass-bento-inner,
+  [role="button"].glass-bento-inner,
+  .glass-bento button.glass-bento-inner,
+  .bh-glass-btn,
+  .glass-bento button[class*="bg-light-surface-container"]:not(.bh-tab-chip),
+  .glass-bento button[class*="bg-white/"]:not(.bh-tab-chip)
+) {
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border-color: rgba(15, 23, 42, 0.24);
+  color: #0F172A;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+html:not(.high-contrast) :is(
+  button.glass-bento-inner,
+  a.glass-bento-inner,
+  [role="button"].glass-bento-inner,
+  .glass-bento button.glass-bento-inner,
+  .bh-glass-btn,
+  .glass-bento button[class*="bg-light-surface-container"]:not(.bh-tab-chip),
+  .glass-bento button[class*="bg-white/"]:not(.bh-tab-chip)
+):hover {
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 94%, transparent);
+  border-color: color-mix(in srgb, var(--accent-primary) 55%, rgba(15, 23, 42, 0.3));
+}
+html.dark:not(.high-contrast) :is(
+  button.glass-bento-inner,
+  a.glass-bento-inner,
+  [role="button"].glass-bento-inner,
+  .glass-bento button.glass-bento-inner,
+  .bh-glass-btn,
+  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+),
+html.aura:not(.high-contrast) :is(
+  button.glass-bento-inner,
+  a.glass-bento-inner,
+  [role="button"].glass-bento-inner,
+  .glass-bento button.glass-bento-inner,
+  .bh-glass-btn,
+  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+) {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 84%, transparent);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border-color: rgba(226, 232, 240, 0.28);
+  color: #F8FAFC;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.34);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+html.dark:not(.high-contrast) :is(
+  button.glass-bento-inner,
+  a.glass-bento-inner,
+  [role="button"].glass-bento-inner,
+  .glass-bento button.glass-bento-inner,
+  .bh-glass-btn,
+  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+):hover,
+html.aura:not(.high-contrast) :is(
+  button.glass-bento-inner,
+  a.glass-bento-inner,
+  [role="button"].glass-bento-inner,
+  .glass-bento button.glass-bento-inner,
+  .bh-glass-btn,
+  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+):hover {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-high) 94%, transparent);
+  border-color: color-mix(in srgb, var(--accent-primary) 65%, rgba(226, 232, 240, 0.38));
+}
+
+/* Prominent, immediately discoverable close buttons across every modal, drawer, and sheet */
+[role="dialog"] button:has(> svg.lucide-x):not(.hidden):not(.bh-tab-chip),
+[role="dialog"] button[aria-label*="بستن"]:has(> svg):not(.hidden):not(.bh-tab-chip) {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0.375rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: color-mix(in srgb, var(--color-light-surface-container-high) 88%, transparent);
+  border: 1px solid rgba(15, 23, 42, 0.24);
+  color: #0F172A;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 140ms ease;
+}
+[role="dialog"] button:has(> svg.lucide-x):not(.hidden):not(.bh-tab-chip):hover,
+[role="dialog"] button[aria-label*="بستن"]:has(> svg):not(.hidden):not(.bh-tab-chip):hover {
+  background-color: rgba(225, 29, 72, 0.14);
+  border-color: rgba(225, 29, 72, 0.55);
+  color: #BE123C;
+  transform: scale(1.04);
+}
+html.dark [role="dialog"] button:has(> svg.lucide-x):not(.hidden):not(.bh-tab-chip),
+html.dark [role="dialog"] button[aria-label*="بستن"]:has(> svg):not(.hidden):not(.bh-tab-chip),
+html.aura [role="dialog"] button:has(> svg.lucide-x):not(.hidden):not(.bh-tab-chip),
+html.aura [role="dialog"] button[aria-label*="بستن"]:has(> svg):not(.hidden):not(.bh-tab-chip) {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-high) 90%, transparent);
+  border-color: rgba(226, 232, 240, 0.28);
+  color: #F8FAFC;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.42);
+}
+html.dark [role="dialog"] button:has(> svg.lucide-x):not(.hidden):not(.bh-tab-chip):hover,
+html.dark [role="dialog"] button[aria-label*="بستن"]:has(> svg):not(.hidden):not(.bh-tab-chip):hover,
+html.aura [role="dialog"] button:has(> svg.lucide-x):not(.hidden):not(.bh-tab-chip):hover,
+html.aura [role="dialog"] button[aria-label*="بستن"]:has(> svg):not(.hidden):not(.bh-tab-chip):hover {
+  background-color: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #FDA4AF;
+}
+
+/* Gemini AI Stage Dynamic Aurora Background (never override fixed viewport positioning) */
+.bh-gemini-stage {
+  position: fixed;
+  z-index: 90;
+  overflow: hidden;
+  isolation: isolate;
+}
+.bh-gemini-aurora-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+.bh-gemini-orb-1,
+.bh-gemini-orb-2,
+.bh-gemini-orb-3 {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(56px);
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+.bh-gemini-orb-1 {
+  width: 280px;
+  height: 280px;
+  top: -70px;
+  right: -60px;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.28) 0%, rgba(56, 189, 248, 0.14) 55%, transparent 75%);
+  animation: bhGeminiDrift1 16s ease-in-out infinite alternate;
+}
+.bh-gemini-orb-2 {
+  width: 250px;
+  height: 250px;
+  bottom: 12%;
+  left: -70px;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.24) 0%, rgba(20, 184, 166, 0.14) 55%, transparent 75%);
+  animation: bhGeminiDrift2 20s ease-in-out infinite alternate;
+}
+.bh-gemini-orb-3 {
+  width: 220px;
+  height: 220px;
+  top: 42%;
+  left: 35%;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.18) 0%, rgba(99, 102, 241, 0.1) 58%, transparent 78%);
+  animation: bhGeminiDrift3 22s ease-in-out infinite alternate;
+}
+html.dark .bh-gemini-orb-1,
+html.aura .bh-gemini-orb-1 {
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.34) 0%, rgba(56, 189, 248, 0.18) 55%, transparent 75%);
+}
+html.dark .bh-gemini-orb-2,
+html.aura .bh-gemini-orb-2 {
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.28) 0%, rgba(20, 184, 166, 0.18) 55%, transparent 75%);
+}
+html.dark .bh-gemini-orb-3,
+html.aura .bh-gemini-orb-3 {
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.22) 0%, rgba(79, 70, 229, 0.12) 58%, transparent 78%);
+}
+@keyframes bhGeminiDrift1 {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.85; }
+  50% { transform: translate3d(-28px, 34px, 0) scale(1.12); opacity: 1; }
+  100% { transform: translate3d(18px, -16px, 0) scale(0.95); opacity: 0.88; }
+}
+@keyframes bhGeminiDrift2 {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.8; }
+  50% { transform: translate3d(34px, -28px, 0) scale(1.14); opacity: 0.98; }
+  100% { transform: translate3d(-14px, 24px, 0) scale(0.92); opacity: 0.84; }
+}
+@keyframes bhGeminiDrift3 {
+  0% { transform: translate3d(0, 0, 0) scale(0.95); opacity: 0.72; }
+  50% { transform: translate3d(-26px, -24px, 0) scale(1.12); opacity: 0.94; }
+  100% { transform: translate3d(24px, 20px, 0) scale(1); opacity: 0.78; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bh-gemini-orb-1,
+  .bh-gemini-orb-2,
+  .bh-gemini-orb-3 {
+    animation: none;
+  }
+}
+
+/* Keep form inputs inside transparent bento cards crisp and readable */
+html:not(.high-contrast) .glass-bento input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html:not(.high-contrast) .glass-bento select,
+html:not(.high-contrast) .glass-bento textarea {
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent);
+}
+html.dark:not(.high-contrast) .glass-bento input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.dark:not(.high-contrast) .glass-bento select,
+html.dark:not(.high-contrast) .glass-bento textarea,
+html.aura:not(.high-contrast) .glass-bento input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.aura:not(.high-contrast) .glass-bento select,
+html.aura:not(.high-contrast) .glass-bento textarea {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 82%, transparent);
+}
+
+/* Sleek frosted mobile & tablet floating navigation dock (stays readable above scrolling data) */
+.bh-bottom-dock {
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 10px 28px -10px rgba(15, 23, 42, 0.18);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, background-color 200ms ease;
+}
+html.dark .bh-bottom-dock,
+html.aura .bh-bottom-dock {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 86%, transparent);
+  border-color: rgba(226, 232, 240, 0.16);
+  box-shadow: 0 12px 30px -10px rgba(2, 6, 23, 0.55);
+}
+
 @media (min-width: 1024px) {
   .bh-open-stage {
     background-color: transparent !important;
@@ -910,13 +1146,13 @@ html.aura:not(.high-contrast) .glass-bento-callout {
 }
 
 @media (max-width: 767px) {
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) {
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) {
     align-items: flex-end !important;
     padding: 0 !important;
   }
 
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div,
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form {
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > div,
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > form {
     width: 100% !important;
     max-width: 100% !important;
     max-height: 92dvh !important;
@@ -930,20 +1166,20 @@ html.aura:not(.high-contrast) .glass-bento-callout {
     animation: mobileSheetUp 240ms cubic-bezier(0.16, 1, 0.3, 1) both !important;
   }
 
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div:not(.bh-dialog-shell),
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form:not(.bh-dialog-shell) {
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > div:not(.bh-dialog-shell),
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > form:not(.bh-dialog-shell) {
     overflow-y: auto;
     padding-top: 1.25rem !important;
   }
 
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div.bh-dialog-shell,
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form.bh-dialog-shell {
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > div.bh-dialog-shell,
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > form.bh-dialog-shell {
     overflow: hidden;
     padding-top: 0.65rem !important;
   }
 
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div::before,
-  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form::before {
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > div::before,
+  [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > form::before {
     content: '';
     display: block;
     flex-shrink: 0;
@@ -956,8 +1192,8 @@ html.aura:not(.high-contrast) .glass-bento-callout {
     pointer-events: none;
   }
 
-  html.dark [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div::before,
-  html.dark [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form::before {
+  html.dark [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > div::before,
+  html.dark [role="dialog"]:not(.print-only-container):not(.bh-gemini-stage):not(.justify-end):not(.justify-start) > form::before {
     background: color-mix(in srgb, var(--color-dark-outline) 48%, transparent);
   }
 }
@@ -1005,7 +1241,7 @@ html.aura:not(.high-contrast) .glass-bento-callout {
   background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%);
   box-shadow: 0 4px 14px -2px rgba(181, 12, 8, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32);
   border: 1px solid rgba(255, 255, 255, 0.34);
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
   will-change: transform, width;
 }
 

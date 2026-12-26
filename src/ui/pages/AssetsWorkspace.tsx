@@ -7,7 +7,7 @@ import {
   normalizeIranianPhoneForWhatsApp,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { buildChequeReminderMessage } from '../../core/domain/accountingCore';
+import { buildChequeReminderMessage, normalizeAndValidateSayadiId } from '../../core/domain/accountingCore';
 import { parseBankSmsText } from '../../core/services/enterpriseEngines';
 import {
   exportBulkImportTemplateXlsx,
@@ -152,18 +152,21 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [chkReason, setChkReason] = useState('تسویه فاکتور فروش');
   const [chkAmount, setChkAmount] = useState('45000000');
   const [chkType, setChkType] = useState<'دریافتنی' | 'پرداختنی'>('دریافتنی');
+  const [chkFormErr, setChkFormErr] = useState('');
 
   const [batchChequeOpen, setBatchChequeOpen] = useState(false);
   const [batchText, setBatchText] = useState(
     'CHK-99101,1404882910044112,شرکت نگین بافت,بانک تجارت,1404/10/20,75000000,دریافتنی'
   );
   const [uploadedChequeRows, setUploadedChequeRows] = useState<string[][] | null>(null);
+  const [chequeImportError, setChequeImportError] = useState('');
   const [assetExcelOpen, setAssetExcelOpen] = useState(false);
   const [rasGiriOpen, setRasGiriOpen] = useState(false);
   const batchFileRef = useRef<HTMLInputElement>(null);
   const [inspectedChequeId, setInspectedChequeId] = useState<string | null>(null);
   const [editSayadiId, setEditSayadiId] = useState('');
   const [editChequeNote, setEditChequeNote] = useState('');
+  const [editSayadiErr, setEditSayadiErr] = useState('');
 
   const [smsOpen, setSmsOpen] = useState(false);
   const [smsInput, setSmsInput] = useState(
@@ -622,6 +625,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                           setInspectedChequeId(c.id);
                           setEditSayadiId(c.sayadiId ?? '');
                           setEditChequeNote(c.notes ?? c.reason ?? '');
+                          setEditSayadiErr('');
                         }}
                         className="flex-1 py-2 px-2 rounded-lg bg-light-tertiary/12 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer"
                       >
@@ -710,6 +714,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                                 setInspectedChequeId(c.id);
                                 setEditSayadiId(c.sayadiId ?? '');
                                 setEditChequeNote(c.notes ?? c.reason ?? '');
+                                setEditSayadiErr('');
                               }}
                               title="جزئیات و ویرایش سریع چک"
                               className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap"
@@ -1112,12 +1117,20 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
+              setChkFormErr('');
               if (!chkNum.trim() || !chkParty.trim()) return;
+              let normalizedSayadi: string | undefined;
+              try {
+                normalizedSayadi = normalizeAndValidateSayadiId(chkSayadi);
+              } catch (err) {
+                setChkFormErr(err instanceof Error ? err.message : 'شناسه صیادی واردشده معتبر نیست.');
+                return;
+              }
               if (chkBank.trim()) setSmartDefault('bank', chkBank.trim());
               onAddCheque({
                 id: `chk-${Date.now()}`,
                 chequeNumber: chkNum.trim(),
-                sayadiId: chkSayadi.trim() || undefined,
+                sayadiId: normalizedSayadi,
                 party: chkParty.trim(),
                 bank: chkBank.trim(),
                 branchName: chkBranch.trim(),
@@ -1131,6 +1144,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               setChkNum('');
               setChkParty('');
               setChkSayadi('');
+              setChkFormErr('');
               setConfirmDiscardCheque(false);
               setAddChequeOpen(false);
             }}
@@ -1153,6 +1167,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     type="button"
                     onClick={() => {
                       setConfirmDiscardCheque(false);
+                      setChkFormErr('');
                       setAddChequeOpen(false);
                     }}
                     className="px-2 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer"
@@ -1164,7 +1179,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" required value={chkNum} onChange={(e) => setChkNum(e.target.value)} placeholder="سریال چک (مثلاً CHK-4491)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <input type="text" value={chkSayadi} onChange={(e) => setChkSayadi(e.target.value)} placeholder="شناسه ۱۶ رقمی صیاد" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="text" dir="ltr" inputMode="numeric" maxLength={20} value={chkSayadi} onChange={(e) => { setChkSayadi(e.target.value); setChkFormErr(''); }} placeholder="شناسه ۱۶ رقمی صیاد (اختیاری)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" required value={chkParty} onChange={(e) => setChkParty(e.target.value)} placeholder="نام صادرکننده / ذینفع" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <select value={chkType} onChange={(e) => setChkType(e.target.value as 'دریافتنی' | 'پرداختنی')} className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
                 <option value="دریافتنی">چک دریافتنی (مشتری)</option>
@@ -1177,6 +1192,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               <AmountInput ariaLabel="مبلغ چک (ریال)" showWords value={chkAmount} onValueChange={setChkAmount} placeholder="مبلغ چک (ریال)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={chkReason} onChange={(e) => setChkReason(e.target.value)} placeholder="بابت (توضیحات)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </div>
+            {chkFormErr && (
+              <div className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold">
+                {chkFormErr}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/70">
               <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-light-on-surface-variant">
                 <KbdHint keys="Enter" /> فیلد بعدی · <KbdHint keys="Ctrl+Enter" /> ثبت
@@ -1213,20 +1233,25 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                 <input
                   ref={batchFileRef}
                   type="file"
-                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  accept=".xlsx,.csv,.tsv,.txt"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
                     if (!file) return;
+                    setChequeImportError('');
                     try {
                       const rows = await parseSpreadsheetOrCsvRows(file);
                       if (rows.length > 0) {
                         setUploadedChequeRows(rows);
                         setBatchText(rows.slice(0, 80).map((r) => r.join(',')).join('\n'));
+                      } else {
+                        setChequeImportError('فایل انتخابی ردیف معتبری ندارد.');
                       }
-                    } catch {
-                      // ignore malformed file
+                    } catch (err) {
+                      setChequeImportError(
+                        err instanceof Error && err.message ? err.message : 'خطا در خواندن فایل اکسل/CSV.'
+                      );
                     }
                   }}
                 />
@@ -1240,6 +1265,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                 </button>
               </div>
             </div>
+            {chequeImportError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-[11px] font-semibold">
+                {chequeImportError}
+              </div>
+            )}
             <p className="text-[11px] text-light-on-surface-variant">ستون‌ها: شماره چک، شناسه صیاد، طرف‌حساب، بانک، سررسید، مبلغ ریال، نوع (دریافتنی/پرداختنی)</p>
             <textarea
               rows={5}
@@ -1247,6 +1277,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               value={batchText}
               onChange={(e) => {
                 setUploadedChequeRows(null);
+                setChequeImportError('');
                 setBatchText(e.target.value);
               }}
               className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
@@ -1324,9 +1355,14 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   <input
                     type="text"
                     dir="ltr"
+                    inputMode="numeric"
+                    maxLength={20}
                     value={editSayadiId}
-                    onChange={(e) => setEditSayadiId(e.target.value)}
-                    placeholder="شناسه ۱۶ رقمی صیاد"
+                    onChange={(e) => {
+                      setEditSayadiId(e.target.value);
+                      setEditSayadiErr('');
+                    }}
+                    placeholder="شناسه ۱۶ رقمی صیاد (یا خالی برای حذف)"
                     className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                   />
                   <input
@@ -1336,12 +1372,27 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     placeholder="بابت / یادداشت پیگیری چک..."
                     className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
                   />
+                  {editSayadiErr && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
+                      {editSayadiErr}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
+                      setEditSayadiErr('');
+                      let normalizedSayadi: string | undefined;
+                      try {
+                        normalizedSayadi = normalizeAndValidateSayadiId(editSayadiId);
+                      } catch (err) {
+                        setEditSayadiErr(
+                          err instanceof Error ? err.message : 'شناسه صیادی واردشده معتبر نیست.'
+                        );
+                        return;
+                      }
                       onUpdateCheque({
                         ...chk,
-                        sayadiId: editSayadiId.trim() || chk.sayadiId,
+                        sayadiId: normalizedSayadi,
                         notes: editChequeNote.trim(),
                         reason: editChequeNote.trim() || chk.reason,
                       });

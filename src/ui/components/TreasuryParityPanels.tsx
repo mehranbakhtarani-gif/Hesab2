@@ -416,8 +416,8 @@ export const CalibratedChequePrintModal: React.FC<{
               تنظیم دقیق حاشیه افقی و عمودی بر حسب میلی‌متر متناسب با چاپگر لیزری یا سوزنی
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
-            <Icon name="close" className="" />
+          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
