@@ -13,6 +13,10 @@ import {
   validateJournalForPosting,
 } from '../core/domain/accountingPrimitives';
 import { INITIAL_OFFLINE_QUEUE } from '../core/services/parityEngines';
+import {
+  type EnterprisePlusState,
+  loadEnterprisePlusState,
+} from '../core/services/enterprisePlusStore';
 import { isEditableTarget } from './useAccountingShortcuts';
 import {
   applyInvoiceInventoryAndFifo,
@@ -309,6 +313,12 @@ export function useAccountingApp() {
   const [subcontractJobs, setSubcontractJobs] = useState<SubcontractJob[]>(() =>
     loadStored(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS)
   );
+  const [enterprisePlus, setEnterprisePlus] = useState<EnterprisePlusState>(() =>
+    loadEnterprisePlusState(
+      loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
+      loadStored(STORAGE_KEYS.parties, INITIAL_PARTIES)
+    )
+  );
   const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() => {
     const stored = loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
     if (stored.length > 0) return stored;
@@ -459,6 +469,9 @@ export function useAccountingApp() {
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
+          if (recoveredValues[STORAGE_KEYS.enterprisePlus]) {
+            setEnterprisePlus(recoveredValues[STORAGE_KEYS.enterprisePlus] as EnterprisePlusState);
+          }
           showToast(
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
@@ -518,6 +531,7 @@ export function useAccountingApp() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.company, company), [company, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.enterprisePlus, enterprisePlus), [enterprisePlus, persistDomainKey]);
 
   // Debounced rolling IndexedDB snapshots on core accounting mutations
   useEffect(() => {
@@ -593,6 +607,8 @@ export function useAccountingApp() {
           setAccounts((prev) => mergeRecordsByKey(prev, pkt.payload as AccountNode[], (r) => r.code));
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
           setCurrencies((prev) => mergeRecordsByKey(prev, pkt.payload as CurrencyRate[], (r) => r.code));
+        } else if (pkt.storageKey === STORAGE_KEYS.enterprisePlus && pkt.payload && typeof pkt.payload === 'object') {
+          setEnterprisePlus((prev) => ({ ...prev, ...(pkt.payload as Partial<EnterprisePlusState>) }));
         }
         showToast(`دلتای جدید P2P از «${pkt.fromName}» بدون حذف رکوردهای محلی ادغام شد.`);
       }
@@ -1725,7 +1741,13 @@ export function useAccountingApp() {
       if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
       if (snap.userPrefs) setUserPrefs(snap.userPrefs);
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
+      if (snap.enterprisePlus && typeof snap.enterprisePlus === 'object') {
+        setEnterprisePlus((prev) => ({
+          ...prev,
+          ...(snap.enterprisePlus as Partial<EnterprisePlusState>),
+        }));
+      }
+      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO و امکانات سازمانی از فایل پشتیبان بازیابی شد.');
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     } catch {
@@ -1939,6 +1961,7 @@ export function useAccountingApp() {
     dyeLots,
     editingJournal,
     employees,
+    enterprisePlus,
     fifoLayers,
     fontScale,
     fullWidthMode,
@@ -2020,6 +2043,7 @@ export function useAccountingApp() {
     setDyeLots,
     setEditingJournal,
     setEmployees,
+    setEnterprisePlus,
     setFifoLayers,
     setFontScale,
     setHighContrast,

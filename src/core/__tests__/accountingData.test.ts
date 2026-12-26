@@ -10,7 +10,6 @@ import {
   buildInstallmentReceiptJournal,
   buildInventoryVarianceJournal,
   buildInvoiceAutoJournal,
-  buildMoadianBatchJson,
   buildPettyCashJournal,
   buildRecurringVoucherJournal,
   buildReversalJournalEntry,
@@ -277,44 +276,6 @@ test('computeFiscalYearClosing closes 6*/7* accounts into 50102 and balances ope
   assert.ok(
     closing.closingTempVoucher.lineItems?.some((l) => l.accountCode === '50102')
   );
-});
-
-test('buildMoadianBatchJson validates multi-line packets and includes body items', () => {
-  const validSale: InvoiceRecord = {
-    ...INITIAL_INVOICES[0],
-    invoiceType: 'sale',
-    partyNationalId: '10101234567',
-    items: [
-      {
-        id: 'moadian-test-1',
-        sku: 'YRN-POY-150',
-        productName: 'نخ پلی‌استر ۱۵۰',
-        quantity: 100,
-        unit: 'کیلوگرم',
-        unitPrice: 400_000,
-        discountPct: 0,
-        vatPct: 10,
-        lineTotal: 44_000_000,
-      },
-      {
-        id: 'moadian-test-2',
-        sku: 'YRN-DTY-300',
-        productName: 'نخ DTY ۳۰۰',
-        quantity: 50,
-        unit: 'کیلوگرم',
-        unitPrice: 500_000,
-        discountPct: 0,
-        vatPct: 10,
-        lineTotal: 27_500_000,
-      },
-    ],
-  };
-  const batch = buildMoadianBatchJson([validSale], DEFAULT_COMPANY_SETTINGS, INITIAL_PARTIES);
-  assert.equal(batch.validInvoices.length, 1);
-  assert.equal(batch.rejected.length, 0);
-  const parsed = JSON.parse(batch.jsonText) as { packets: Array<{ body: unknown[] }> };
-  assert.equal(parsed.packets.length, 1);
-  assert.equal(parsed.packets[0].body.length, 2);
 });
 
 test('computeOverviewMetrics and Jalali monthly calendar grid compute accurate live data', () => {

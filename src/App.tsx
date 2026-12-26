@@ -5,7 +5,8 @@ import { getSyncDeviceInfo, type SyncDeviceId } from './core/sync/types';
 import { BackgroundScene } from './ui/components/BackgroundScene';
 import { LoginGate } from './ui/pages/LoginGate';
 
-const AuthenticatedAppShell = lazy(() => import('./ui/AuthenticatedAppShell'));
+const loadAuthenticatedShell = () => import('./ui/AuthenticatedAppShell');
+const AuthenticatedAppShell = lazy(loadAuthenticatedShell);
 
 const DEFAULT_COMPANY_TITLE = 'شرکت بازرگانی و تولیدی بیلیون حساب';
 
@@ -62,7 +63,12 @@ export default function App() {
   }, [themeMode]);
 
   useEffect(() => {
+    // Preload main workspace chunk silently while the user signs in so the transition has zero stutter
+    const timer = window.setTimeout(() => {
+      void loadAuthenticatedShell().catch(() => {});
+    }, 350);
     return () => {
+      window.clearTimeout(timer);
       if (revealTimerRef.current !== null) {
         window.clearTimeout(revealTimerRef.current);
       }
@@ -89,7 +95,7 @@ export default function App() {
       revealTimerRef.current = window.setTimeout(() => {
         setAuthPhase('authenticated');
         revealTimerRef.current = null;
-      }, 540);
+      }, 620);
     },
     []
   );
@@ -123,34 +129,38 @@ export default function App() {
 
   return (
     <>
-      <Suspense
-        fallback={
-          <div
-            dir="rtl"
-            className="min-h-[100dvh] w-full flex items-center justify-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface text-[13px] font-semibold"
-          >
-            در حال آماده‌سازی فضای کار حسابداری...
-          </div>
-        }
-      >
-        <AuthenticatedAppShell
-          revealing={authPhase === 'revealing'}
-          authenticatedDeviceId={activeDeviceId}
-          initialNotice={loginNotice}
-          initialThemeMode={themeMode}
-          onSyncThemeMode={setThemeMode}
-          onLockRequested={handleLockRequested}
-        />
-      </Suspense>
+      <div className={authPhase === 'revealing' ? 'bh-shell-enter' : ''}>
+        <Suspense
+          fallback={
+            <div
+              dir="rtl"
+              className="min-h-[100dvh] w-full flex items-center justify-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface text-[13px] font-semibold"
+            >
+              در حال آماده‌سازی فضای کار حسابداری...
+            </div>
+          }
+        >
+          <AuthenticatedAppShell
+            revealing={authPhase === 'revealing'}
+            authenticatedDeviceId={activeDeviceId}
+            initialNotice={loginNotice}
+            initialThemeMode={themeMode}
+            onSyncThemeMode={setThemeMode}
+            onLockRequested={handleLockRequested}
+          />
+        </Suspense>
+      </div>
 
       {authPhase === 'revealing' && (
-        <LoginGate
-          companyName={companyName}
-          themeMode={themeMode}
-          onCycleThemeMode={handleCycleThemeMode}
-          exiting={true}
-          onAuthenticated={handleAuthenticated}
-        />
+        <div className="fixed inset-0 z-[120] pointer-events-none" aria-hidden="true">
+          <LoginGate
+            companyName={companyName}
+            themeMode={themeMode}
+            onCycleThemeMode={handleCycleThemeMode}
+            exiting={true}
+            onAuthenticated={handleAuthenticated}
+          />
+        </div>
       )}
     </>
   );

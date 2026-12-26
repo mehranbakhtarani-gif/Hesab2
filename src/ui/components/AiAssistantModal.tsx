@@ -105,7 +105,7 @@ const STARTER_PROMPTS = [
   'وضعیت موجودی انبار و کالاهای زیر نقطه سفارش',
   'تم شیشه‌ای اورا فعال کن',
   'واحد پول را تومان کن',
-  'گزارش مالیات ارزش افزوده و مودیان',
+  'خلاصه فروش، سود و نقدینگی',
   'پایگاه داده را تست و همگام‌سازی کن',
 ];
 
@@ -130,7 +130,7 @@ const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
     'چک‌آپ جامع ۱۶ بخش بیلیون حساب',
   ],
   reports: [
-    'گزارش مالیات ارزش افزوده و مودیان',
+    'خلاصه فروش، سود و نقدینگی',
     'جمع سود و زیان و تراز آزمایشی الان چقدر است؟',
     'چک‌های نزدیک سررسید را لیست کن',
     'وضعیت نقدینگی صندوق و بانک را بگو',
@@ -1385,7 +1385,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   type="text"
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder="سوال مالی یا فرمان (مثلاً تم تیره، گزارش مودیان)..."
+                  placeholder="سوال مالی یا فرمان (مثلاً تم تیره، چک‌های نزدیک)..."
                   className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/75 dark:placeholder:text-dark-on-surface-variant/75 outline-none"
                 />
 

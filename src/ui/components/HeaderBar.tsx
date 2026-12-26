@@ -6,6 +6,7 @@ import { isTabAllowedForRole, PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../
 import { ViewportPopover } from './ViewportPopover';
 import { useSyncEngine } from '../../hooks/useSyncEngine';
 import { getSyncDeviceInfo, SYNC_DEVICES } from '../../core/sync/types';
+import { EncryptedBackupMeta, getLastEncryptedBackupMeta } from '../../core/storage/localStorage';
 
 interface HeaderBarProps {
   activeTab: NavTab;
@@ -48,6 +49,8 @@ interface HeaderBarProps {
   onOpenMobileQuickEntry: () => void;
   onLockSession: () => void;
   onOpenAi?: () => void;
+  onOpenSyncSettings?: () => void;
+  onOpenEncryptedBackup?: () => void;
   navLayoutMode?: 'topbar' | 'rail';
   onToggleNavLayoutMode?: () => void;
   fullWidthMode?: boolean;
@@ -111,6 +114,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenMobileQuickEntry,
   onLockSession,
   onOpenAi,
+  onOpenSyncSettings,
+  onOpenEncryptedBackup,
   navLayoutMode = 'topbar',
   onToggleNavLayoutMode,
   fullWidthMode = false,
@@ -140,8 +145,38 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const mobileTrackRef = useRef<HTMLDivElement>(null);
   const mobileBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [mobilePill, setMobilePill] = useState<{ x: number; w: number; visible: boolean }>({ x: 0, w: 0, visible: false });
-  const { snapshot: syncSnapshot, selectDevice, checkAndSyncLive } = useSyncEngine();
+  const { snapshot: syncSnapshot, selectDevice, checkAndSyncLive, syncWithSupabase } = useSyncEngine();
   const [liveProbeBusy, setLiveProbeBusy] = useState(false);
+  const [encryptedBackupMeta, setEncryptedBackupMeta] = useState<EncryptedBackupMeta | null>(() =>
+    getLastEncryptedBackupMeta()
+  );
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+
+  useEffect(() => {
+    const onEncryptedUpdated = () => setEncryptedBackupMeta(getLastEncryptedBackupMeta());
+    window.addEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
+    return () => window.removeEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const formatLiveTimeFa = (iso: string | null) => {
+    if (!iso) return 'هم‌اکنون';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'هم‌اکنون';
+    return toPersianDigits(
+      d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    );
+  };
 
   const activeSyncDevice = syncSnapshot.deviceId ? getSyncDeviceInfo(syncSnapshot.deviceId) : null;
   const supaActive = syncSnapshot.modes.supabaseEnabled && syncSnapshot.supabase.configured;
@@ -216,6 +251,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     isTabAllowedForRole(item.id, role, showAllModules)
   );
   const isSecondaryActive = visibleSecondaryNav.some((s) => s.id === activeTab);
+  const MOBILE_CORE_TABS: NavTab[] = ['overview', 'invoices', 'inventory', 'ledger'];
+  const visibleMobileDockNav = isMobileViewport
+    ? visiblePrimaryNav.filter((tab) => MOBILE_CORE_TABS.includes(tab.id))
+    : visiblePrimaryNav;
+  const overflowMobilePrimaryNav = isMobileViewport
+    ? visiblePrimaryNav.filter((tab) => !MOBILE_CORE_TABS.includes(tab.id))
+    : [];
+  const isMobileMoreActive =
+    isSecondaryActive || overflowMobilePrimaryNav.some((tab) => tab.id === activeTab);
   const showClock = topBarPrefs?.showClock !== false;
   const showAudioToggle = topBarPrefs?.showAudioToggle !== false;
   const showCurrencyToggle = topBarPrefs?.showCurrencyToggle !== false;
@@ -259,6 +303,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, []);
 
   const activeNavKey = isSecondaryActive ? '__more__' : activeTab;
+  const activeMobileNavKey = isMobileMoreActive ? '__more__' : activeTab;
 
   const measureSlidingPills = useCallback(() => {
     const dTrack = desktopTrackRef.current;
@@ -279,7 +324,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     }
 
     const mTrack = mobileTrackRef.current;
-    const mBtn = mobileBtnRefs.current[activeNavKey];
+    const mBtn = mobileBtnRefs.current[activeMobileNavKey];
     if (mTrack && mBtn && mTrack.offsetParent !== null) {
       const tr = mTrack.getBoundingClientRect();
       const br = mBtn.getBoundingClientRect();
@@ -294,7 +339,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     } else {
       setMobilePill((p) => (p.visible ? { ...p, visible: false } : p));
     }
-  }, [activeNavKey]);
+  }, [activeNavKey, activeMobileNavKey]);
 
   useLayoutEffect(() => {
     measureSlidingPills();
@@ -304,7 +349,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       window.cancelAnimationFrame(raf1);
       window.clearTimeout(t1);
     };
-  }, [measureSlidingPills, visiblePrimaryNav.length, compactHeaderNav, navLayoutMode, fullWidthMode, fontScale]);
+  }, [measureSlidingPills, visiblePrimaryNav.length, compactHeaderNav, navLayoutMode, fullWidthMode, fontScale, isMobileViewport]);
 
   useEffect(() => {
     const onResize = () => measureSlidingPills();
@@ -470,7 +515,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             {moreModulesOpen && (() => {
               const groups = [
                 { title: 'مالی، کدینگ و حسابرسی', ids: ['accounts', 'currencies', 'audit', 'finance-ops'] },
-                { title: 'عملیات، بازرگانی و انبار', ids: ['commercial', 'warehouse-crm', 'corporate'] },
+                { title: 'عملیات، بازرگانی و انبار', ids: ['commercial', 'warehouse-crm', 'corporate', 'enterprise-suite'] },
                 { title: 'طراحی و تنظیمات سیستم', ids: ['studio', 'settings'] },
               ];
               return (
@@ -1046,29 +1091,37 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               gap={8}
               onClose={() => setRoleOpen(false)}
               ariaLabel="دستگاه فعال، همگام‌سازی و حساب کاربری"
-              className="top-full end-0 w-76 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1.5"
+              className="top-full end-0 w-80 max-w-[calc(100vw-1.5rem)] max-h-[78dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2.5 z-[90] flex flex-col gap-1.5"
             >
               {/* Active Device & Live Sync Modes */}
-              <div className="p-2 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-2">
-                <div className="flex items-center justify-between text-[11px]">
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
                     پایگاه داده و همگام‌سازی زنده
                   </span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span className="inline-flex items-center gap-1 font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
                     <span className={`w-1.5 h-1.5 rounded-full ${syncDotClass}`} aria-hidden="true" />
-                    {activeSyncBadgeLabel}
+                    {syncSnapshot.isNavigatorOnline ? 'آنلاین' : 'آفلاین'}
                   </span>
                 </div>
 
                 {/* Live Local IndexedDB Vault Status */}
-                <div className="px-2 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between text-[11px] text-emerald-800 dark:text-emerald-200">
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <span className={`w-1.5 h-1.5 rounded-full ${localLive ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                    پایگاه محلی (IndexedDB)
-                  </span>
-                  <span className="font-bold tabular-nums">
-                    {localLive ? `زنده · ${toPersianDigits(syncSnapshot.totalRecords)} رکورد` : 'در حال آماده‌سازی'}
-                  </span>
+                <div className="px-2 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-[11px] text-emerald-800 dark:text-emerald-200">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 font-semibold">
+                      <span className={`w-1.5 h-1.5 rounded-full ${localLive ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                      <span>پایگاه محلی (IndexedDB)</span>
+                    </div>
+                    <div className="text-[10.5px] opacity-85 tabular-nums truncate">
+                      {toPersianDigits(syncSnapshot.totalRecords)} رکورد · {toPersianDigits(syncSnapshot.totalOperations)} رویداد HLC
+                    </div>
+                  </div>
+                  <div className="text-end shrink-0">
+                    <div className="font-bold">{localLive ? 'زنده و آماده' : 'در حال لود'}</div>
+                    <div className="text-[10px] opacity-80 tabular-nums" dir="ltr">
+                      {syncSnapshot.lastMutationAt ? formatLiveTimeFa(syncSnapshot.lastMutationAt) : 'ذخیره آنی'}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex flex-col gap-1">
@@ -1100,7 +1153,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <div className={`px-2 py-1.5 rounded-lg border flex items-center justify-between gap-1 ${
+                  <div className={`px-2 py-1.5 rounded-lg border flex flex-col gap-0.5 ${
                     supaOnline
                       ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
                       : supaError
@@ -1109,59 +1162,118 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
                       : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant/60 text-light-on-surface-variant'
                   }`}>
-                    <span className="font-semibold">Supabase</span>
-                    <span className="tabular-nums truncate">
-                      {supaSyncing
-                        ? 'ارسال...'
-                        : supaOnline
-                        ? `متصل${supaLatencyLabel ? ` ${supaLatencyLabel}` : ''}`
-                        : supaError
-                        ? 'خطا'
-                        : !syncSnapshot.supabase.configured
-                        ? 'آماده تنظیم'
-                        : !syncSnapshot.isNavigatorOnline
-                        ? 'آفلاین'
-                        : supaActive
-                        ? 'آماده اتصال'
-                        : 'محلی'}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold">Supabase</span>
+                      <span className="tabular-nums truncate font-bold">
+                        {supaSyncing
+                          ? 'ارسال...'
+                          : supaOnline
+                          ? `متصل${supaLatencyLabel ? ` · ${supaLatencyLabel}` : ''}`
+                          : supaError
+                          ? 'خطا'
+                          : !syncSnapshot.supabase.configured
+                          ? 'آماده تنظیم'
+                          : !syncSnapshot.isNavigatorOnline
+                          ? 'آفلاین'
+                          : supaActive
+                          ? 'آماده'
+                          : 'محلی'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] opacity-80 tabular-nums truncate">
+                      {syncSnapshot.supabase.lastCheckedAt
+                        ? `بررسی ${formatLiveTimeFa(syncSnapshot.supabase.lastCheckedAt)}`
+                        : 'پایش خودکار ۳۵ث'}
                     </span>
                   </div>
-                  <div className={`px-2 py-1.5 rounded-lg border flex items-center justify-between gap-1 ${
+                  <div className={`px-2 py-1.5 rounded-lg border flex flex-col gap-0.5 ${
                     p2pOnline
                       ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
                       : p2pEnabled
                       ? 'bg-amber-500/10 border-amber-500/25 text-amber-700 dark:text-amber-300'
                       : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant/60 text-light-on-surface-variant'
                   }`}>
-                    <span className="font-semibold">P2P</span>
-                    <span>{p2pSyncing ? 'اتصال...' : p2pOnline ? 'متصل' : p2pEnabled ? 'آماده' : 'خاموش'}</span>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold">P2P</span>
+                      <span className="font-bold">{p2pSyncing ? 'اتصال...' : p2pOnline ? 'متصل' : p2pEnabled ? 'آماده' : 'خاموش'}</span>
+                    </div>
+                    <span className="text-[10px] opacity-80 truncate">
+                      {syncSnapshot.supabase.configured
+                        ? `صف ابری: ${toPersianDigits(syncSnapshot.pendingSupabaseOps)}`
+                        : 'حالت محلی فعال'}
+                    </span>
                   </div>
                 </div>
 
-                {syncSnapshot.pendingSupabaseOps > 0 && (
+                {supaError && syncSnapshot.supabase.lastError && (
+                  <div className="px-2 py-1 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[10.5px] text-rose-700 dark:text-rose-300 break-words">
+                    {syncSnapshot.supabase.lastError}
+                  </div>
+                )}
+
+                {syncSnapshot.pendingSupabaseOps > 0 && !supaError && (
                   <div className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold px-1 tabular-nums">
                     {toPersianDigits(syncSnapshot.pendingSupabaseOps)} تغییر در صف ارسال ابری (Outbox)
                   </div>
                 )}
 
+                {/* Encrypted Backup (AES-256) Status & Quick Trigger */}
+                {onOpenEncryptedBackup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleOpen(false);
+                      onOpenEncryptedBackup();
+                    }}
+                    className={`w-full px-2 py-1.5 rounded-lg border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      encryptedBackupMeta
+                        ? 'bg-emerald-500/8 border-emerald-500/25 hover:border-emerald-500/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-amber-500/10 border-amber-500/30 hover:border-amber-500/55 text-amber-900 dark:text-amber-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Icon name="enhanced_encryption" className="w-[15px] h-[15px] shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold truncate">بکاپ رمزگذاری‌شده (AES-256)</div>
+                        <div className="text-[10px] opacity-80 tabular-nums truncate">
+                          {encryptedBackupMeta
+                            ? `${encryptedBackupMeta.exportedAtShamsi} · ${toPersianDigits(encryptedBackupMeta.invoicesCount)} فاکتور`
+                            : 'انتقال امن بین دستگاه‌ها بدون سرور'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold shrink-0 tabular-nums">
+                      {encryptedBackupMeta ? formatLiveTimeFa(encryptedBackupMeta.exportedAtIso) : 'تهیه بکاپ'}
+                    </span>
+                  </button>
+                )}
+
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    disabled={liveProbeBusy}
+                    disabled={liveProbeBusy || supaSyncing}
                     onClick={() => {
                       setLiveProbeBusy(true);
-                      void checkAndSyncLive().finally(() => setLiveProbeBusy(false));
+                      const run =
+                        syncSnapshot.supabase.configured && syncSnapshot.modes.supabaseEnabled
+                          ? syncWithSupabase()
+                          : checkAndSyncLive();
+                      void Promise.resolve(run).finally(() => setLiveProbeBusy(false));
                     }}
                     className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-60"
                   >
-                    <Icon name="sync" className={`w-[14px] h-[14px] ${liveProbeBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
-                    <span>تست و همگام‌سازی</span>
+                    <Icon name="sync" className={`w-[14px] h-[14px] ${liveProbeBusy || supaSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{liveProbeBusy || supaSyncing ? 'در حال پایش...' : 'تست و همگام‌سازی'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setRoleOpen(false);
-                      onOpenSettings();
+                      if (onOpenSyncSettings) {
+                        onOpenSyncSettings();
+                      } else {
+                        onOpenSettings();
+                      }
                     }}
                     className="text-center py-1.5 px-2 rounded-lg text-[11px] font-bold text-light-primary dark:text-dark-primary bg-light-primary/8 dark:bg-dark-primary-container/15 hover:bg-light-primary/15 cursor-pointer"
                   >
@@ -1247,11 +1359,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     {/* Mobile & Tablet Floating Bottom Navigation Dock (sibling outside <header> so fixed bottom is never trapped) */}
     <nav
       aria-label="منوی موبایل و تبلت بیلیون حساب"
-      className="flex lg:hidden fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-2 right-2 sm:left-4 sm:right-4 max-w-xl md:max-w-3xl mx-auto z-[60] bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 backdrop-blur-md border border-light-outline-variant/65 dark:border-dark-outline-variant/65 p-1 sm:p-1.5 rounded-full shadow-2xl items-center glass-bento overflow-visible no-print"
+      className="flex lg:hidden fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] inset-x-2 sm:inset-x-4 max-w-md sm:max-w-xl md:max-w-3xl mx-auto z-[60] bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 backdrop-blur-md border border-light-outline-variant/75 dark:border-dark-outline-variant/75 p-1 sm:p-1.5 rounded-full shadow-2xl items-center glass-bento overflow-visible no-print"
     >
       <div
         ref={mobileTrackRef}
-        className="relative flex items-center justify-between gap-0 sm:gap-0.5 md:gap-1 w-full min-w-0"
+        className="relative flex items-center justify-between gap-0.5 md:gap-1 w-full min-w-0"
       >
         {/* Single Persistent Sliding Pill Background on Mobile & Tablet */}
         <span
@@ -1264,7 +1376,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           }}
         />
 
-        {visiblePrimaryNav.map((tab) => {
+        {visibleMobileDockNav.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
@@ -1277,16 +1389,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-selected={active}
               title={tab.label}
               onClick={() => onSelectTab(tab.id)}
-              className={`relative z-10 flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[44px] md:min-h-[38px] md:px-2.5 ${
+              className={`relative z-10 flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[42px] md:min-h-[38px] md:px-2.5 ${
                 active
-                  ? 'text-white px-3'
-                  : 'min-w-[44px] md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
+                  ? 'text-white px-2.5 sm:px-3'
+                  : 'min-w-[42px] md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
               }`}
             >
               <Icon name={tab.icon} className="w-[19px] h-[19px] md:w-[16px] md:h-[16px] shrink-0" aria-hidden="true" />
               <span
-                className={`text-[11px] font-bold whitespace-nowrap overflow-hidden transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
-                  active ? 'max-w-[76px] sm:max-w-[100px] opacity-100' : 'max-w-0 opacity-0'
+                className={`text-[11px] font-bold whitespace-nowrap overflow-hidden text-ellipsis transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
+                  active ? 'max-w-[66px] sm:max-w-[96px] opacity-100' : 'max-w-0 opacity-0'
                 }`}
               >
                 {tab.label}
@@ -1311,16 +1423,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             }}
             aria-expanded={moreModulesOpen}
             aria-label="سایر ماژول‌ها"
-            className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[44px] md:min-h-[38px] md:px-2.5 ${
-              isSecondaryActive
-                ? 'text-white px-3'
-                : 'min-w-[44px] md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
+            className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[42px] md:min-h-[38px] md:px-2.5 ${
+              isMobileMoreActive
+                ? 'text-white px-2.5 sm:px-3'
+                : 'min-w-[42px] md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
             }`}
           >
             <Icon name="apps" className="w-[19px] h-[19px] md:w-[16px] md:h-[16px] shrink-0" aria-hidden="true" />
             <span
               className={`text-[11px] font-bold whitespace-nowrap overflow-hidden transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
-                isSecondaryActive ? 'max-w-[56px] opacity-100' : 'max-w-0 opacity-0'
+                isMobileMoreActive ? 'max-w-[52px] opacity-100' : 'max-w-0 opacity-0'
               }`}
             >
               سایر
@@ -1337,7 +1449,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               className="bottom-full end-0 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1"
             >
               <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
-                <span>{showAllModules ? 'همه ۱۶ ماژول' : 'ماژول‌های نقش'}</span>
+                <span>{showAllModules ? 'همه ماژول‌ها' : 'ماژول‌های نقش'}</span>
                 {onToggleShowAllModules && (
                   <button
                     type="button"
@@ -1348,6 +1460,34 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   </button>
                 )}
               </div>
+              {overflowMobilePrimaryNav.length > 0 && (
+                <div className="flex flex-col gap-0.5 pb-1 mb-1 border-b border-light-outline-variant/70 dark:border-dark-outline-variant/70">
+                  <div className="px-2.5 pt-1 text-[10.5px] font-bold text-light-on-surface-variant/80">
+                    سایر بخش‌های اصلی
+                  </div>
+                  {overflowMobilePrimaryNav.map((item) => {
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setMoreModulesOpen(false);
+                          onSelectTab(item.id);
+                        }}
+                        className={`text-start px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
+                            : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                        }`}
+                      >
+                        <Icon name={item.icon} className="w-[18px] h-[18px] text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
+                        <span className="text-[12px] font-semibold">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {visibleSecondaryNav.map((item) => {
                 const active = activeTab === item.id;
                 return (
@@ -1362,7 +1502,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                         onSelectTab(item.id);
                       }
                     }}
-                    className={`text-right px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
+                    className={`text-start px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
                       active
                         ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
                         : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
@@ -1389,11 +1529,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               closeAllMenus();
               onOpenAi();
             }}
-            aria-label="دستیار هوشمند ماسکت"
-            title="دستیار هوشمند ماسکت"
-            className="relative z-10 flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full shrink-0 bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-600 text-white shadow-md cursor-pointer"
+            aria-label="دستیار هوشمند"
+            title="دستیار هوشمند"
+            className="relative z-10 flex items-center justify-center w-[42px] h-[42px] md:w-9 md:h-9 rounded-full shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm ring-1 ring-emerald-500/30 transition-transform active:scale-95 cursor-pointer"
           >
-            <Icon name="smart_toy" className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
+            <Icon name="smart_toy" className="w-[18px] h-[18px]" aria-hidden="true" />
           </button>
         )}
       </div>

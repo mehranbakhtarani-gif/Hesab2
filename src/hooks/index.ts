@@ -4,7 +4,5 @@ export * from './useDiagnostics';
 export * from './useOnlineStatus';
 export * from './useOverlayState';
 export * from './usePWAInstall';
-export * from './usePersistentPreferences';
 export * from './useShellPreferences';
 export * from './useSyncEngine';
-export * from './useTheme';

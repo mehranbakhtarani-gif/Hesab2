@@ -29,7 +29,7 @@ export const SIDEBAR_MODULE_GROUPS: SidebarGroupDef[] = [
     id: 'enterprise',
     title: 'دارایی، حقوق و گزارش‌ها',
     icon: 'analytics',
-    tabs: ['assets', 'corporate', 'reports'],
+    tabs: ['assets', 'corporate', 'enterprise-suite', 'reports'],
   },
   {
     id: 'system',

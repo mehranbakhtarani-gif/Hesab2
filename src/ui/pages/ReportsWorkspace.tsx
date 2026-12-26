@@ -3,28 +3,25 @@ import React, { useMemo, useRef, useState } from 'react';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
 import {
-  buildMoadianBatchJson,
   computeLive12MonthAnalytics,
   computeLiveFinancialRatios,
   computeLiveTrialBalance,
-  validateMoadianInvoice,
 } from '../../core/domain/accountingCore';
 import {
   computeAgingBreakdown,
   formatMoney,
   isDateInShamsiRange,
   matchesSearchQuery,
+  normalizeDigitsToAscii,
+  normalizeFuzzyText,
   toPersianDigits,
 } from '../../core/domain/accountingData';
+import { normalizeShamsiDatePadded } from '../../core/domain/accountingPrimitives';
 import {
-  buildMoadianInvoiceJson,
-  buildTaminDskFiles,
-  buildTtmsSalaryCsv,
   computeAbcProductAnalysis,
   computeAccountReview,
   computeCashFlowStatement,
   computePartySummaries,
-  computeSeasonal169Report,
 } from '../../core/services/enterpriseEngines';
 import {
   buildElementImageBlob,
@@ -39,7 +36,6 @@ import {
 import {
   FinancialHeatmapCalendar,
   FinancialRatioBadge,
-  VatReadinessCard,
 } from '../components/PartiesAndReportsExtras';
 import {
   AccountNode,
@@ -84,15 +80,12 @@ type ReportKind =
   | 'aging'
   | 'product_profit'
   | 'commissions'
-  | 'abc_analysis'
-  | 'vat_moadian'
-  | 'seasonal_169'
-  | 'statutory';
+  | 'abc_analysis';
 
 const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'trial_balance', label: 'تراز آزمایشی' },
   { id: 'moroor', label: 'مرور حساب‌ها (گروه/کل/معین)' },
-  { id: 'account_ledger', label: 'دفتر حساب معین' },
+  { id: 'account_ledger', label: 'دفتر کل و معین' },
   { id: 'profit_loss', label: 'سود و زیان' },
   { id: 'balance_sheet', label: 'ترازنامه' },
   { id: 'cashflow', label: 'جریان وجوه نقد' },
@@ -101,39 +94,42 @@ const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'product_profit', label: 'سودآوری کالا و فاکتور' },
   { id: 'commissions', label: 'پورسانت بازاریاب‌ها' },
   { id: 'abc_analysis', label: 'تحلیل ABC پارتو' },
-  { id: 'vat_moadian', label: 'گزارش ارزش افزوده و مودیان' },
-  { id: 'seasonal_169', label: 'فصلی ماده ۱۶۹' },
-  { id: 'statutory', label: 'فایل‌های قانونی (DSK / TTMS / JSON)' },
 ];
 
+type TrialColumnKey =
+  | 'code'
+  | 'title'
+  | 'group'
+  | 'openingDebit'
+  | 'openingCredit'
+  | 'turnoverDebit'
+  | 'turnoverCredit'
+  | 'sumDebit'
+  | 'sumCredit'
+  | 'closingDebit'
+  | 'closingCredit';
+
 interface TrialColumn {
-  key: 'code' | 'title' | 'group' | 'openingDebit' | 'turnoverDebit' | 'turnoverCredit' | 'closingDebit' | 'closingCredit';
+  key: TrialColumnKey;
   label: string;
   visible: boolean;
 }
 
 const DEFAULT_TRIAL_COLUMNS: TrialColumn[] = [
-  { key: 'code', label: 'کد کل', visible: true },
+  { key: 'code', label: 'کد حساب', visible: true },
   { key: 'title', label: 'نام سرفصل حساب', visible: true },
   { key: 'group', label: 'گروه', visible: true },
-  { key: 'openingDebit', label: 'مانده اول دوره', visible: true },
-  { key: 'turnoverDebit', label: 'گردش بدهکار', visible: true },
-  { key: 'turnoverCredit', label: 'گردش بستانکار', visible: true },
-  { key: 'closingDebit', label: 'مانده بدهکار', visible: true },
-  { key: 'closingCredit', label: 'مانده بستانکار', visible: true },
+  { key: 'openingDebit', label: 'اول دوره بد', visible: true },
+  { key: 'openingCredit', label: 'اول دوره بس', visible: true },
+  { key: 'turnoverDebit', label: 'گردش بد', visible: true },
+  { key: 'turnoverCredit', label: 'گردش بس', visible: true },
+  { key: 'sumDebit', label: 'جمع بد', visible: true },
+  { key: 'sumCredit', label: 'جمع بس', visible: true },
+  { key: 'closingDebit', label: 'مانده بد', visible: true },
+  { key: 'closingCredit', label: 'مانده بس', visible: true },
 ];
 
-function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
+
 
 export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   company,
@@ -146,7 +142,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   assets,
   parties,
   accounts,
-  employees,
+  employees: _employees,
   onSelectAccount,
   onSettleCommission,
   onOpenVoiceAssistant,
@@ -172,7 +168,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [moroorLevel, setMoroorLevel] = useState<'group' | 'kol' | 'moein'>('group');
   const [moroorParent, setMoroorParent] = useState<string | undefined>(undefined);
 
-  // Account ledger state
+  // Account ledger state (supports both کل 3-digit & معین 5-digit)
+  const [ledgerLevel, setLedgerLevel] = useState<'moein' | 'kol'>('moein');
   const [ledgerAccountCode, setLedgerAccountCode] = useState('10401');
 
   // Party ledger toggle
@@ -183,7 +180,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
   // Month-End Close Checklist modal
   const [closeModalOpen, setCloseModalOpen] = useState(false);
-  const [moadianGuideOpen, setMoadianGuideOpen] = useState(false);
+
 
   // ReportPrintPdfModal State
   const [printPdfModalOpen, setPrintPdfModalOpen] = useState(false);
@@ -249,9 +246,29 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const partySummaries = useMemo(
-    () => computePartySummaries(parties, filteredInvoices),
-    [parties, filteredInvoices]
+    () => computePartySummaries(parties, filteredInvoices, filteredJournals),
+    [parties, filteredInvoices, filteredJournals]
   );
+
+  const pendingChequesByParty = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ch of cheques) {
+      if (
+        ch.status === 'پاس شده' ||
+        ch.status === 'برگشتی' ||
+        ch.status === 'باطل شده' ||
+        ch.status === 'خرج شده' ||
+        ch.status === 'تضمینی'
+      ) {
+        continue;
+      }
+      const key = normalizeFuzzyText(ch.party);
+      if (!key) continue;
+      const signed = ch.type === 'دریافتنی' ? ch.amount : -ch.amount;
+      map.set(key, (map.get(key) ?? 0) + signed);
+    }
+    return map;
+  }, [cheques]);
 
   const agingBreakdown = useMemo(
     () => computeAgingBreakdown(filteredInvoices),
@@ -271,10 +288,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     () => computeAbcProductAnalysis(filteredInvoices, inventory, fifoLayers),
     [filteredInvoices, inventory, fifoLayers]
   );
-  const seasonal169Rows = useMemo(
-    () => computeSeasonal169Report(filteredInvoices, parties, { dateFrom, dateTo }),
-    [filteredInvoices, parties, dateFrom, dateTo]
-  );
+
 
   const weightedCostBySku = useMemo(() => {
     const map = new Map<string, number>();
@@ -294,18 +308,119 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     return map;
   }, [fifoLayers]);
 
-  const accountLedgerRows = useMemo(() => {
-    return filteredJournals.filter(
-      (j) =>
-        j.accountCode.startsWith(ledgerAccountCode.slice(0, 3)) ||
-        (j.lineItems ?? []).some((l) => l.accountCode.startsWith(ledgerAccountCode.slice(0, 3)))
+  const displayTrialRows = useMemo(
+    () =>
+      filteredTrialRows.map((r) => ({
+        ...r,
+        sumDebit: r.openingDebit + r.turnoverDebit,
+        sumCredit: r.openingCredit + r.turnoverCredit,
+      })),
+    [filteredTrialRows]
+  );
+
+  const accountLedgerData = useMemo(() => {
+    const targetNorm = normalizeDigitsToAscii(ledgerAccountCode || '').trim();
+    const prefix = ledgerLevel === 'kol' ? targetNorm.slice(0, 3) : targetNorm;
+    const fromNorm = dateFrom ? normalizeShamsiDatePadded(dateFrom) : '';
+    const toNorm = dateTo ? normalizeShamsiDatePadded(dateTo) : '';
+
+    const matchesCode = (codeRaw: string) => {
+      const c = normalizeDigitsToAscii(codeRaw || '').trim();
+      return ledgerLevel === 'kol' ? c.startsWith(prefix) : c === prefix;
+    };
+
+    let openingNet = 0;
+    const events: Array<{
+      id: string;
+      docNumber: string;
+      date: string;
+      description: string;
+      partyName?: string;
+      accountCode: string;
+      debit: number;
+      credit: number;
+      isOpening: boolean;
+    }> = [];
+
+    for (const j of journals) {
+      if (!includeDrafts && j.status === 'پیش‌نویس') continue;
+      const jDateNorm = normalizeShamsiDatePadded(j.date || '');
+      const lineSources =
+        j.lineItems && j.lineItems.length > 0
+          ? j.lineItems.map((l, idx) => ({
+              id: `${j.id}-l${idx}`,
+              accountCode: l.accountCode,
+              description: l.description || j.description,
+              partyName: l.partyName || j.partyName,
+              debit: Math.round(l.debit || 0),
+              credit: Math.round(l.credit || 0),
+            }))
+          : [
+              {
+                id: `${j.id}-h`,
+                accountCode: j.accountCode,
+                description: j.description,
+                partyName: j.partyName,
+                debit: Math.round(j.debit || 0),
+                credit: Math.round(j.credit || 0),
+              },
+            ];
+
+      for (const ls of lineSources) {
+        if (!matchesCode(ls.accountCode)) continue;
+        if (j.isOpeningEntry || (fromNorm && jDateNorm && jDateNorm < fromNorm)) {
+          openingNet += ls.debit - ls.credit;
+          continue;
+        }
+        if (toNorm && jDateNorm && jDateNorm > toNorm) continue;
+        events.push({
+          id: ls.id,
+          docNumber: j.docNumber,
+          date: j.date,
+          description: ls.description,
+          partyName: ls.partyName,
+          accountCode: ls.accountCode,
+          debit: ls.debit,
+          credit: ls.credit,
+          isOpening: false,
+        });
+      }
+    }
+
+    events.sort((a, b) =>
+      normalizeShamsiDatePadded(a.date).localeCompare(normalizeShamsiDatePadded(b.date), 'en')
     );
-  }, [filteredJournals, ledgerAccountCode]);
+
+    let running = openingNet;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const rows = events.map((ev) => {
+      running += ev.debit - ev.credit;
+      totalDebit += ev.debit;
+      totalCredit += ev.credit;
+      return { ...ev, runningBalance: running };
+    });
+
+    return {
+      openingNet,
+      totalDebit,
+      totalCredit,
+      closingNet: running,
+      rows,
+    };
+  }, [journals, ledgerAccountCode, ledgerLevel, includeDrafts, dateFrom, dateTo]);
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
-    if (trialColsCount === 2 && (c.key === 'openingDebit' || c.key === 'turnoverDebit' || c.key === 'turnoverCredit')) return false;
-    if (trialColsCount === 4 && c.key === 'openingDebit') return false;
+    if (trialColsCount === 2) {
+      return c.key === 'code' || c.key === 'title' || c.key === 'group' || c.key === 'closingDebit' || c.key === 'closingCredit';
+    }
+    if (trialColsCount === 4) {
+      return c.key !== 'openingDebit' && c.key !== 'openingCredit' && c.key !== 'sumDebit' && c.key !== 'sumCredit';
+    }
+    if (trialColsCount === 6) {
+      return c.key !== 'sumDebit' && c.key !== 'sumCredit';
+    }
     return true;
   });
 
@@ -329,28 +444,23 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     );
   };
 
-  const totalClosingDebit = filteredTrialRows.reduce((s, r) => s + r.closingDebit, 0);
-  const totalClosingCredit = filteredTrialRows.reduce((s, r) => s + r.closingCredit, 0);
+  const trialTotals: Record<TrialColumnKey, number | null> = {
+    code: null,
+    title: null,
+    group: null,
+    openingDebit: displayTrialRows.reduce((s, r) => s + r.openingDebit, 0),
+    openingCredit: displayTrialRows.reduce((s, r) => s + r.openingCredit, 0),
+    turnoverDebit: displayTrialRows.reduce((s, r) => s + r.turnoverDebit, 0),
+    turnoverCredit: displayTrialRows.reduce((s, r) => s + r.turnoverCredit, 0),
+    sumDebit: displayTrialRows.reduce((s, r) => s + r.sumDebit, 0),
+    sumCredit: displayTrialRows.reduce((s, r) => s + r.sumCredit, 0),
+    closingDebit: displayTrialRows.reduce((s, r) => s + r.closingDebit, 0),
+    closingCredit: displayTrialRows.reduce((s, r) => s + r.closingCredit, 0),
+  };
+  const totalClosingDebit = trialTotals.closingDebit ?? 0;
+  const totalClosingCredit = trialTotals.closingCredit ?? 0;
 
   const handleExportCsv = () => {
-    if (reportKind === 'seasonal_169') {
-      downloadCsvFile(
-        'billion-seasonal-169.csv',
-        ['طرف‌حساب', 'نقش', 'کد اقتصادی', 'شناسه ملی', 'تعداد فاکتور', 'خالص', 'ارزش افزوده', 'جمع کل'],
-        seasonal169Rows.map((r) => [
-          r.partyName,
-          r.roleType,
-          r.economicCode,
-          r.nationalId,
-          r.invoiceCount,
-          r.netAmountIrr,
-          r.vatAmountIrr,
-          r.grandTotalIrr,
-        ])
-      );
-      onNotify('گزارش فصلی ماده ۱۶۹ در قالب CSV دانلود شد.');
-      return;
-    }
     if (reportKind === 'profit_loss') {
       downloadCsvFile(
         'billion-profit-loss-12m.csv',
@@ -379,7 +489,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       return;
     }
     const headers = [...(showRowNumbers ? ['ردیف'] : []), ...visibleColumns.map((c) => c.label)];
-    const rows = filteredTrialRows.map((r, idx) => [
+    const rows = displayTrialRows.map((r, idx) => [
       ...(showRowNumbers ? [idx + 1] : []),
       ...visibleColumns.map((c) => r[c.key]),
     ]);
@@ -553,10 +663,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
-              مرکز جامع گزارش‌های مالی، قانونی و مودیان (۱۴ گزارش استاندارد)
+              مرکز جامع گزارش‌های مالی و مدیریتی
             </h1>
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              تراز ۲/۴/۶/۸ ستونی، مرور سلسله‌مراتبی، پارتو ABC، گزارش فصلی ۱۶۹ و فایل‌های بیمه و مودیان
+              تراز ۲/۴/۶/۸ ستونی، مرور سلسله‌مراتبی، سود و زیان، ترازنامه، جریان نقد و پارتو ABC
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -770,27 +880,43 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </div>
             </div>
             <div className="md:hidden space-y-2.5">
-              {filteredTrialRows.map((row) => (
+              {displayTrialRows.map((row) => (
                 <div key={row.code} className="bh-mobile-card text-[12px]">
                   <div className="flex items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => onSelectAccount(row.code, row.title)}
-                      className="font-bold text-right hover:text-light-primary cursor-pointer"
+                      className="font-bold text-start hover:text-light-primary cursor-pointer"
                     >
                       {row.title}
                     </button>
                     <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0">{row.code}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                    <div>
-                      <div className="text-[11px] text-light-on-surface-variant">گردش بدهکار</div>
-                      <div className="font-semibold bh-money bh-debit sensitive-money">{row.turnoverDebit > 0 ? formatMoney(row.turnoverDebit, currencyUnit, false) : '—'}</div>
-                    </div>
-                    <div className="text-end">
-                      <div className="text-[11px] text-light-on-surface-variant">گردش بستانکار</div>
-                      <div className="font-semibold bh-money bh-credit sensitive-money">{row.turnoverCredit > 0 ? formatMoney(row.turnoverCredit, currencyUnit, false) : '—'}</div>
-                    </div>
+                    {trialColsCount >= 6 && (row.openingDebit > 0 || row.openingCredit > 0) && (
+                      <>
+                        <div>
+                          <div className="text-[11px] text-light-on-surface-variant">اول دوره بد</div>
+                          <div className="font-medium bh-money bh-debit sensitive-money">{row.openingDebit > 0 ? formatMoney(row.openingDebit, currencyUnit, false) : '—'}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[11px] text-light-on-surface-variant">اول دوره بس</div>
+                          <div className="font-medium bh-money bh-credit sensitive-money">{row.openingCredit > 0 ? formatMoney(row.openingCredit, currencyUnit, false) : '—'}</div>
+                        </div>
+                      </>
+                    )}
+                    {trialColsCount >= 4 && (
+                      <>
+                        <div>
+                          <div className="text-[11px] text-light-on-surface-variant">گردش بدهکار</div>
+                          <div className="font-semibold bh-money bh-debit sensitive-money">{row.turnoverDebit > 0 ? formatMoney(row.turnoverDebit, currencyUnit, false) : '—'}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[11px] text-light-on-surface-variant">گردش بستانکار</div>
+                          <div className="font-semibold bh-money bh-credit sensitive-money">{row.turnoverCredit > 0 ? formatMoney(row.turnoverCredit, currencyUnit, false) : '—'}</div>
+                        </div>
+                      </>
+                    )}
                     <div>
                       <div className="text-[11px] text-light-on-surface-variant">مانده بدهکار</div>
                       <div className="font-bold bh-money bh-debit sensitive-money">{row.closingDebit > 0 ? formatMoney(row.closingDebit, currencyUnit, false) : '—'}</div>
@@ -814,17 +940,22 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </div>
             </div>
             <div className="hidden md:block overflow-x-auto max-h-[65vh] bh-table-sticky-head">
-            <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
+            <table className="w-full min-w-[680px] text-start border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  {showRowNumbers && <th className="py-2 px-2">#</th>}
-                  {visibleColumns.map((col) => (
-                    <th key={col.key} className="py-2 px-2">{col.label}</th>
-                  ))}
+                  {showRowNumbers && <th className="py-2 px-2 text-start">#</th>}
+                  {visibleColumns.map((col) => {
+                    const isNum = trialTotals[col.key] !== null;
+                    return (
+                      <th key={col.key} className={`py-2 px-2 ${isNum ? 'text-end whitespace-nowrap' : 'text-start'}`}>
+                        {col.label}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {filteredTrialRows.map((row, idx) => (
+                {displayTrialRows.map((row, idx) => (
                   <tr key={row.code} className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
                     {showRowNumbers && <td className="py-2 px-2 tabular-nums">{toPersianDigits(idx + 1)}</td>}
                     {visibleColumns.map((col) => {
@@ -832,12 +963,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       const isMoney = typeof val === 'number';
                       const debitTone = col.key.toLowerCase().includes('debit') ? 'bh-debit' : col.key.toLowerCase().includes('credit') ? 'bh-credit' : '';
                       return (
-                        <td key={col.key} className={`py-2 px-2 ${isMoney ? `bh-money sensitive-money ${debitTone}` : ''}`}>
+                        <td key={col.key} className={`py-2 px-2 ${isMoney ? `text-end bh-money sensitive-money ${debitTone}` : ''}`}>
                           {col.key === 'title' ? (
                             <button
                               type="button"
                               onClick={() => onSelectAccount(row.code, row.title)}
-                              className="font-semibold hover:text-light-primary cursor-pointer"
+                              className="font-semibold hover:text-light-primary cursor-pointer text-start"
                             >
                               {row.title}
                             </button>
@@ -854,11 +985,23 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/60 dark:bg-dark-surface-container/60">
-                  <td colSpan={Math.max(1, visibleColumns.length + (showRowNumbers ? 1 : 0) - 2)} className="py-2 px-2">
-                    جمع نهایی تراز آزمایشی
-                  </td>
-                  <td className="py-2 px-2 bh-money bh-debit sensitive-money">{formatMoney(totalClosingDebit, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 bh-money bh-credit sensitive-money">{formatMoney(totalClosingCredit, currencyUnit, false)}</td>
+                  {showRowNumbers && <td className="py-2 px-2" />}
+                  {visibleColumns.map((col, idx) => {
+                    const tot = trialTotals[col.key];
+                    const debitTone = col.key.toLowerCase().includes('debit') ? 'bh-debit' : col.key.toLowerCase().includes('credit') ? 'bh-credit' : '';
+                    if (tot === null) {
+                      return (
+                        <td key={col.key} className="py-2 px-2">
+                          {idx === 0 ? 'جمع نهایی' : ''}
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={col.key} className={`py-2 px-2 text-end bh-money sensitive-money ${debitTone}`}>
+                        {formatMoney(tot, currencyUnit, false)}
+                      </td>
+                    );
+                  })}
                 </tr>
               </tfoot>
             </table>
@@ -935,6 +1078,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                     <div>
+                      <div className="text-[11px] text-light-on-surface-variant">اول دوره بدهکار</div>
+                      <div className="font-medium bh-money bh-debit sensitive-money">{formatMoney(r.openingDebit, currencyUnit, false)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">اول دوره بستانکار</div>
+                      <div className="font-medium bh-money bh-credit sensitive-money">{formatMoney(r.openingCredit, currencyUnit, false)}</div>
+                    </div>
+                    <div>
                       <div className="text-[11px] text-light-on-surface-variant">گردش بدهکار</div>
                       <div className="font-semibold bh-money bh-debit sensitive-money">{formatMoney(r.turnoverDebit, currencyUnit, false)}</div>
                     </div>
@@ -955,11 +1106,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               ))}
             </div>
             <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[580px] text-right border-collapse">
+            <table className="w-full min-w-[780px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  <th className="py-2 px-2">کد</th>
-                  <th className="py-2 px-2">عنوان حساب</th>
+                  <th className="py-2 px-2 text-start">کد</th>
+                  <th className="py-2 px-2 text-start">عنوان حساب</th>
+                  <th className="py-2 px-2 text-end">اول دوره بدهکار</th>
+                  <th className="py-2 px-2 text-end">اول دوره بستانکار</th>
                   <th className="py-2 px-2 text-end">گردش بدهکار</th>
                   <th className="py-2 px-2 text-end">گردش بستانکار</th>
                   <th className="py-2 px-2 text-end">مانده بدهکار</th>
@@ -969,8 +1122,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
                 {moroorRows.map((r) => (
                   <tr key={r.code}>
-                    <td className="py-2 px-2 font-mono font-bold">{r.code}</td>
-                    <td className="py-2 px-2">
+                    <td className="py-2 px-2 font-mono font-bold text-start">{r.code}</td>
+                    <td className="py-2 px-2 text-start">
                       <button
                         type="button"
                         onClick={() => {
@@ -989,6 +1142,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                         {r.title}
                       </button>
                     </td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(r.openingDebit, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(r.openingCredit, currencyUnit, false)}</td>
                     <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(r.turnoverDebit, currencyUnit, false)}</td>
                     <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(r.turnoverCredit, currencyUnit, false)}</td>
                     <td className="py-2 px-2 text-end bh-money bh-debit font-semibold sensitive-money">{formatMoney(r.closingDebit, currencyUnit, false)}</td>
@@ -996,6 +1151,29 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/50 dark:bg-dark-surface-container/50">
+                  <td colSpan={2} className="py-2 px-2 text-start">جمع کل مرور حساب‌ها</td>
+                  <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                    {formatMoney(moroorRows.reduce((s, r) => s + r.openingDebit, 0), currencyUnit, false)}
+                  </td>
+                  <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                    {formatMoney(moroorRows.reduce((s, r) => s + r.openingCredit, 0), currencyUnit, false)}
+                  </td>
+                  <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                    {formatMoney(moroorRows.reduce((s, r) => s + r.turnoverDebit, 0), currencyUnit, false)}
+                  </td>
+                  <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                    {formatMoney(moroorRows.reduce((s, r) => s + r.turnoverCredit, 0), currencyUnit, false)}
+                  </td>
+                  <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                    {formatMoney(moroorRows.reduce((s, r) => s + r.closingDebit, 0), currencyUnit, false)}
+                  </td>
+                  <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                    {formatMoney(moroorRows.reduce((s, r) => s + r.closingCredit, 0), currencyUnit, false)}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
             </div>
           </div>
@@ -1004,14 +1182,41 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {reportKind === 'account_ledger' && (
           <div className="space-y-3 text-[12px]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold">انتخاب حساب معین:</span>
+              <div className="inline-flex rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLedgerLevel('moein');
+                    const firstMoein = accounts.find((a) => a.level === 'moein');
+                    if (firstMoein && !accounts.some((a) => a.level === 'moein' && a.code === ledgerAccountCode)) {
+                      setLedgerAccountCode(firstMoein.code);
+                    }
+                  }}
+                  className={`px-3 py-1.5 font-semibold cursor-pointer ${ledgerLevel === 'moein' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}
+                >
+                  دفتر معین (۵ رقمی)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLedgerLevel('kol');
+                    const firstKol = accounts.find((a) => a.level === 'kol');
+                    const matchKol = accounts.find((a) => a.level === 'kol' && ledgerAccountCode.startsWith(a.code));
+                    if (matchKol) setLedgerAccountCode(matchKol.code);
+                    else if (firstKol) setLedgerAccountCode(firstKol.code);
+                  }}
+                  className={`px-3 py-1.5 font-semibold cursor-pointer ${ledgerLevel === 'kol' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}
+                >
+                  دفتر کل (۳ رقمی)
+                </button>
+              </div>
               <select
                 value={ledgerAccountCode}
                 onChange={(e) => setLedgerAccountCode(e.target.value)}
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
               >
                 {accounts
-                  .filter((a) => a.level === 'moein')
+                  .filter((a) => a.level === ledgerLevel)
                   .map((a) => (
                     <option key={a.code} value={a.code}>
                       {a.code} — {a.title}
@@ -1019,49 +1224,120 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
               </select>
             </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">مانده اول دوره</div>
+                <div className="font-bold tabular-nums sensitive-money">
+                  {formatMoney(Math.abs(accountLedgerData.openingNet), currencyUnit, false)}{' '}
+                  <span className="text-[10.5px] opacity-75">
+                    {accountLedgerData.openingNet > 0 ? 'بد' : accountLedgerData.openingNet < 0 ? 'بس' : '—'}
+                  </span>
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">جمع بدهکار دوره</div>
+                <div className="font-bold bh-debit tabular-nums sensitive-money">{formatMoney(accountLedgerData.totalDebit, currencyUnit, false)}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">جمع بستانکار دوره</div>
+                <div className="font-bold bh-credit tabular-nums sensitive-money">{formatMoney(accountLedgerData.totalCredit, currencyUnit, false)}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">مانده نهایی</div>
+                <div className="font-bold text-light-primary tabular-nums sensitive-money">
+                  {formatMoney(Math.abs(accountLedgerData.closingNet), currencyUnit, false)}{' '}
+                  <span className="text-[10.5px] opacity-75">
+                    {accountLedgerData.closingNet > 0 ? 'بد' : accountLedgerData.closingNet < 0 ? 'بس' : 'بی‌حساب'}
+                  </span>
+                </div>
+              </div>
+            </div>
             <div className="md:hidden space-y-2.5">
-              {accountLedgerRows.map((j) => (
-                <div key={j.id} className="bh-mobile-card text-[12px]">
+              {accountLedgerData.rows.map((r) => (
+                <div key={r.id} className="bh-mobile-card text-[12px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold">{j.docNumber}</span>
-                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">{j.date}</span>
+                    <span className="font-mono font-bold">{r.docNumber}</span>
+                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">{r.date}</span>
                   </div>
-                  <div className="text-[12px] text-light-on-surface dark:text-dark-on-surface">{j.description}</div>
-                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                  <div className="text-[12px] text-light-on-surface dark:text-dark-on-surface">{r.description}</div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                     <div>
-                      <div className="text-[11px] text-light-on-surface-variant">بدهکار</div>
-                      <div className="font-semibold bh-money bh-debit sensitive-money">{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</div>
+                      <div className="text-[10.5px] text-light-on-surface-variant">بدهکار</div>
+                      <div className="font-semibold bh-money bh-debit sensitive-money">{r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10.5px] text-light-on-surface-variant">بستانکار</div>
+                      <div className="font-semibold bh-money bh-credit sensitive-money">{r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}</div>
                     </div>
                     <div className="text-end">
-                      <div className="text-[11px] text-light-on-surface-variant">بستانکار</div>
-                      <div className="font-semibold bh-money bh-credit sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</div>
+                      <div className="text-[10.5px] text-light-on-surface-variant">مانده</div>
+                      <div className="font-bold tabular-nums sensitive-money">
+                        {formatMoney(Math.abs(r.runningBalance), currencyUnit, false)}{' '}
+                        <span className="text-[10px]">{r.runningBalance > 0 ? 'بد' : r.runningBalance < 0 ? 'بس' : ''}</span>
+                      </div>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[540px] text-right border-collapse">
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+            <table className="w-full min-w-[680px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  <th className="py-2 px-2">شماره سند</th>
-                  <th className="py-2 px-2">تاریخ</th>
-                  <th className="py-2 px-2">شرح عملیات</th>
+                  <th className="py-2 px-2 text-start">شماره سند</th>
+                  <th className="py-2 px-2 text-start">تاریخ</th>
+                  {ledgerLevel === 'kol' && <th className="py-2 px-2 text-start">کد معین</th>}
+                  <th className="py-2 px-2 text-start">شرح آرتیکل</th>
                   <th className="py-2 px-2 text-end">بدهکار</th>
                   <th className="py-2 px-2 text-end">بستانکار</th>
+                  <th className="py-2 px-2 text-end">مانده در گردش</th>
+                  <th className="py-2 px-2 text-center">تشخیص</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {accountLedgerRows.map((j) => (
-                  <tr key={j.id}>
-                    <td className="py-2 px-2 font-mono font-bold">{j.docNumber}</td>
-                    <td className="py-2 px-2 tabular-nums">{j.date}</td>
-                    <td className="py-2 px-2">{j.description}</td>
-                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</td>
-                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</td>
+                {accountLedgerData.openingNet !== 0 && (
+                  <tr className="bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 font-semibold">
+                    <td className="py-2 px-2">—</td>
+                    <td className="py-2 px-2">{dateFrom || 'اول دوره'}</td>
+                    {ledgerLevel === 'kol' && <td className="py-2 px-2">—</td>}
+                    <td className="py-2 px-2">مانده نقل از قبل / اول دوره</td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{accountLedgerData.openingNet > 0 ? formatMoney(accountLedgerData.openingNet, currencyUnit, false) : '—'}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{accountLedgerData.openingNet < 0 ? formatMoney(Math.abs(accountLedgerData.openingNet), currencyUnit, false) : '—'}</td>
+                    <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(Math.abs(accountLedgerData.openingNet), currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-center">{accountLedgerData.openingNet > 0 ? 'بد' : 'بس'}</td>
+                  </tr>
+                )}
+                {accountLedgerData.rows.map((r) => (
+                  <tr key={r.id} className="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                    <td className="py-2 px-2 font-mono font-bold">{r.docNumber}</td>
+                    <td className="py-2 px-2 tabular-nums">{r.date}</td>
+                    {ledgerLevel === 'kol' && <td className="py-2 px-2 font-mono text-[11px]">{r.accountCode}</td>}
+                    <td className="py-2 px-2">{r.description}{r.partyName ? ` (${r.partyName})` : ''}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}</td>
+                    <td className="py-2 px-2 text-end font-semibold bh-money sensitive-money">{formatMoney(Math.abs(r.runningBalance), currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-center font-bold text-[11px]">
+                      {r.runningBalance > 0 ? 'بد' : r.runningBalance < 0 ? 'بس' : '—'}
+                    </td>
                   </tr>
                 ))}
+                {accountLedgerData.rows.length === 0 && accountLedgerData.openingNet === 0 && (
+                  <tr>
+                    <td colSpan={ledgerLevel === 'kol' ? 8 : 7} className="py-6 text-center text-light-on-surface-variant">
+                      هیچ گردشی برای این حساب در بازه انتخابی ثبت نشده است.
+                    </td>
+                  </tr>
+                )}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/60 dark:bg-dark-surface-container/60">
+                  <td colSpan={ledgerLevel === 'kol' ? 4 : 3} className="py-2 px-2">جمع گردش و مانده نهایی</td>
+                  <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(accountLedgerData.totalDebit, currencyUnit, false)}</td>
+                  <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(accountLedgerData.totalCredit, currencyUnit, false)}</td>
+                  <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(Math.abs(accountLedgerData.closingNet), currencyUnit, false)}</td>
+                  <td className="py-2 px-2 text-center">{accountLedgerData.closingNet > 0 ? 'بد' : accountLedgerData.closingNet < 0 ? 'بس' : '—'}</td>
+                </tr>
+              </tfoot>
             </table>
             </div>
           </div>
@@ -1210,7 +1486,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <span>لحاظ کردن چک‌های صیادی در جریان طرف‌حساب‌ها</span>
             </label>
             <div className="md:hidden space-y-2.5">
-              {partySummaries.map((s) => (
+              {partySummaries.map((s) => {
+                const pendingChq = pendingChequesByParty.get(normalizeFuzzyText(s.party.name)) ?? 0;
+                const displayNet = includePartyCheques ? s.netBalanceIrr + pendingChq : s.netBalanceIrr;
+                return (
                 <div key={s.party.id} className="bh-mobile-card text-[12px]">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-bold">{s.party.name}</span>
@@ -1226,43 +1505,53 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       <div className="font-semibold bh-money bh-credit sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</div>
                     </div>
                     <div className="col-span-2 flex items-center justify-between pt-1 border-t border-light-outline-variant/40">
-                      <span className="text-[11px] text-light-on-surface-variant">مانده نهایی</span>
+                      <span className="text-[11px] text-light-on-surface-variant">
+                        مانده نهایی {includePartyCheques && pendingChq !== 0 ? '(با چک در جریان)' : ''}
+                      </span>
                       <span className="font-bold bh-money sensitive-money">
-                        {formatMoney(includePartyCheques ? s.netBalanceIrr : Math.max(0, s.netBalanceIrr), currencyUnit)}
+                        {formatMoney(displayNet, currencyUnit)}
                       </span>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-            <table className="w-full min-w-[580px] text-right border-collapse">
+            <table className="w-full min-w-[620px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  <th className="py-2 px-2">کد</th>
-                  <th className="py-2 px-2">طرف‌حساب</th>
+                  <th className="py-2 px-2 text-start">کد</th>
+                  <th className="py-2 px-2 text-start">طرف‌حساب</th>
                   <th className="py-2 px-2 text-end">کل فروش</th>
                   <th className="py-2 px-2 text-end">دریافتنی باز</th>
                   <th className="py-2 px-2 text-end">پرداختنی باز</th>
+                  {includePartyCheques && <th className="py-2 px-2 text-end">چک در جریان</th>}
                   <th className="py-2 px-2 text-end">مانده نهایی</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {partySummaries.map((s) => (
+                {partySummaries.map((s) => {
+                  const pendingChq = pendingChequesByParty.get(normalizeFuzzyText(s.party.name)) ?? 0;
+                  const displayNet = includePartyCheques ? s.netBalanceIrr + pendingChq : s.netBalanceIrr;
+                  return (
                   <tr key={s.party.id}>
                     <td className="py-2 px-2 font-mono">{s.party.code}</td>
                     <td className="py-2 px-2 font-semibold">{s.party.name}</td>
                     <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(s.totalSalesIrr, currencyUnit, false)}</td>
                     <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(s.openReceivableIrr, currencyUnit, false)}</td>
                     <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</td>
+                    {includePartyCheques && (
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">
+                        {pendingChq !== 0 ? formatMoney(pendingChq, currencyUnit, false) : '—'}
+                      </td>
+                    )}
                     <td className="py-2 px-2 text-end font-bold bh-money sensitive-money">
-                      {formatMoney(
-                        includePartyCheques ? s.netBalanceIrr : Math.max(0, s.netBalanceIrr),
-                        currencyUnit
-                      )}
+                      {formatMoney(displayNet, currencyUnit)}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             </div>
@@ -1577,299 +1866,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </>
         )}
 
-        {reportKind === 'vat_moadian' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <VatReadinessCard invoices={filteredInvoices} currencyUnit={currencyUnit} />
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMoadianGuideOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11.5px] font-semibold cursor-pointer min-h-[36px]"
-                >
-                  <Icon name="help_outline" className="w-[15px] h-[15px]" aria-hidden="true" />
-                  راهنمای تخصصی قالب TPIS-V2 و ارسال سامانه مودیان
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targets = filteredInvoices.filter(
-                      (i) => i.invoiceType !== 'proforma' && i.status !== 'ابطال‌شده'
-                    );
-                    const batch = buildMoadianBatchJson(targets, company, parties);
-                    if (batch.validInvoices.length === 0) {
-                      onNotify('هیچ فاکتور واجد شرایط ارسال مودیان (دارای شناسه خریدار و مبلغ معتبر) یافت نشد.');
-                      return;
-                    }
-                    downloadTextFile(
-                      `moadian-tpis-v2-batch-${company.fiscalYear}.json`,
-                      batch.jsonText,
-                      'application/json;charset=utf-8'
-                    );
-                    onNotify(
-                      `بسته TPIS-V2 شامل ${toPersianDigits(batch.validInvoices.length)} فاکتور دانلود شد${
-                        batch.rejected.length > 0
-                          ? ` (${toPersianDigits(batch.rejected.length)} مورد نیازمند تکمیل کد اقتصادی خریدار بود)`
-                          : ''
-                      }.`
-                    );
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer shrink-0 min-h-[36px]"
-                >
-                  <Icon name="cloud_upload" className="w-[16px] h-[16px]" />
-                  دانلود دسته‌ای TPIS-V2 مودیان
-                </button>
-              </div>
-            </div>
-            {moadianGuideOpen && (
-              <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] leading-relaxed text-light-on-surface-variant space-y-1">
-                <p><strong className="text-light-on-surface dark:text-dark-on-surface">الزامات پیش از ارسال:</strong> برای هر فاکتور نوع ۱، شناسه ملی/اقتصادی معتبر خریدار، نرخ مالیات ارزش افزوده ۱۰٪ و تفکیک ردیف کالا الزامی است.</p>
-                <p>فاکتورهایی که وضعیت «تایید استاندارد» دارند بدون خطا در بسته دسته‌ای TPIS-V2 قرار می‌گیرند و پیش‌فاکتورها و اسناد ابطال‌شده به‌طور خودکار کنار گذاشته می‌شوند.</p>
-              </div>
-            )}
-          <div className="md:hidden space-y-2.5">
-            {filteredInvoices
-              .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
-              .map((inv) => {
-                const matchedParty = parties.find(
-                  (p) => p.code === inv.partyCode || p.name === inv.partyName
-                );
-                const check = validateMoadianInvoice(inv, company, matchedParty);
-                return (
-                  <div key={inv.id} className="bh-mobile-card">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-mono font-bold text-[12.5px]">{inv.invoiceNumber}</div>
-                        <div className="text-[11.5px] text-light-on-surface-variant truncate">{inv.partyName}</div>
-                      </div>
-                      <span
-                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          check.valid
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                        }`}
-                      >
-                        {check.valid ? 'تایید استاندارد' : 'نیازمند بررسی'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-mono text-light-on-surface-variant truncate">
-                      شناسه: {inv.moadianTaxId ?? 'ثبت‌نشده'}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                      <div>
-                        <div className="text-[11px] text-light-on-surface-variant">مبلغ مشمول</div>
-                        <div className="tabular-nums sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</div>
-                      </div>
-                      <div className="text-end">
-                        <div className="text-[11px] text-light-on-surface-variant">ارزش افزوده (۱۰٪)</div>
-                        <div className="font-bold tabular-nums sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        downloadTextFile(
-                          `${inv.invoiceNumber}-moadian.json`,
-                          buildMoadianInvoiceJson(inv, company, matchedParty),
-                          'application/json;charset=utf-8'
-                        );
-                        onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
-                      }}
-                      className="w-full h-9 rounded-lg bg-light-primary/10 text-light-primary text-[11.5px] font-semibold cursor-pointer"
-                    >
-                      دانلود JSON مودیان
-                    </button>
-                  </div>
-                );
-              })}
-          </div>
-          <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">شماره فاکتور</th>
-                <th className="py-2 px-2">شناسه مودیان</th>
-                <th className="py-2 px-2">خریدار</th>
-                <th className="py-2 px-2">اعتبارسنجی مودیان</th>
-                <th className="py-2 px-2 text-end">مبلغ مشمول</th>
-                <th className="py-2 px-2 text-end">مالیات ارزش افزوده (۱۰٪)</th>
-                <th className="py-2 px-2 text-end">خروجی JSON</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
-              {filteredInvoices
-                .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
-                .map((inv) => {
-                  const matchedParty = parties.find(
-                    (p) => p.code === inv.partyCode || p.name === inv.partyName
-                  );
-                  const check = validateMoadianInvoice(inv, company, matchedParty);
-                  return (
-                    <tr key={inv.id}>
-                      <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
-                      <td className="py-2 px-2 font-mono text-[11px]">{inv.moadianTaxId ?? 'ثبت‌نشده'}</td>
-                      <td className="py-2 px-2">{inv.partyName}</td>
-                      <td className="py-2 px-2">
-                        <span
-                          title={check.errors.join(' | ') || check.warnings.join(' | ') || 'آماده ارسال به مودیان'}
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            check.valid
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                          }`}
-                        >
-                          {check.valid ? 'تایید استاندارد' : check.errors[0] ?? 'نیازمند بررسی'}
-                        </span>
-                      </td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            downloadTextFile(
-                              `${inv.invoiceNumber}-moadian.json`,
-                              buildMoadianInvoiceJson(inv, company, matchedParty),
-                              'application/json;charset=utf-8'
-                            );
-                            onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
-                          }}
-                          className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
-                        >
-                          دانلود JSON
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-          </div>
-          </div>
-        )}
-
-        {reportKind === 'seasonal_169' && (
-          <>
-            <div className="md:hidden space-y-2.5">
-              {seasonal169Rows.map((row, idx) => (
-                <div key={idx} className="bh-mobile-card">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-bold text-[13px] truncate">{row.partyName}</div>
-                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold">
-                      {row.roleType} · {toPersianDigits(row.invoiceCount)} فاکتور
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-mono text-light-on-surface-variant">
-                    <span>اقتصادی: {row.economicCode}</span>
-                    <span>ملی: {row.nationalId}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                    <div>
-                      <div className="text-[11px] text-light-on-surface-variant">خالص معامله</div>
-                      <div className="font-semibold tabular-nums sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</div>
-                    </div>
-                    <div className="text-end">
-                      <div className="text-[11px] text-light-on-surface-variant">ارزش افزوده</div>
-                      <div className="font-bold tabular-nums sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-              <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
-                <thead>
-                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                    <th className="py-2 px-2">نام طرف‌حساب</th>
-                    <th className="py-2 px-2">نقش معامله</th>
-                    <th className="py-2 px-2">کد اقتصادی</th>
-                    <th className="py-2 px-2">شناسه ملی</th>
-                    <th className="py-2 px-2 text-end">تعداد فاکتور</th>
-                    <th className="py-2 px-2 text-end">خالص معامله</th>
-                    <th className="py-2 px-2 text-end">ارزش افزوده</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-light-outline-variant">
-                  {seasonal169Rows.map((row, idx) => (
-                    <tr key={idx}>
-                      <td className="py-2 px-2 font-semibold">{row.partyName}</td>
-                      <td className="py-2 px-2">{row.roleType}</td>
-                      <td className="py-2 px-2 font-mono">{row.economicCode}</td>
-                      <td className="py-2 px-2 font-mono">{row.nationalId}</td>
-                      <td className="py-2 px-2 text-end">{toPersianDigits(row.invoiceCount)}</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {reportKind === 'statutory' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
-            <div className="p-4 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col justify-between gap-3">
-              <div>
-                <h2 className="font-bold text-[14px]">دیسکت لیست بیمه تامین اجتماعی (DSK)</h2>
-                <p className="text-[11.5px] text-light-on-surface-variant mt-1">
-                  تولید خودکار فایل‌های استاندارد کارگاه (DSKKAR00.TXT) و ریز پرسنل (DSKWOR00.TXT) بر اساس حقوق ماهانه {toPersianDigits(employees.length)} پرسنل.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const { karFile, worFile } = buildTaminDskFiles(employees, company, 'آذر ۱۴۰۴');
-                    downloadTextFile('DSKKAR00.TXT', karFile);
-                    downloadTextFile('DSKWOR00.TXT', worFile);
-                    onNotify('فایل‌های دیسکت بیمه DSKKAR00.TXT و DSKWOR00.TXT دانلود شدند.');
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
-                >
-                  دریافت فایل‌های بیمه (DSKKAR00 + DSKWOR00)
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col justify-between gap-3">
-              <div>
-                <h2 className="font-bold text-[14px]">فایل مالیات حقوق سازمان امور مالیاتی (TTMS) و مودیان JSON</h2>
-                <p className="text-[11.5px] text-light-on-surface-variant mt-1">
-                  دریافت جدول مالیات حقوق ماده ۸۶ سال ۱۴۰۴ و بسته JSON استاندارد سامانه مودیان.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadTextFile('ttms-salary-1404.csv', buildTtmsSalaryCsv(employees, company, 'آذر ۱۴۰۴'), 'text/csv;charset=utf-8');
-                    onNotify('فایل مالیات حقوق TTMS دانلود شد.');
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-light-tertiary text-white font-semibold cursor-pointer"
-                >
-                  دانلود مالیات حقوق (TTMS CSV)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetInv = invoices[0];
-                    if (!targetInv) return;
-                    downloadTextFile(
-                      `${targetInv.invoiceNumber}-moadian.json`,
-                      buildMoadianInvoiceJson(targetInv, company),
-                      'application/json;charset=utf-8'
-                    );
-                    onNotify('بسته JSON سامانه مودیان دانلود شد.');
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer"
-                >
-                  دانلود نمونه مودیان (JSON)
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </article>
 
       {/* Month-End Close Checklist Modal */}
@@ -2053,7 +2049,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <tr key={row.code} className="border-b border-slate-200">
                       {showRowNumbers && <td className="p-2 border-e border-slate-200 tabular-nums">{toPersianDigits(idx + 1)}</td>}
                       {visibleColumns.map((col) => {
-                        const val = row[col.key];
+                        const val =
+                          col.key === 'sumDebit'
+                            ? row.openingDebit + row.turnoverDebit
+                            : col.key === 'sumCredit'
+                              ? row.openingCredit + row.turnoverCredit
+                              : row[col.key];
                         return (
                           <td key={col.key} className="p-2 border-e border-slate-200 last:border-e-0 tabular-nums">
                             {typeof val === 'number' ? (val > 0 ? formatMoney(val, currencyUnit, false) : '—') : String(val)}

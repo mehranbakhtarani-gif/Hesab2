@@ -27,6 +27,7 @@ import {
 } from '../components/TreasuryParityPanels';
 import {
   CashAccountsRegistryPanel,
+  ChequeAverageMaturityModal,
   EndorseChequeModal,
 } from '../components/HolooCorporatePanels';
 import { getChequeDueAlerts } from '../../core/services/holooCorporateEngine';
@@ -158,6 +159,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   );
   const [uploadedChequeRows, setUploadedChequeRows] = useState<string[][] | null>(null);
   const [assetExcelOpen, setAssetExcelOpen] = useState(false);
+  const [rasGiriOpen, setRasGiriOpen] = useState(false);
   const batchFileRef = useRef<HTMLInputElement>(null);
   const [inspectedChequeId, setInspectedChequeId] = useState<string | null>(null);
   const [editSayadiId, setEditSayadiId] = useState('');
@@ -371,6 +373,13 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                       label: 'انتقال وجه بین حساب‌ها',
                       icon: 'sync_alt',
                       onClick: () => setTransferOpen(true),
+                    },
+                    {
+                      id: 'ras-giri',
+                      label: 'رأس‌گیری چک و فاکتور',
+                      icon: 'calculate',
+                      tone: 'primary',
+                      onClick: () => setRasGiriOpen(true),
                     },
                     {
                       id: 'shift-close',
@@ -1819,6 +1828,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           onConfirm={(imported) => onBulkImportAssets(imported)}
         />
       )}
+      <ChequeAverageMaturityModal
+        open={rasGiriOpen}
+        cheques={cheques}
+        currencyUnit={currencyUnit}
+        onClose={() => setRasGiriOpen(false)}
+      />
     </div>
   );
 };

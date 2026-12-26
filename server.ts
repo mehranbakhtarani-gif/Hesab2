@@ -141,7 +141,7 @@ async function startServer() {
     const systemInstruction = `شما دستیار ارشد هوش مصنوعی و مدیر مالی (CFO Copilot) در سامانه حسابداری «بیلیون حساب» هستید.
 قوانین پاسخ‌گویی:
 1. همیشه به فارسی رسمی، دقیق و ساختاریافته پاسخ دهید و تنها به اعداد موجود در بافت مالی ارائه‌شده استناد کنید.
-2. واحد مبالغ را در متن به روشنی ذکر کنید و تحلیل عملیاتی، ریسک نقدینگی، کنترل مودیان/ارزش افزوده، چک‌ها و موجودی انبار ارائه دهید.
+2. واحد مبالغ را در متن به روشنی ذکر کنید و تحلیل عملیاتی، ریسک نقدینگی، وضعیت چک‌ها، مطالبات، قراردادها و موجودی انبار ارائه دهید.
 3. در خروجی JSON ساخت‌یافته، متن پاسخ کامل (reply) و در صورت مرتبط بودن، اقدامات پیشنهادی قابل اجرا (suggestedActions) را مشخص کنید.
 ماژول‌های معتبر سامانه: dashboard, ledger, invoices, inventory, treasury, parties, reports, accounts, currencies, audit, commercial, corporate, settings.`;
 
@@ -726,6 +726,271 @@ async function startServer() {
     await persistMeshSpool();
 
     res.json({ ok: true, revokedDeviceId: targetDeviceId, revokedAt: now });
+  });
+
+  // =========================================================================
+  // Real Iranian SMS Gateway Proxy (Kavenegar, SMS.ir, Melipayamak, IPPanel)
+  // Credentials are strictly read from server environment variables.
+  // =========================================================================
+  type SmsProvider = 'kavenegar' | 'smsir' | 'melipayamak' | 'ippanel';
+
+  const normalizeIranMobile = (raw: string): string | null => {
+    const ascii = String(raw || '')
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[\s\-()]/g, '');
+    if (/^\+989\d{9}$/.test(ascii)) return `0${ascii.slice(3)}`;
+    if (/^00989\d{9}$/.test(ascii)) return `0${ascii.slice(4)}`;
+    if (/^989\d{9}$/.test(ascii)) return `0${ascii.slice(2)}`;
+    if (/^09\d{9}$/.test(ascii)) return ascii;
+    return null;
+  };
+
+  const readSmsConfig = (): {
+    provider: SmsProvider | null;
+    configured: boolean;
+    apiKey: string;
+    sender: string;
+    username: string;
+    password: string;
+  } => {
+    const rawProvider = (process.env.SMS_PROVIDER || '').trim().toLowerCase();
+    const provider: SmsProvider | null =
+      rawProvider === 'kavenegar' ||
+      rawProvider === 'smsir' ||
+      rawProvider === 'melipayamak' ||
+      rawProvider === 'ippanel'
+        ? rawProvider
+        : null;
+    const apiKey = (process.env.SMS_API_KEY || '').trim();
+    const sender = (process.env.SMS_SENDER_NUMBER || '').trim();
+    const username = (process.env.SMS_USERNAME || '').trim();
+    const password = (process.env.SMS_PASSWORD || '').trim();
+
+    let configured = false;
+    if (provider === 'kavenegar') configured = Boolean(apiKey);
+    if (provider === 'smsir') configured = Boolean(apiKey && sender);
+    if (provider === 'melipayamak') configured = Boolean(username && password && sender);
+    if (provider === 'ippanel') configured = Boolean(apiKey && sender);
+
+    return { provider, configured, apiKey, sender, username, password };
+  };
+
+  app.get('/api/sms/status', (_req: Request, res: Response) => {
+    const cfg = readSmsConfig();
+    const senderMasked = cfg.sender
+      ? cfg.sender.length > 6
+        ? `${cfg.sender.slice(0, 4)}***${cfg.sender.slice(-2)}`
+        : '***'
+      : null;
+    res.json({
+      ok: true,
+      configured: cfg.configured,
+      provider: cfg.provider,
+      senderMasked,
+      supportedProviders: ['kavenegar', 'smsir', 'melipayamak', 'ippanel'],
+      requiredEnvVars: ['SMS_PROVIDER', 'SMS_API_KEY', 'SMS_SENDER_NUMBER'],
+    });
+  });
+
+  app.post('/api/sms/send', async (req: Request, res: Response) => {
+    const cfg = readSmsConfig();
+    if (!cfg.configured || !cfg.provider) {
+      res.status(503).json({
+        ok: false,
+        code: 'SMS_NOT_CONFIGURED',
+        error:
+          'پنل پیامک روی سرور پیکربندی نشده است. متغیرهای SMS_PROVIDER و کلید API (و در صورت نیاز SMS_SENDER_NUMBER) را در تنظیمات سرور قرار دهید.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      recipients?: unknown;
+      message?: unknown;
+    };
+    const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!rawMessage || rawMessage.length > 1000) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_MESSAGE',
+        error: 'متن پیامک باید بین ۱ تا ۱۰۰۰ کاراکتر باشد.',
+      });
+      return;
+    }
+
+    const rawList = Array.isArray(body.recipients)
+      ? body.recipients
+      : typeof body.recipients === 'string'
+      ? [body.recipients]
+      : [];
+    const normalizedSet = new Set<string>();
+    const invalidRecipients: string[] = [];
+    for (const item of rawList.slice(0, 50)) {
+      const s = typeof item === 'string' ? item : String(item ?? '');
+      const mobile = normalizeIranMobile(s);
+      if (mobile) normalizedSet.add(mobile);
+      else if (s.trim()) invalidRecipients.push(s.trim());
+    }
+    const recipients = Array.from(normalizedSet);
+    if (recipients.length === 0) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_RECIPIENTS',
+        error: 'حداقل یک شماره موبایل معتبر ایرانی (مانند 09121234567) وارد کنید.',
+        invalidRecipients,
+      });
+      return;
+    }
+
+    const results: Array<{ receptor: string; ok: boolean; messageId?: string; error?: string }> = [];
+
+    try {
+      if (cfg.provider === 'kavenegar') {
+        const params = new URLSearchParams({
+          receptor: recipients.join(','),
+          message: rawMessage,
+          ...(cfg.sender ? { sender: cfg.sender } : {}),
+        });
+        const upstream = await fetch(
+          `https://api.kavenegar.com/v1/${encodeURIComponent(cfg.apiKey)}/sms/send.json`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params.toString(),
+            signal: AbortSignal.timeout(10_000),
+          }
+        );
+        const data = (await upstream.json().catch(() => ({}))) as {
+          return?: { status?: number; message?: string };
+          entries?: Array<{ messageid?: number; receptor?: string }>;
+        };
+        if (upstream.ok && data.return?.status === 200) {
+          for (const rec of recipients) {
+            const entry = data.entries?.find((e) => e.receptor === rec);
+            results.push({
+              receptor: rec,
+              ok: true,
+              messageId: entry?.messageid ? String(entry.messageid) : undefined,
+            });
+          }
+        } else {
+          const msg = data.return?.message || `HTTP ${upstream.status}`;
+          for (const rec of recipients) results.push({ receptor: rec, ok: false, error: msg });
+        }
+      } else if (cfg.provider === 'smsir') {
+        const upstream = await fetch('https://api.sms.ir/v1/send/bulk', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': cfg.apiKey,
+          },
+          body: JSON.stringify({
+            lineNumber: cfg.sender,
+            messageText: rawMessage,
+            mobiles: recipients,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        const data = (await upstream.json().catch(() => ({}))) as {
+          status?: number;
+          message?: string;
+          data?: { packId?: string; messageIds?: number[] };
+        };
+        if (upstream.ok && data.status === 1) {
+          recipients.forEach((rec, i) => {
+            results.push({
+              receptor: rec,
+              ok: true,
+              messageId: data.data?.messageIds?.[i]
+                ? String(data.data.messageIds[i])
+                : data.data?.packId,
+            });
+          });
+        } else {
+          const msg = data.message || `HTTP ${upstream.status}`;
+          for (const rec of recipients) results.push({ receptor: rec, ok: false, error: msg });
+        }
+      } else if (cfg.provider === 'ippanel') {
+        const upstream = await fetch('https://edge.ippanel.com/v1/api/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: cfg.apiKey,
+          },
+          body: JSON.stringify({
+            sending_type: 'webservice',
+            from_number: cfg.sender,
+            message: rawMessage,
+            params: { recipients },
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        const data = (await upstream.json().catch(() => ({}))) as {
+          meta?: { status?: boolean; message?: string };
+          data?: { message_outbox_ids?: Array<string | number> };
+        };
+        if (upstream.ok && data.meta?.status !== false) {
+          recipients.forEach((rec, i) => {
+            results.push({
+              receptor: rec,
+              ok: true,
+              messageId: data.data?.message_outbox_ids?.[i]
+                ? String(data.data.message_outbox_ids[i])
+                : undefined,
+            });
+          });
+        } else {
+          const msg = data.meta?.message || `HTTP ${upstream.status}`;
+          for (const rec of recipients) results.push({ receptor: rec, ok: false, error: msg });
+        }
+      } else if (cfg.provider === 'melipayamak') {
+        for (const rec of recipients) {
+          const upstream = await fetch('https://rest.payamak-panel.com/api/SendSMS/SendSMS', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: cfg.username,
+              password: cfg.password,
+              to: rec,
+              from: cfg.sender,
+              text: rawMessage,
+              isFlash: false,
+            }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          const data = (await upstream.json().catch(() => ({}))) as {
+            RetStatus?: number;
+            Value?: string;
+            StrRetStatus?: string;
+          };
+          if (upstream.ok && data.RetStatus === 1) {
+            results.push({ receptor: rec, ok: true, messageId: data.Value });
+          } else {
+            results.push({
+              receptor: rec,
+              ok: false,
+              error: data.StrRetStatus || `HTTP ${upstream.status}`,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'خطا در اتصال به وب‌سرویس پیامک';
+      if (results.length === 0) {
+        for (const rec of recipients) results.push({ receptor: rec, ok: false, error: msg });
+      }
+    }
+
+    const sentCount = results.filter((r) => r.ok).length;
+    res.status(sentCount > 0 ? 200 : 502).json({
+      ok: sentCount > 0,
+      provider: cfg.provider,
+      sentCount,
+      failedCount: results.length - sentCount,
+      invalidRecipients,
+      results,
+    });
   });
 
   if (!isProd) {

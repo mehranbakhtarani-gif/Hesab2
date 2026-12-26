@@ -89,6 +89,7 @@ export const STORAGE_KEYS = {
   offlineQueue: 'billion_hesab_offline_queue_v2',
   followupNotes: 'billion_hesab_followup_notes_v2',
   chequeCalibration: 'billion_hesab_cheque_cal_v2',
+  enterprisePlus: 'billion_hesab_enterprise_plus_v1',
   role: 'billion_hesab_role_v2',
   theme: 'billion_hesab_theme_v2',
   themeMode: 'billion_hesab_theme_mode_v2',
@@ -157,6 +158,7 @@ export interface FullBackupSnapshot {
   bomFormulas?: BomFormulaRecord[];
   installments?: InstallmentPlanRecord[];
   pinnedInvoices?: string[];
+  enterprisePlus?: Record<string, unknown>;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
@@ -196,11 +198,15 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
     installments: loadStored<InstallmentPlanRecord[]>(STORAGE_KEYS.installments, []),
     pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
+    enterprisePlus: loadStored<Record<string, unknown> | undefined>(STORAGE_KEYS.enterprisePlus, undefined),
   };
 }
 
 export const LAST_ENCRYPTED_BACKUP_KEY = 'bh_last_encrypted_backup_v1';
 export const REAL_STORE_STARTED_KEY = 'bh_real_store_started_v1';
+export const FRESH_STORE_BANNER_DISMISSED_KEY = 'bh_fresh_store_banner_dismissed_v1';
+export const FRESH_STORE_FIRST_VISIT_DONE_KEY = 'bh_fresh_store_first_visit_done_v1';
+const FRESH_STORE_SESSION_ACTIVE_KEY = 'bh_fresh_store_opening_session_v1';
 
 export function hasRealStoreStarted(): boolean {
   if (typeof window === 'undefined') return false;
@@ -211,10 +217,38 @@ export function hasRealStoreStarted(): boolean {
   }
 }
 
+export function shouldShowFreshStoreOpeningCard(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (hasRealStoreStarted()) return false;
+    if (window.localStorage.getItem(FRESH_STORE_BANNER_DISMISSED_KEY) === '1') return false;
+    if (window.sessionStorage.getItem(FRESH_STORE_SESSION_ACTIVE_KEY) === '1') return true;
+    if (window.localStorage.getItem(FRESH_STORE_FIRST_VISIT_DONE_KEY) === '1') return false;
+    window.sessionStorage.setItem(FRESH_STORE_SESSION_ACTIVE_KEY, '1');
+    window.localStorage.setItem(FRESH_STORE_FIRST_VISIT_DONE_KEY, '1');
+    return true;
+  } catch {
+    return !hasRealStoreStarted();
+  }
+}
+
+export function dismissFreshStoreOpeningCard(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(FRESH_STORE_BANNER_DISMISSED_KEY, '1');
+    window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
+    window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+  } catch {
+    // ignore storage quota
+  }
+}
+
 export function markRealStoreStarted(): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(REAL_STORE_STARTED_KEY, '1');
+    window.localStorage.setItem(FRESH_STORE_BANNER_DISMISSED_KEY, '1');
+    window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
     window.dispatchEvent(new CustomEvent('bh-real-store-started'));
   } catch {
     // ignore storage quota
@@ -258,6 +292,14 @@ export function resetAllDemoData(): void {
   Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
   window.localStorage.removeItem(LAST_ENCRYPTED_BACKUP_KEY);
   window.localStorage.removeItem(REAL_STORE_STARTED_KEY);
+  window.localStorage.removeItem(FRESH_STORE_BANNER_DISMISSED_KEY);
+  window.localStorage.removeItem(FRESH_STORE_FIRST_VISIT_DONE_KEY);
+  try {
+    window.sessionStorage.removeItem(FRESH_STORE_SESSION_ACTIVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
   clearAllDeviceAuthCredentials();
+  window.dispatchEvent(new CustomEvent('bh-real-store-started'));
 }
 

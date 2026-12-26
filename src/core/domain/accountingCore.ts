@@ -60,11 +60,6 @@ export {
   validateJournalForPosting,
 } from './accountingPrimitives';
 export {
-  type MoadianValidationResult,
-  validateMoadianInvoice,
-  buildMoadianBatchJson,
-} from './accountingMoadian';
-export {
   type BankMatchCandidate,
   type BankTxMatchResult,
   matchBankTransactionsToLedger,
@@ -489,7 +484,7 @@ export function buildInvoiceAutoJournal(params: {
       rawLines.push({
         accountCode: accVatSale,
         accountName: 'مالیات بر ارزش افزوده فروش',
-        description: `مالیات ارزش افزوده مودیان ${descPrefix}`,
+        description: `مالیات فاکتور ${descPrefix}`,
         partyName: invoice.partyName,
         debit: 0,
         credit: vat,

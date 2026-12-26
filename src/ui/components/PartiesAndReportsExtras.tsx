@@ -7,7 +7,6 @@ import {
   buildCollectionReminderMessage,
   buildFinancialHeatmapCells,
   computeBrokerCommissionSettlements,
-  computeVatReadinessMetrics,
 } from '../../core/services/parityEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import {
@@ -272,54 +271,6 @@ export const BrokerCommissionSettlementPanel: React.FC<{
           </table>
           </div>
         )}
-      </div>
-    </div>
-  );
-};
-
-/* ============================================================================
- * 3. VAT READINESS TRACKER CARD & FINANCIAL HEATMAP & RATIO INFO BADGE
- * ============================================================================ */
-export const VatReadinessCard: React.FC<{
-  invoices: InvoiceRecord[];
-  currencyUnit: CurrencyUnit;
-}> = ({ invoices, currencyUnit }) => {
-  const m = useMemo(() => computeVatReadinessMetrics(invoices), [invoices]);
-
-  return (
-    <div className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/34 border border-light-outline-variant space-y-2.5 text-[12px]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-bold text-[13px]">پایش آمادگی ارسال اظهارنامه ارزش افزوده و سامانه مودیان</h3>
-          <p className="text-[11px] text-light-on-surface-variant">
-            {toPersianDigits(m.moadianSubmittedCount)} از {toPersianDigits(m.totalTaxableCount)} فاکتور مشمول دارای شناسه یکتای مودیان ({toPersianDigits(m.pendingMoadianCount)} مورد منتظر ارسال)
-          </p>
-        </div>
-        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold font-mono">
-          آمادگی: {toPersianDigits(m.readinessPct)}٪
-        </span>
-      </div>
-      <div className="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high overflow-hidden">
-        <div
-          className="h-full bg-gradient-to-l from-emerald-500 to-cyan-500 rounded-full transition-all"
-          style={{ width: `${Math.max(5, m.readinessPct)}%` }}
-        />
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
-        <div className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex justify-between">
-          <span>مالیات فروش (خروجی):</span>
-          <strong className="sensitive-money">{formatMoney(m.outputVatIrr, currencyUnit)}</strong>
-        </div>
-        <div className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex justify-between">
-          <span>مالیات خرید قابل کسر (ورودی):</span>
-          <strong className="sensitive-money">{formatMoney(m.inputVatIrr, currencyUnit)}</strong>
-        </div>
-        <div className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex justify-between">
-          <span>خالص مالیات پرداختنی دوره:</span>
-          <strong className={`sensitive-money ${m.netPayableVatIrr >= 0 ? 'text-light-primary' : 'text-emerald-600'}`}>
-            {formatMoney(m.netPayableVatIrr, currencyUnit)}
-          </strong>
-        </div>
       </div>
     </div>
   );

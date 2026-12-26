@@ -14,6 +14,7 @@ export type NavTab =
   | 'finance-ops'
   | 'warehouse-crm'
   | 'studio'
+  | 'enterprise-suite'
   | 'settings';
 
 export type ThemeMode = 'light' | 'dark' | 'aura';

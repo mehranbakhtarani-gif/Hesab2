@@ -111,7 +111,7 @@ interface SettingsModalProps {
 
 const TEMPLATE_OPTIONS: { id: InvoiceTemplateStyle; title: string }[] = [
   { id: 'modern_textile', title: 'مدرن بازرگانی' },
-  { id: 'official_tax', title: 'رسمی سامانه مودیان' },
+  { id: 'official_tax', title: 'رسمی شرکتی' },
   { id: 'holoo_classic', title: 'کلاسیک شرکتی' },
   { id: 'compact_a5', title: 'نیم‌برگ سریع (A5)' },
 ];
@@ -121,7 +121,7 @@ const ACCENT_COLORS: { id: InvoiceAccentColor; label: string; swatch: string }[]
   { id: 'teal', label: 'فیروزه‌ای', swatch: 'bg-teal-700' },
   { id: 'navy', label: 'سرمه‌ای رسمی', swatch: 'bg-blue-900' },
   { id: 'emerald', label: 'زمردی', swatch: 'bg-emerald-700' },
-  { id: 'slate', label: 'ذغالی مودیان', swatch: 'bg-slate-800' },
+  { id: 'slate', label: 'ذغالی رسمی', swatch: 'bg-slate-800' },
 ];
 
 const FONT_OPTIONS: { id: InvoiceFontFamily; label: string }[] = [
@@ -137,7 +137,7 @@ const SECTION_LABELS: Record<'header' | 'parties' | 'items' | 'totals' | 'footer
   parties: 'مشخصات طرفین',
   items: 'جدول اقلام کالا',
   totals: 'جمع کل و مالیات',
-  footer: 'QR مودیان و امضا',
+  footer: 'QR و امضا',
 };
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -251,7 +251,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const SEARCH_HINTS: { kw: string; label: string; tab: SettingsTabKey }[] = [
     { kw: 'pin رمز قفل امنیتی گاوصندوق', label: 'رمز PIN، گاوصندوق آفلاین و قفل خودکار', tab: 'profile' },
     { kw: 'تم اورا رنگ صوتی rbac اپراتور ساعت نوار', label: 'پوسته، ۴ رنگ سفارشی، نوار بالا و RBAC', tab: 'profile' },
-    { kw: 'شرکت مالی مودیان شبا شناسه', label: 'اطلاعات شرکت و مودیان', tab: 'company' },
+    { kw: 'شرکت مالی شبا شناسه', label: 'اطلاعات شرکت و مالی', tab: 'company' },
     { kw: 'لوگو فونت فاکتور چاپ واحد', label: 'طراحی فاکتور و فونت چاپ', tab: 'invoice' },
     { kw: 'اسنپ شات بکاپ json رمزگذاری پوشه بازنشانی', label: 'اسنپ‌شات، بکاپ رمزگذاری‌شده و پوشه محلی', tab: 'backup' },
     { kw: 'p2p مش همگام سازی آفلاین کیفیت رندر pwa اعلان', label: 'شبکه P2P، نرخ رندر، اسکرول مجازی و نصب PWA', tab: 'p2p' },
@@ -462,7 +462,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-1 overflow-x-auto md:flex-wrap p-1 rounded-2xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 no-scrollbar">
             {[
               { id: 'profile' as const, label: 'کاربر و تم', icon: 'person' },
-              { id: 'company' as const, label: 'شرکت و مودیان', icon: 'business' },
+              { id: 'company' as const, label: 'اطلاعات شرکت', icon: 'business' },
               { id: 'invoice' as const, label: 'فاکتور و چاپ', icon: 'receipt_long' },
               { id: 'backup' as const, label: 'پشتیبان و اسنپ‌شات', icon: 'backup' },
               { id: 'p2p' as const, label: 'همگام‌سازی و سیستم', icon: 'hub' },
@@ -1225,10 +1225,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <label className="flex flex-col gap-1">
               <span className="font-semibold">کد اقتصادی</span>
               <input type="text" dir="ltr" value={company.economicCode} onChange={(e) => onUpdateCompany({ ...company, economicCode: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold">شناسه یکتای حافظه مالیاتی (مودیان)</span>
-              <input type="text" dir="ltr" value={company.moadianMemoryId} onChange={(e) => onUpdateCompany({ ...company, moadianMemoryId: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
               <span className="font-semibold">تلفن فروشنده</span>
@@ -2217,7 +2213,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     const perm = await Notification.requestPermission();
                     if (perm === 'granted') {
                       new Notification('بیلیون حساب', {
-                        body: 'اعلان‌های بومی سررسید چک‌ها و سامانه مودیان فعال است.',
+                        body: 'اعلان‌های بومی سررسید چک‌ها و عملیات حسابداری فعال است.',
                       });
                       onUpdateUserPrefs({ ...userPrefs, nativeNotificationsEnabled: true });
                       onNotify('اعلان تستی بومی ارسال شد.');

@@ -35,6 +35,7 @@ import {
   getStockByWarehouse,
   transferInventoryBetweenWarehouses,
 } from '../../core/services/holooCorporateEngine';
+import type { ProductCategoryNode, SerialLotRecord } from '../../core/services/enterprisePlusStore';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
@@ -58,6 +59,9 @@ interface InventoryWorkspaceProps {
   onBulkImportItems: (items: InventoryItem[]) => void;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
   onOpenVoiceAssistant?: () => void;
+  productImages?: Record<string, string>;
+  serialLots?: SerialLotRecord[];
+  categories?: ProductCategoryNode[];
 }
 
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
@@ -72,6 +76,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onBulkImportItems,
   onBulkAdjustPrices,
   onOpenVoiceAssistant,
+  productImages = {},
+  serialLots = [],
 }) => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('همه');
@@ -537,8 +543,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                           <div className="font-bold text-light-on-surface dark:text-dark-on-surface truncate">
                             {item.name}
                           </div>
-                          <div className="text-[11px] font-mono text-light-on-surface-variant" dir="ltr">
-                            {item.sku} · {item.lotNumber}
+                          <div className="text-[11px] font-mono text-light-on-surface-variant flex items-center gap-1.5" dir="ltr">
+                            {productImages[item.sku] && (
+                              <img src={productImages[item.sku]} alt={item.name} className="w-6 h-6 rounded object-cover border border-light-outline-variant shrink-0" />
+                            )}
+                            <span>{item.sku} · {item.lotNumber}</span>
+                            {serialLots.some((s) => s.sku === item.sku) && (
+                              <span className="text-[10px] text-sky-600 dark:text-sky-400">
+                                ({toPersianDigits(serialLots.filter((s) => s.sku === item.sku).length)} SN)
+                              </span>
+                            )}
                           </div>
                         </div>
                         <span

@@ -1,11 +1,13 @@
 import {
   getTodayShamsi,
   normalizeDigitsToAscii,
+  normalizeFuzzyText,
   toPersianDigits,
 } from '../domain/accountingData';
 import {
   isShamsiDateLocked,
   normalizeShamsiDatePadded,
+  parseShamsiParts,
 } from '../domain/accountingPrimitives';
 import type {
   CashAccountKind,
@@ -625,14 +627,22 @@ export function buildPartyStatement(params: {
   } = params;
   const fromNorm = fromDate ? normalizeShamsiDatePadded(fromDate) : '';
   const toNorm = toDate ? normalizeShamsiDatePadded(toDate) : '';
-  const partyNameTrim = party.name.trim();
+  const partyNameNorm = normalizeFuzzyText(party.name);
+  const partyCodeNorm = normalizeDigitsToAscii(party.code || '').trim().toLowerCase();
+
+  const matchesParty = (nameRaw?: string, codeRaw?: string): boolean => {
+    const c = normalizeDigitsToAscii(codeRaw || '').trim().toLowerCase();
+    if (partyCodeNorm && c && c === partyCodeNorm) return true;
+    const n = normalizeFuzzyText(nameRaw || '');
+    return Boolean(partyNameNorm && n && n === partyNameNorm);
+  };
 
   const rawEvents: Array<{ date: string; docNumber: string; source: 'invoice' | 'journal'; description: string; debit: number; credit: number }> = [];
 
   if (!glOnly) {
     for (const inv of invoices) {
       if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
-      if (inv.partyName.trim() !== partyNameTrim) continue;
+      if (!matchesParty(inv.partyName, inv.partyCode)) continue;
       const isSale = inv.invoiceType === 'sale';
       const isSaleReturn = inv.invoiceType === 'sale_return';
       const isPurchase = inv.invoiceType === 'purchase';
@@ -664,7 +674,7 @@ export function buildPartyStatement(params: {
     if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
       for (const line of j.lineItems) {
         const lineParty = (line.partyName || j.partyName || '').trim();
-        if (lineParty !== partyNameTrim) continue;
+        if (!matchesParty(lineParty, undefined)) continue;
         const code = normalizeDigitsToAscii(line.accountCode || '').trim();
         if (
           code === '10401' ||
@@ -680,6 +690,22 @@ export function buildPartyStatement(params: {
             credit: Math.round(line.credit || 0),
           });
         }
+      }
+    } else if (matchesParty(j.partyName, undefined)) {
+      const code = normalizeDigitsToAscii(j.accountCode || '').trim();
+      if (
+        code === '10401' ||
+        code === '30101' ||
+        (glOnly && (code === '10402' || code === '30601' || code === '30402'))
+      ) {
+        rawEvents.push({
+          date: j.date,
+          docNumber: j.docNumber,
+          source: 'journal',
+          description: j.description,
+          debit: Math.round(j.debit || 0),
+          credit: Math.round(j.credit || 0),
+        });
       }
     }
   }
@@ -742,3 +768,125 @@ export function buildPartyStatement(params: {
     rows,
   };
 }
+
+/* ============================================================================
+ * 8. WEIGHTED AVERAGE MATURITY CALCULATOR (رأس‌گیری چک و فاکتور)
+ * ============================================================================ */
+
+function isJalaliLeapYear(jy: number): boolean {
+  const mod = jy % 33;
+  return mod === 1 || mod === 5 || mod === 9 || mod === 13 || mod === 17 || mod === 22 || mod === 26 || mod === 30;
+}
+
+function jalaliMonthDays(jy: number, jm: number): number {
+  if (jm <= 6) return 31;
+  if (jm <= 11) return 30;
+  return isJalaliLeapYear(jy) ? 30 : 29;
+}
+
+function jalaliToAbsoluteDay(dateStr: string): number {
+  const { year, month, day } = parseShamsiParts(dateStr);
+  let total = 0;
+  for (let y = 1300; y < year; y += 1) {
+    total += isJalaliLeapYear(y) ? 366 : 365;
+  }
+  for (let m = 1; m < month; m += 1) {
+    total += jalaliMonthDays(year, m);
+  }
+  return total + day;
+}
+
+function absoluteDayToJalali(absDay: number): string {
+  let rem = Math.max(1, Math.round(absDay));
+  let year = 1300;
+  while (true) {
+    const daysInYear = isJalaliLeapYear(year) ? 366 : 365;
+    if (rem <= daysInYear) break;
+    rem -= daysInYear;
+    year += 1;
+  }
+  let month = 1;
+  while (month <= 12) {
+    const dim = jalaliMonthDays(year, month);
+    if (rem <= dim) break;
+    rem -= dim;
+    month += 1;
+  }
+  return `${String(year).padStart(4, '0')}/${String(month).padStart(2, '0')}/${String(rem).padStart(2, '0')}`;
+}
+
+export interface MaturityLineInput {
+  id: string;
+  label: string;
+  dueDate: string;
+  amountIrr: number;
+}
+
+export interface MaturityLineResult extends MaturityLineInput {
+  daysFromBase: number;
+  weightedProduct: number;
+}
+
+export interface AverageMaturityResult {
+  baseDateShamsi: string;
+  totalAmountIrr: number;
+  avgDaysFromBase: number;
+  avgMonthsFromBase: number;
+  averageDueDateShamsi: string;
+  monthlyProfitRatePct: number;
+  estimatedInterestIrr: number;
+  lines: MaturityLineResult[];
+}
+
+export function computeChequesAverageMaturity(params: {
+  items: MaturityLineInput[];
+  baseDateShamsi?: string;
+  monthlyProfitRatePct?: number;
+}): AverageMaturityResult {
+  const baseDateShamsi = normalizeShamsiDatePadded(params.baseDateShamsi || getTodayShamsi());
+  const monthlyProfitRatePct = Math.max(0, Number(params.monthlyProfitRatePct) || 0);
+  const baseAbs = jalaliToAbsoluteDay(baseDateShamsi);
+
+  let totalAmountIrr = 0;
+  let weightedSum = 0;
+  const lines: MaturityLineResult[] = [];
+
+  for (const item of params.items) {
+    const amt = Math.max(0, Math.round(Number(item.amountIrr) || 0));
+    if (amt <= 0) continue;
+    const dueNorm = normalizeShamsiDatePadded(item.dueDate || baseDateShamsi);
+    const daysFromBase = jalaliToAbsoluteDay(dueNorm) - baseAbs;
+    const weightedProduct = amt * daysFromBase;
+    totalAmountIrr += amt;
+    weightedSum += weightedProduct;
+    lines.push({
+      id: item.id,
+      label: item.label,
+      dueDate: dueNorm,
+      amountIrr: amt,
+      daysFromBase,
+      weightedProduct,
+    });
+  }
+
+  const avgDaysFromBase = totalAmountIrr > 0 ? weightedSum / totalAmountIrr : 0;
+  const avgDaysRounded = Math.round(avgDaysFromBase * 100) / 100;
+  const avgMonthsFromBase = Math.round((avgDaysFromBase / 30) * 100) / 100;
+  const averageDueDateShamsi = absoluteDayToJalali(baseAbs + Math.round(avgDaysFromBase));
+  const estimatedInterestIrr =
+    totalAmountIrr > 0 && monthlyProfitRatePct > 0
+      ? Math.round(totalAmountIrr * (monthlyProfitRatePct / 100) * (avgDaysFromBase / 30))
+      : 0;
+
+  return {
+    baseDateShamsi,
+    totalAmountIrr,
+    avgDaysFromBase: avgDaysRounded,
+    avgMonthsFromBase,
+    averageDueDateShamsi,
+    monthlyProfitRatePct,
+    estimatedInterestIrr,
+    lines,
+  };
+}
+

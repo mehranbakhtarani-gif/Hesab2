@@ -3,7 +3,6 @@ import {
   BankLoanRecord,
   BomFormulaRecord,
   ChequeItem,
-  CompanySettings,
   CostCenterRecord,
   CurrencyUnit,
   DyeLotRecord,
@@ -16,7 +15,6 @@ import {
   InvoiceRecord,
   JournalEntry,
   LocalAiModelConfig,
-  MoadianPatternKey,
   NavTab,
   PartyRecord,
   PettyCashFund,
@@ -59,6 +57,7 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
     'finance-ops',
     'warehouse-crm',
     'studio',
+    'enterprise-suite',
     'settings',
   ],
   cfo: [
@@ -77,6 +76,7 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
     'finance-ops',
     'warehouse-crm',
     'studio',
+    'enterprise-suite',
     'settings',
   ],
   warehouse: [
@@ -166,16 +166,6 @@ export const PRICE_TIER_LABELS: Record<PriceTierKey, string> = {
   vip: 'قیمت مشتریان ویژه (VIP)',
 };
 
-export const MOADIAN_PATTERN_LABELS: Record<MoadianPatternKey, { code: number; label: string }> = {
-  '1_sale': { code: 1, label: 'الگوی اول — فروش کالا و خدمات' },
-  '2_currency': { code: 2, label: 'الگوی دوم — فروش ارز' },
-  '3_gold': { code: 3, label: 'الگوی سوم — طلا، جواهر و پلاتین' },
-  '4_contract': { code: 4, label: 'الگوی چهارم — قرارداد پیمانکاری' },
-  '5_utility': { code: 5, label: 'الگوی پنجم — قبوض خدماتی' },
-  '6_airfare': { code: 6, label: 'الگوی ششم — بلیط هواپیما' },
-  '7_export': { code: 7, label: 'الگوی هفتم — صادرات گمرکی' },
-};
-
 export const PRIMARY_NAV_ITEMS: { id: NavTab; label: string; icon: string }[] = [
   { id: 'overview', label: 'داشبورد', icon: 'dashboard' },
   { id: 'parties', label: 'طرف حساب‌ها', icon: 'groups' },
@@ -195,6 +185,7 @@ export const SECONDARY_NAV_ITEMS: { id: NavTab; label: string; icon: string; des
   { id: 'finance-ops', label: 'عملیات خزانه و وام', icon: 'account_balance', desc: 'تنخواه، اسناد تکرارشونده، وام و سال مالی' },
   { id: 'warehouse-crm', label: 'تولید، لات رنگ و اقساط', icon: 'precision_manufacturing', desc: 'لات رنگرزی، حواله انبار، فرمول BOM و اقساط' },
   { id: 'studio', label: 'استودیو سربرگ و چاپ', icon: 'palette', desc: 'سربرگ اختصاصی، لوگو و طراحی برگه چاپ' },
+  { id: 'enterprise-suite', label: 'پیمانکاری، کارتابل و پیامک', icon: 'apps', desc: 'پیمانکاری، سفارش فروش، امانی، انبارگردانی، کدینگ ۳سطحی، سفته، سخت‌افزار و پیامک واقعی' },
   { id: 'settings', label: 'تنظیمات و امکانات', icon: 'settings', desc: 'مشخصات مجموعه، سال مالی، بکاپ محلی، همگام‌سازی ۳ دستگاه' },
 ];
 
@@ -621,152 +612,8 @@ export function calculateIranPayrollItem(emp: EmployeeRecord): {
   };
 }
 
-function safeCsvVal(v: string | number): string {
-  const s = String(v);
-  const escaped = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${escaped.replace(/"/g, '""')}"`;
-}
-
-export function buildTaminDskFiles(
-  employees: EmployeeRecord[],
-  company: CompanySettings,
-  monthLabel: string
-): { karFile: string; worFile: string } {
-  const active = employees.filter((e) => e.active);
-  let totalGross = 0;
-  let totalEmpIns = 0;
-  let totalCompIns = 0;
-
-  const worLines = active.map((emp, idx) => {
-    const calc = calculateIranPayrollItem(emp);
-    totalGross += calc.grossPayIrr;
-    totalEmpIns += calc.employeeInsuranceIrr;
-    totalCompIns += calc.employerInsuranceIrr;
-    return [
-      idx + 1,
-      safeCsvVal(emp.personnelCode),
-      safeCsvVal(emp.fullName),
-      safeCsvVal(emp.nationalId),
-      safeCsvVal(emp.department),
-      30,
-      calc.grossPayIrr,
-      calc.employeeInsuranceIrr,
-      calc.employerInsuranceIrr,
-      calc.employeeInsuranceIrr + calc.employerInsuranceIrr,
-    ].join(',');
-  });
-
-  const karHeader =
-    'WORKSHOP_NAME,NATIONAL_ID,FISCAL_YEAR,PERIOD,EMPLOYEE_COUNT,TOTAL_GROSS_IRR,EMP_INS_7PCT,COMP_INS_23PCT,TOTAL_TAMIN_30PCT';
-  const karRow = [
-    safeCsvVal(company.companyName),
-    safeCsvVal(company.nationalId),
-    safeCsvVal(company.fiscalYear),
-    safeCsvVal(monthLabel),
-    active.length,
-    totalGross,
-    totalEmpIns,
-    totalCompIns,
-    totalEmpIns + totalCompIns,
-  ].join(',');
-
-  const worHeader =
-    'ROW,PERSONNEL_CODE,FULL_NAME,NATIONAL_ID,DEPARTMENT,WORK_DAYS,GROSS_WAGE_IRR,EMP_7PCT_IRR,COMP_23PCT_IRR,TOTAL_INS_IRR';
-
-  return {
-    karFile: `\uFEFF${karHeader}\n${karRow}`,
-    worFile: `\uFEFF${worHeader}\n${worLines.join('\n')}`,
-  };
-}
-
-export function buildTtmsSalaryCsv(
-  employees: EmployeeRecord[],
-  company: CompanySettings,
-  monthLabel: string
-): string {
-  const active = employees.filter((e) => e.active);
-  const header =
-    'COMPANY,ECONOMIC_CODE,PERIOD,PERSONNEL_CODE,FULL_NAME,NATIONAL_ID,GROSS_SALARY_IRR,INSURANCE_DEDUCTION_IRR,TAXABLE_INCOME_IRR,SALARY_TAX_IRR,NET_PAYABLE_IRR';
-  const lines = active.map((emp) => {
-    const calc = calculateIranPayrollItem(emp);
-    return [
-      safeCsvVal(company.companyName),
-      safeCsvVal(company.economicCode),
-      safeCsvVal(monthLabel),
-      safeCsvVal(emp.personnelCode),
-      safeCsvVal(emp.fullName),
-      safeCsvVal(emp.nationalId),
-      calc.grossPayIrr,
-      calc.employeeInsuranceIrr,
-      calc.taxableIncomeIrr,
-      calc.incomeTaxIrr,
-      calc.netPayIrr,
-    ].join(',');
-  });
-  return `\uFEFF${header}\n${lines.join('\n')}`;
-}
-
-export function buildMoadianInvoiceJson(
-  invoice: InvoiceRecord,
-  company: CompanySettings,
-  party?: PartyRecord
-): string {
-  const cleanId = (invoice.moadianTaxId || '').trim().toUpperCase();
-  const baseHex = `${company.economicCode}${invoice.invoiceNumber}`.replace(/[^A-Z0-9]/gi, '').padEnd(16, '0').slice(0, 16);
-  const taxid = cleanId.length >= 20 ? cleanId.slice(0, 22).padEnd(22, '0') : `${company.moadianMemoryId.slice(0, 6)}${baseHex}`.toUpperCase().slice(0, 22);
-  const ins =
-    invoice.status === 'ابطال‌شده'
-      ? 3
-      : invoice.invoiceType === 'sale_return' || invoice.invoiceType === 'purchase_return'
-      ? 4
-      : 1;
-  const setm =
-    invoice.creditAmount > 0 && invoice.paidAmount > 0
-      ? 3
-      : invoice.creditAmount > 0
-      ? 2
-      : 1;
-
-  const payload = {
-    schema: 'IR-MOADIAN-TPIS-V2',
-    generatedAt: new Date().toISOString(),
-    header: {
-      taxid,
-      indatim: invoice.date,
-      inty: invoice.moadianType === 'type2' ? 2 : 1,
-      inno: invoice.invoiceNumber,
-      inp: invoice.moadianPattern ? MOADIAN_PATTERN_LABELS[invoice.moadianPattern].code : 1,
-      ins,
-      tins: company.economicCode,
-      tinb: party?.economicCode || invoice.partyNationalId || '',
-      tob: party?.partyType === 'broker' ? 1 : 2,
-      tprdis: invoice.subtotal,
-      tdis: invoice.discountAmount,
-      tadis: Math.max(0, invoice.subtotal - invoice.discountAmount),
-      tvam: invoice.vatAmount,
-      tbill: invoice.amount,
-      setm,
-      cap: invoice.paidAmount,
-      insp: invoice.creditAmount,
-    },
-    body: invoice.items.map((it) => ({
-      sstid: it.sku,
-      sstt: it.productName,
-      am: it.quantity,
-      mu: it.unit,
-      fee: it.unitPrice,
-      prdis: Math.round(it.quantity * it.unitPrice),
-      dis: Math.round((it.quantity * it.unitPrice * it.discountPct) / 100),
-      vra: it.vatPct,
-      vam: Math.round(((it.quantity * it.unitPrice * (1 - it.discountPct / 100)) * it.vatPct) / 100),
-      tsstam: it.lineTotal,
-    })),
-  };
-  return JSON.stringify(payload, null, 2);
-}
-
 /* ============================================================================
- * ADVANCED ACCOUNTING REPORT BUILDERS (14 Reports + Drill-down + Audit)
+ * ADVANCED ACCOUNTING REPORT BUILDERS
  * ============================================================================ */
 
 export interface PartyBalanceSummary {
@@ -775,6 +622,7 @@ export interface PartyBalanceSummary {
   totalPurchasesIrr: number;
   openReceivableIrr: number;
   openPayableIrr: number;
+  journalDeltaIrr: number; // manual/treasury journal entries on 10401/30101 (excluding sale/purchase auto-vouchers)
   netBalanceIrr: number; // positive = debtor (بدهکار), negative = creditor (بستانکار)
   overCreditLimit: boolean;
   invoiceCount: number;
@@ -784,32 +632,76 @@ export type PartySummary = PartyBalanceSummary;
 
 export function computePartySummaries(
   parties: PartyRecord[],
-  invoices: InvoiceRecord[]
+  invoices: InvoiceRecord[],
+  journals: JournalEntry[] = []
 ): PartyBalanceSummary[] {
+  const manualJournalLines: Array<{ partyNameNorm: string; accountCode: string; delta: number }> = [];
+  for (const j of journals) {
+    if (j.status === 'پیش‌نویس') continue;
+    if (j.voucherType === 'فروش' || j.voucherType === 'خرید') continue;
+    if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
+      for (const line of j.lineItems) {
+        const code = normalizeDigitsToAscii(line.accountCode || '').trim();
+        if (code !== '10401' && code !== '30101') continue;
+        const pNorm = normalizeFuzzyText(line.partyName || j.partyName || '');
+        if (!pNorm) continue;
+        manualJournalLines.push({
+          partyNameNorm: pNorm,
+          accountCode: code,
+          delta: Math.round(Number(line.debit) || 0) - Math.round(Number(line.credit) || 0),
+        });
+      }
+    } else {
+      const code = normalizeDigitsToAscii(j.accountCode || '').trim();
+      if (code !== '10401' && code !== '30101') continue;
+      const pNorm = normalizeFuzzyText(j.partyName || '');
+      if (!pNorm) continue;
+      manualJournalLines.push({
+        partyNameNorm: pNorm,
+        accountCode: code,
+        delta: Math.round(Number(j.debit) || 0) - Math.round(Number(j.credit) || 0),
+      });
+    }
+  }
+
   return parties.map((party) => {
-    const matched = invoices.filter(
-      (inv) =>
-        inv.status !== 'ابطال‌شده' &&
-        (inv.partyCode === party.code ||
-          normalizeFuzzyText(inv.partyName) === normalizeFuzzyText(party.name))
-    );
+    const partyNameNorm = normalizeFuzzyText(party.name);
+    const partyCodeNorm = normalizeDigitsToAscii(party.code || '').trim().toLowerCase();
+    const matched = invoices.filter((inv) => {
+      if (inv.status === 'ابطال‌شده') return false;
+      const invCode = normalizeDigitsToAscii(inv.partyCode || '').trim().toLowerCase();
+      if (partyCodeNorm && invCode && invCode === partyCodeNorm) return true;
+      return Boolean(partyNameNorm && normalizeFuzzyText(inv.partyName) === partyNameNorm);
+    });
     let totalSalesIrr = 0;
     let totalPurchasesIrr = 0;
     let openReceivableIrr = 0;
     let openPayableIrr = 0;
 
     for (const inv of matched) {
-      if (inv.invoiceType === 'sale' || inv.invoiceType === 'proforma') {
+      if (inv.invoiceType === 'sale') {
         totalSalesIrr += inv.amount;
-        if (inv.invoiceType === 'sale') openReceivableIrr += inv.creditAmount;
+        openReceivableIrr += inv.creditAmount;
       } else if (inv.invoiceType === 'purchase') {
         totalPurchasesIrr += inv.amount;
         openPayableIrr += inv.creditAmount;
       } else if (inv.invoiceType === 'sale_return') {
-        openReceivableIrr = Math.max(0, openReceivableIrr - inv.amount);
+        openReceivableIrr -= inv.amount;
+      } else if (inv.invoiceType === 'purchase_return') {
+        openPayableIrr -= inv.amount;
       }
     }
-    const netBalanceIrr = party.openingBalance + openReceivableIrr - openPayableIrr;
+
+    let journalDeltaIrr = 0;
+    if (partyNameNorm) {
+      for (const ml of manualJournalLines) {
+        if (ml.partyNameNorm === partyNameNorm) {
+          journalDeltaIrr += ml.delta;
+        }
+      }
+    }
+
+    const netBalanceIrr = party.openingBalance + openReceivableIrr - openPayableIrr + journalDeltaIrr;
     const overCreditLimit = party.creditLimit > 0 && netBalanceIrr > party.creditLimit;
 
     return {
@@ -818,6 +710,7 @@ export function computePartySummaries(
       totalPurchasesIrr,
       openReceivableIrr,
       openPayableIrr,
+      journalDeltaIrr,
       netBalanceIrr,
       overCreditLimit,
       invoiceCount: matched.length,
@@ -830,6 +723,8 @@ export interface MoroorRow {
   title: string;
   level: 'group' | 'kol' | 'moein' | 'tafsili';
   group: string;
+  openingDebit: number;
+  openingCredit: number;
   turnoverDebit: number;
   turnoverCredit: number;
   closingDebit: number;
@@ -855,6 +750,8 @@ export function computeAccountReview(
 
   return targetNodes.map((node) => {
     // Sum all trial rows whose code starts with node.code
+    let openingDebit = 0;
+    let openingCredit = 0;
     let turnoverDebit = 0;
     let turnoverCredit = 0;
     let closingDebit = 0;
@@ -862,6 +759,8 @@ export function computeAccountReview(
 
     for (const r of trialRows) {
       if (r.code.startsWith(node.code)) {
+        openingDebit += r.openingDebit;
+        openingCredit += r.openingCredit;
         turnoverDebit += r.turnoverDebit;
         turnoverCredit += r.turnoverCredit;
         closingDebit += r.closingDebit;
@@ -874,63 +773,14 @@ export function computeAccountReview(
       title: node.title,
       level: node.level,
       group: node.group,
+      openingDebit,
+      openingCredit,
       turnoverDebit,
       turnoverCredit,
       closingDebit,
       closingCredit,
     };
   });
-}
-
-export interface Seasonal169Row {
-  partyName: string;
-  economicCode: string;
-  nationalId: string;
-  roleType: 'فروش (خریدار)' | 'خرید (فروشنده)';
-  invoiceCount: number;
-  netAmountIrr: number;
-  vatAmountIrr: number;
-  grandTotalIrr: number;
-}
-
-export function computeSeasonal169Report(
-  invoices: InvoiceRecord[],
-  parties: PartyRecord[],
-  dateRange?: { dateFrom?: string; dateTo?: string }
-): Seasonal169Row[] {
-  const map = new Map<string, Seasonal169Row>();
-  for (const inv of invoices) {
-    if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
-    if (
-      dateRange &&
-      (dateRange.dateFrom || dateRange.dateTo) &&
-      !isDateInShamsiRange(inv.date, dateRange.dateFrom, dateRange.dateTo)
-    ) {
-      continue;
-    }
-    const isPurchase = inv.invoiceType === 'purchase' || inv.invoiceType === 'purchase_return';
-    const sign = inv.invoiceType === 'sale_return' || inv.invoiceType === 'purchase_return' ? -1 : 1;
-    const key = `${inv.partyName}::${isPurchase ? 'P' : 'S'}`;
-    const party = parties.find(
-      (p) => p.code === inv.partyCode || normalizeFuzzyText(p.name) === normalizeFuzzyText(inv.partyName)
-    );
-    const existing = map.get(key) ?? {
-      partyName: inv.partyName,
-      economicCode: party?.economicCode || 'ثبت‌نشده',
-      nationalId: party?.nationalId || inv.partyNationalId || 'ثبت‌نشده',
-      roleType: isPurchase ? 'خرید (فروشنده)' : 'فروش (خریدار)',
-      invoiceCount: 0,
-      netAmountIrr: 0,
-      vatAmountIrr: 0,
-      grandTotalIrr: 0,
-    };
-    existing.invoiceCount += 1;
-    existing.netAmountIrr += sign * Math.max(0, inv.subtotal - inv.discountAmount);
-    existing.vatAmountIrr += sign * inv.vatAmount;
-    existing.grandTotalIrr += sign * inv.amount;
-    map.set(key, existing);
-  }
-  return Array.from(map.values()).sort((a, b) => Math.abs(b.grandTotalIrr) - Math.abs(a.grandTotalIrr));
 }
 
 export interface CashFlowSection {
@@ -1097,7 +947,7 @@ export function computeAbcProductAnalysis(
 export interface AuditControlCheck {
   id: string;
   title: string;
-  category: 'توازن اسناد' | 'انبار و بهای تمام‌شده' | 'مودیان و مالیات' | 'خزانه و طرف‌حساب';
+  category: 'توازن اسناد' | 'انبار و بهای تمام‌شده' | 'خزانه و طرف‌حساب';
   status: 'pass' | 'warning' | 'error';
   count: number;
   details: string;
@@ -1122,10 +972,10 @@ export function runEnterpriseAuditChecks(params: {
   const lowStock = inventory.filter((i) => i.qtyOnHand <= i.reorderPoint);
   const dueCheques = cheques.filter((c) => c.status === 'سررسید نزدیک');
   const overdueInvoices = invoices.filter((i) => i.daysOverdue > 30 && i.creditAmount > 0);
-  const missingTaxSerial = invoices.filter(
-    (i) => i.invoiceType === 'sale' && i.status !== 'پیش‌نویس' && !i.moadianTaxId
+  const missingInvoiceNumber = invoices.filter(
+    (i) => i.invoiceType === 'sale' && i.status !== 'پیش‌نویس' && !i.invoiceNumber.trim()
   );
-  const partyMissingEco = parties.filter((p) => !p.economicCode || p.economicCode.length < 10);
+  const partyMissingPhone = parties.filter((p) => !p.phone || p.phone.trim().length < 7);
   const partySummaries = computePartySummaries(parties, invoices);
   const overLimitCount = partySummaries.filter((ps) => ps.overCreditLimit).length;
 
@@ -1153,14 +1003,14 @@ export function runEnterpriseAuditChecks(params: {
     },
     {
       id: 'chk-3',
-      title: 'کنترل پیوستگی شماره سریال فاکتورها و مودیان',
-      category: 'مودیان و مالیات',
-      status: missingTaxSerial.length > 0 ? 'warning' : 'pass',
-      count: missingTaxSerial.length,
+      title: 'کنترل پیوستگی شماره فاکتورهای فروش',
+      category: 'توازن اسناد',
+      status: missingInvoiceNumber.length > 0 ? 'warning' : 'pass',
+      count: missingInvoiceNumber.length,
       details:
-        missingTaxSerial.length === 0
-          ? 'تمام فاکتورهای فروش رسمی دارای شناسه یکتای ۲۲ رقمی مودیان هستند.'
-          : `${toPersianDigits(missingTaxSerial.length)} فاکتور فاقد شناسه یکتای مودیان است.`,
+        missingInvoiceNumber.length === 0
+          ? 'تمام فاکتورهای فروش ثبت‌شده دارای شماره پیوسته هستند.'
+          : `${toPersianDigits(missingInvoiceNumber.length)} فاکتور فاقد شماره است.`,
       targetTab: 'invoices',
     },
     {
@@ -1192,14 +1042,14 @@ export function runEnterpriseAuditChecks(params: {
     },
     {
       id: 'chk-7',
-      title: 'کد اقتصادی و شناسه ملی طرف‌حساب‌ها (ماده ۱۶۹)',
-      category: 'مودیان و مالیات',
-      status: partyMissingEco.length > 0 ? 'warning' : 'pass',
-      count: partyMissingEco.length,
+      title: 'تکمیل شماره تماس طرف‌حساب‌ها (برای پیامک)',
+      category: 'خزانه و طرف‌حساب',
+      status: partyMissingPhone.length > 0 ? 'warning' : 'pass',
+      count: partyMissingPhone.length,
       details:
-        partyMissingEco.length === 0
-          ? 'مشخصات مالیاتی تمام طرف‌حساب‌ها برای گزارش فصلی کامل است.'
-          : `${toPersianDigits(partyMissingEco.length)} طرف‌حساب فاقد کد اقتصادی کامل است.`,
+        partyMissingPhone.length === 0
+          ? 'شماره تماس تمام طرف‌حساب‌ها جهت ارسال پیامک کامل است.'
+          : `${toPersianDigits(partyMissingPhone.length)} طرف‌حساب فاقد شماره تماس کامل است.`,
       targetTab: 'parties',
     },
     {
@@ -1593,7 +1443,7 @@ export function parseOfflineAiAppCommands(
       { tab: 'invoices', pattern: /(فاکتور|فروش و خرید|صورتحساب)/, label: 'کالا و فاکتورها' },
       { tab: 'assets', pattern: /(امور مالی|خزانه|چک|صیاد|بانک|صندوق|دارایی)/, label: 'امور مالی و خزانه' },
       { tab: 'ledger', pattern: /(دفتر روزنامه|اسناد حسابداری|عملیات حسابداری|کل و معین)/, label: 'دفتر روزنامه و اسناد' },
-      { tab: 'reports', pattern: /(گزارش|تراز|سود و زیان|فصلی ۱۶۹|فصلی 169)/, label: 'مرکز گزارش‌های مالی' },
+      { tab: 'reports', pattern: /(گزارش|تراز|سود و زیان)/, label: 'مرکز گزارش‌های مالی' },
       { tab: 'accounts', pattern: /(کدینگ|درخت حساب|سرفصل)/, label: 'کدینگ حساب‌ها' },
       { tab: 'currencies', pattern: /(ارز|تسعیر|دلار|یورو)/, label: 'ارز و تسعیر' },
       { tab: 'audit', pattern: /(حسابرسی|ممیزی|کنترل داخلی)/, label: 'حسابرسی و کنترل' },
@@ -1665,7 +1515,7 @@ export function runLocalCopilotQuery(params: {
         `📊 **گزارش وضعیت جامع سامانه بیلیون حساب (${getTodayShamsi()}):**`,
         `• اسناد حسابداری: ${toPersianDigits(journals.length)} سند ثبت‌شده (${toPersianDigits(draftsCount)} سند پیش‌نویس آماده قطعی‌سازی)`,
         `• فروش و مطالبات: مجموع فروش ${formatCompactRial(totalSales, currencyUnit)} | مانده دریافتنی باز ${formatCompactRial(openReceivables, currencyUnit)}`,
-        `• مالیات ارزش افزوده مودیان: ${formatMoney(totalVat, currencyUnit)}`,
+        `• جمع مالیات فاکتورها: ${formatMoney(totalVat, currencyUnit)}`,
         `• انبار مرکزی FIFO: ${toPersianDigits(inventory.length)} کالا (${toPersianDigits(lowStock.length)} قلم زیر نقطه سفارش)`,
         `• خزانه و چک‌ها: ${toPersianDigits(urgentCheques.length)} چک سررسید نزدیک نیازمند تامین نقدینگی.`,
       ].join('\n'),
@@ -1687,15 +1537,6 @@ export function runLocalCopilotQuery(params: {
           ? `📦 **وضعیت انبار FIFO:** در حال حاضر ${toPersianDigits(lowStock.length)} قلم کالا زیر نقطه سفارش است: ${names}. پیشنهاد می‌شود حواله تامین یا فاکتور خرید صادر کنید.`
           : '📦 تمام کالاهای انبار بالای نقطه سفارش هستند و ارزش موجودی با حساب ۱۰۵۰۱ تراز است.',
       actions: [{ type: 'navigate', module: 'inventory', label: 'مدیریت انبار FIFO' }],
-      commands,
-    };
-  }
-
-  if (/(مالیات|ارزش افزوده|مودیان|ماده 169|بیمه|دارایی|اظهارنامه)/.test(q)) {
-    return {
-      engineLabel: 'موتور بومی آفلاین (Local-SLM v3.0)',
-      reply: `🏛️ **خلاصه مودیان و مالیات:** مالیات بر ارزش افزوده فروش ثبت‌شده برابر با ${formatMoney(totalVat, currencyUnit)} است. خروجی‌های رسمی JSON مودیان، فایل فصلی ماده ۱۶۹، دیسکت بیمه DSK و فایل مالیات حقوق TTMS در بخش «گزارش‌های مالی» آماده دانلود هستند.`,
-      actions: [{ type: 'navigate', module: 'reports', label: 'مشاهده گزارش‌های مودیان و خروجی قانونی' }],
       commands,
     };
   }
@@ -1770,7 +1611,7 @@ export const DEFAULT_AI_MODELS: LocalAiModelConfig[] = [
     accuracyScore: 96,
     weight: 45,
     enabled: true,
-    description: 'بهینه‌شده برای تحلیل فاکتور، مودیان، ارزش افزوده و کدینگ معین',
+    description: 'بهینه‌شده برای تحلیل فاکتور، سود و زیان و کدینگ معین',
   },
   {
     id: 'phi-3.5-mini',

@@ -9,11 +9,10 @@ import {
 } from '../../core/domain/accountingData';
 import { findDefaultActiveShamsiMonth, shiftShamsiYearMonth } from '../../core/services/parityEngines';
 import {
-  EncryptedBackupMeta,
-  getLastEncryptedBackupMeta,
-  hasRealStoreStarted,
+  dismissFreshStoreOpeningCard,
   loadStored,
   saveStored,
+  shouldShowFreshStoreOpeningCard,
 } from '../../core/storage/localStorage';
 import {
   BankTransaction,
@@ -29,8 +28,6 @@ import {
   UserRole,
 } from '../../core/domain/types';
 import { ViewportPopover } from '../components/ViewportPopover';
-import { useSyncEngine } from '../../hooks/useSyncEngine';
-import { getSyncDeviceInfo, SYNC_DEVICES } from '../../core/sync/types';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -46,8 +43,6 @@ interface OverviewWorkspaceProps {
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
-  onOpenSyncSettings?: () => void;
-  onOpenEncryptedBackup?: () => void;
   onOpenQuickCashflow?: (kind?: SimpleCashflowKind) => void;
   onOpenFreshStoreWizard?: () => void;
 }
@@ -102,22 +97,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   onSelectAccount,
   onOpenNewJournal,
   onOpenReconcile,
-  onOpenSyncSettings,
-  onOpenEncryptedBackup,
   onOpenQuickCashflow,
   onOpenFreshStoreWizard,
 }) => {
-  const {
-    snapshot: syncSnapshot,
-    selectDevice,
-    checkAndSyncLive,
-    syncWithSupabase,
-  } = useSyncEngine();
-  const [syncChecking, setSyncChecking] = useState(false);
-  const [encryptedBackupMeta, setEncryptedBackupMeta] = useState<EncryptedBackupMeta | null>(() =>
-    getLastEncryptedBackupMeta()
+  const [showFreshStoreCard, setShowFreshStoreCard] = useState<boolean>(() =>
+    shouldShowFreshStoreOpeningCard()
   );
-  const [realStoreStarted, setRealStoreStarted] = useState<boolean>(() => hasRealStoreStarted());
   const [cashflowId, setCashflowId] = useState<'inflow' | 'outflow' | 'net'>('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
   const [selectedDayIdx, setSelectedDayIdx] = useState(4);
@@ -142,7 +127,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   };
   const DEFAULT_CARD_VISIBILITY = {
-    liveSync: true,
     riskAlerts: true,
     kpis: true,
     ledgers: true,
@@ -170,15 +154,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         ...loadStored<Partial<typeof DEFAULT_CARD_VISIBILITY>>('bh_overview_cards', {}),
       });
     };
-    const onEncryptedUpdated = () => setEncryptedBackupMeta(getLastEncryptedBackupMeta());
-    const onRealStoreStarted = () => setRealStoreStarted(hasRealStoreStarted());
+    const onRealStoreStateChanged = () => setShowFreshStoreCard(shouldShowFreshStoreOpeningCard());
     window.addEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
-    window.addEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
-    window.addEventListener('bh-real-store-started', onRealStoreStarted);
+    window.addEventListener('bh-real-store-started', onRealStoreStateChanged);
     return () => {
       window.removeEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
-      window.removeEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
-      window.removeEventListener('bh-real-store-started', onRealStoreStarted);
+      window.removeEventListener('bh-real-store-started', onRealStoreStateChanged);
     };
   }, []);
 
@@ -308,257 +289,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     metrics.dueDateHeatmap.days.find((d) => d.items.length > 0) ??
     null;
 
-  const activeSyncDevice = syncSnapshot.deviceId ? getSyncDeviceInfo(syncSnapshot.deviceId) : null;
-  const supaActive = syncSnapshot.modes.supabaseEnabled && syncSnapshot.supabase.configured;
-  const supaOnline = supaActive && syncSnapshot.supabase.status === 'online';
-  const supaSyncing = supaActive && syncSnapshot.supabase.status === 'syncing';
-  const supaError = supaActive && syncSnapshot.supabase.status === 'error';
-  const p2pOnline = syncSnapshot.modes.p2pEnabled && syncSnapshot.p2p.status === 'online';
-  const formatLiveTimeFa = (iso: string | null) => {
-    if (!iso) return 'هم‌اکنون';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return 'هم‌اکنون';
-    return toPersianDigits(
-      d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    );
-  };
-
   return (
     <div className="flex flex-col gap-3">
-      {/* Live Database & Cloud Sync Telemetry Bar */}
-      {cardVisibility.liveSync && (
-        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 sm:p-3.5 glass-bento flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  supaSyncing || syncChecking
-                    ? 'bg-sky-500 animate-pulse'
-                    : supaOnline || p2pOnline || syncSnapshot.indexedDbReady
-                    ? 'bg-emerald-500 live-dot-success'
-                    : supaError
-                    ? 'bg-rose-500'
-                    : 'bg-amber-500'
-                }`}
-                aria-hidden="true"
-              />
-              <h2 className="font-title text-[13px] sm:text-[13.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
-                وضعیت زنده پایگاه داده و همگام‌سازی (Live Telemetry)
-              </h2>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                <Icon
-                  name={syncSnapshot.deviceId === 'shop-laptop' ? 'laptop_mac' : 'smartphone'}
-                  className="w-[13px] h-[13px]"
-                  aria-hidden="true"
-                />
-                {activeSyncDevice ? activeSyncDevice.labelFa : 'انتخاب دستگاه'}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {SYNC_DEVICES.map((dev) => {
-                const isSelected = syncSnapshot.deviceId === dev.id;
-                return (
-                  <button
-                    key={dev.id}
-                    type="button"
-                    onClick={() => void selectDevice(dev.id)}
-                    className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
-                      isSelected
-                        ? 'bg-emerald-500/18 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-light-surface-container-low/40 dark:bg-dark-surface-container/40 border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary/40'
-                    }`}
-                  >
-                    <Icon name={dev.id === 'shop-laptop' ? 'laptop_mac' : 'smartphone'} className="w-[13px] h-[13px]" />
-                    <span>{dev.labelFa}</span>
-                  </button>
-                );
-              })}
-
-              {onOpenEncryptedBackup && (
-                <button
-                  type="button"
-                  onClick={onOpenEncryptedBackup}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-sm cursor-pointer"
-                >
-                  <Icon name="enhanced_encryption" className="w-[14px] h-[14px]" aria-hidden="true" />
-                  <span>بکاپ رمزگذاری‌شده سریع</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={syncChecking || supaSyncing}
-                onClick={() => {
-                  setSyncChecking(true);
-                  const run =
-                    syncSnapshot.supabase.configured && syncSnapshot.modes.supabaseEnabled
-                      ? syncWithSupabase()
-                      : checkAndSyncLive();
-                  void Promise.resolve(run).finally(() => setSyncChecking(false));
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-sm cursor-pointer disabled:opacity-60"
-              >
-                <Icon name="sync" className={`w-[14px] h-[14px] ${syncChecking || supaSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{syncChecking || supaSyncing ? 'در حال پایش...' : 'همگام‌سازی و تست زنده'}</span>
-              </button>
-
-              {onOpenSyncSettings && (
-                <button
-                  type="button"
-                  onClick={onOpenSyncSettings}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
-                >
-                  <Icon name="tune" className="w-[14px] h-[14px]" aria-hidden="true" />
-                  <span>تنظیمات ابری</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {/* 1. IndexedDB Live Engine */}
-            <div className="rounded-xl p-2.5 glass-bento-inner bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/32 border border-emerald-500/30 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                  <Icon name="storage" className="w-[18px] h-[18px]" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
-                    پایگاه محلی (IndexedDB)
-                  </div>
-                  <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
-                    {toPersianDigits(syncSnapshot.totalRecords)} رکورد · {toPersianDigits(syncSnapshot.totalOperations)} رویداد HLC
-                  </div>
-                </div>
-              </div>
-              <div className="text-left shrink-0">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  {syncSnapshot.indexedDbReady ? 'زنده و آماده' : 'در حال لود'}
-                </span>
-                <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums" dir="ltr">
-                  {syncSnapshot.lastMutationAt ? `ذخیره ${formatLiveTimeFa(syncSnapshot.lastMutationAt)}` : 'ذخیره‌سازی آنی'}
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Supabase Cloud Live Probe */}
-            <div
-              className={`rounded-xl p-2.5 glass-bento-inner bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/32 border flex items-center justify-between gap-2 ${
-                supaOnline
-                  ? 'border-emerald-500/35'
-                  : supaError
-                  ? 'border-rose-500/35'
-                  : 'border-amber-500/30'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                    supaOnline
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : supaError
-                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  }`}
-                >
-                  <Icon name="cloud_sync" className="w-[18px] h-[18px]" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
-                    ابر Supabase ({syncSnapshot.isNavigatorOnline ? 'شبکه متصل' : 'بدون اینترنت'})
-                  </div>
-                  <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
-                    {supaError
-                      ? syncSnapshot.supabase.lastError
-                      : !syncSnapshot.supabase.configured
-                      ? 'نیازمند ثبت کلید ابری (حالت محلی فعال است)'
-                      : `صف ارسال: ${toPersianDigits(syncSnapshot.pendingSupabaseOps)} تغییر`}
-                  </div>
-                </div>
-              </div>
-              <div className="text-left shrink-0">
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums ${
-                    supaSyncing
-                      ? 'bg-sky-500/18 text-sky-800 dark:text-sky-200'
-                      : supaOnline
-                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
-                      : supaError
-                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-200'
-                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                  }`}
-                >
-                  {supaSyncing
-                    ? 'همگام‌سازی...'
-                    : supaOnline
-                    ? `متصل${typeof syncSnapshot.supabase.latencyMs === 'number' ? ` · ${toPersianDigits(syncSnapshot.supabase.latencyMs)}ms` : ''}`
-                    : supaError
-                    ? 'خطای اتصال'
-                    : !syncSnapshot.supabase.configured
-                    ? 'آماده تنظیم'
-                    : !syncSnapshot.isNavigatorOnline
-                    ? 'آفلاین'
-                    : 'آماده اتصال'}
-                </span>
-                <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
-                  {syncSnapshot.supabase.lastCheckedAt
-                    ? `بررسی ${formatLiveTimeFa(syncSnapshot.supabase.lastCheckedAt)}`
-                    : 'پایش خودکار ۳۵ث'}
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Priority Encrypted Backup & Cross-Device Vault */}
-            <button
-              type="button"
-              onClick={() => onOpenEncryptedBackup?.()}
-              className={`rounded-xl p-2.5 glass-bento-inner bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/32 border text-right flex items-center justify-between gap-2 transition-colors ${
-                encryptedBackupMeta
-                  ? 'border-indigo-500/35 hover:border-indigo-500/60'
-                  : 'border-amber-500/35 hover:border-amber-500/60'
-              } ${onOpenEncryptedBackup ? 'cursor-pointer' : ''}`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
-                  <Icon name="enhanced_encryption" className="w-[18px] h-[18px]" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
-                    پشتیبان رمزگذاری‌شده مطمئن (AES-256)
-                  </div>
-                  <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
-                    {encryptedBackupMeta
-                      ? `آخرین بکاپ: ${encryptedBackupMeta.exportedAtShamsi} · ${toPersianDigits(encryptedBackupMeta.invoicesCount)} فاکتور`
-                      : 'انتقال امن بین لپ‌تاپ و موبایل بدون سرور'}
-                  </div>
-                </div>
-              </div>
-              <div className="text-left shrink-0">
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
-                    encryptedBackupMeta
-                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
-                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                  }`}
-                >
-                  {encryptedBackupMeta ? 'پشتیبان امن ثبت‌شده' : 'تهیه بکاپ امن'}
-                </span>
-                <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
-                  {encryptedBackupMeta
-                    ? formatLiveTimeFa(encryptedBackupMeta.exportedAtIso)
-                    : p2pOnline
-                    ? 'P2P متصل'
-                    : '.bhesab.enc.json'}
-                </div>
-              </div>
-            </button>
-          </div>
-        </article>
-      )}
-
-      {!realStoreStarted && onOpenFreshStoreWizard && (
+      {showFreshStoreCard && onOpenFreshStoreWizard && (
         <div className="rounded-2xl p-3 sm:px-4 bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -573,7 +306,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             {onOpenQuickCashflow && (
               <button
                 type="button"
@@ -589,6 +322,18 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               className="min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shadow-sm"
             >
               شروع تمیز مغازه واقعی
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                dismissFreshStoreOpeningCard();
+                setShowFreshStoreCard(false);
+              }}
+              aria-label="بستن پیشنهاد افتتاح حساب"
+              title="بستن (در تنظیمات سیستم همیشه در دسترس است)"
+              className="min-h-[38px] min-w-[38px] md:min-h-[34px] md:min-w-[34px] rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer"
+            >
+              <Icon name="close" className="w-[16px] h-[16px]" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -654,7 +399,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </div>
                   {(
                     [
-                      ['liveSync', 'وضعیت زنده پایگاه داده و همگام‌سازی'],
                       ['riskAlerts', 'هشدارهای هوشمند ریسک'],
                       ['kpis', 'شاخص‌های کلیدی حسابداری'],
                       ['ledgers', 'گزارش دفاتر کل و معین'],
@@ -1050,7 +794,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       <section className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3`}>
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
         {!executiveMode && cardVisibility.hubMap && (
-        <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
+        <div className="bh-open-stage flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
             className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"

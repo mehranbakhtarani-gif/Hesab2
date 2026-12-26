@@ -290,25 +290,7 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200 break-inside-avoid">
-            {invoiceSettings.showTaxQrBox && (
-              <div className="flex items-center gap-2 border border-slate-300 rounded-lg p-2 bg-slate-50">
-                <svg className="w-14 h-14 text-slate-900 shrink-0" viewBox="0 0 36 36" aria-label="کد QR سامانه مودیان">
-                  <rect x="2" y="2" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <rect x="5" y="5" width="4" height="4" fill="currentColor" />
-                  <rect x="24" y="2" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <rect x="27" y="5" width="4" height="4" fill="currentColor" />
-                  <rect x="2" y="24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <rect x="5" y="27" width="4" height="4" fill="currentColor" />
-                  <path d="M16 4h4v4h-4zm0 8h4v4h-4zm-4 4h4v4h-4zm8 0h4v4h-4zm-4 8h8v4h-8zm10-4h4v8h-4z" fill="currentColor" />
-                </svg>
-                <div className="text-[10px] space-y-0.5">
-                  <div className="font-bold">شناسه یکتای مالیاتی (مودیان)</div>
-                  <div className="font-mono">{invoice.moadianTaxId ?? company.moadianMemoryId}</div>
-                  <div className="text-slate-500">تایید اصالت صورتحساب الکترونیکی</div>
-                </div>
-              </div>
-            )}
+          <div className="flex flex-wrap items-end justify-end gap-4 pt-3 border-t border-slate-200 break-inside-avoid">
 
             {invoiceSettings.showSignatures && (
               <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-6 text-[11px]">

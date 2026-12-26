@@ -7,7 +7,6 @@ import {
   buildFinancialHeatmapCells,
   computeBrokerCommissionSettlements,
   computeSayadiChequeLayout,
-  computeVatReadinessMetrics,
   decryptBackupPayload,
   encryptBackupPayload,
   filterChequesAdvanced,
@@ -74,17 +73,13 @@ test('Party sorting, collection reminder, and broker commissions compute reliabl
 });
 
 test('Action palette search matches Persian and English shortcut keywords', () => {
-  const res1 = filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, 'مودیان');
+  const res1 = filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, 'فاکتور');
   assert.ok(res1.some((e) => e.tab === 'invoices'));
   const res2 = filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, 'Alt+F');
   assert.ok(res2.some((e) => e.actionId === 'toggle_zen'));
 });
 
-test('VAT readiness, financial heatmap, and offline queue conflict resolution work cleanly', () => {
-  const vat = computeVatReadinessMetrics(INITIAL_INVOICES);
-  assert.ok(vat.totalTaxableCount >= 3);
-  assert.ok(vat.readinessPct >= 0 && vat.readinessPct <= 100);
-
+test('Financial heatmap and offline queue conflict resolution work cleanly', () => {
   const cells = buildFinancialHeatmapCells(INITIAL_INVOICES, INITIAL_JOURNAL_ENTRIES);
   assert.equal(cells.length, 30);
   assert.ok(cells.some((c) => c.txCount > 0));

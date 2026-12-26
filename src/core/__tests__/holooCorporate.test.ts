@@ -7,6 +7,7 @@ import {
   buildOpeningBalanceJournal,
   buildPartyStatement,
   computeCashAccountBalances,
+  computeChequesAverageMaturity,
   computeWeightedAverageUnitCost,
   convertPrimaryToSecondaryQty,
   convertSecondaryToPrimaryQty,
@@ -16,7 +17,8 @@ import {
   isDateInLockedPeriod,
   transferInventoryBetweenWarehouses,
 } from '../services/holooCorporateEngine';
-import type { ChequeItem, InventoryItem, InvoiceRecord, JournalEntry, PartyRecord } from '../domain/types';
+import { computeAccountReview, computePartySummaries } from '../services/enterpriseEngines';
+import type { AccountNode, ChequeItem, InventoryItem, InvoiceRecord, JournalEntry, PartyRecord, TrialBalanceRow } from '../domain/types';
 
 test('computeCashAccountBalances tracks debit/credit per cash/bank/POS code', () => {
   const journals: JournalEntry[] = [
@@ -354,3 +356,309 @@ test('buildPartyStatement computes chronological running balance with Shamsi dat
   assert.equal(st.totalCredit, 3_000_000);
   assert.equal(st.closingBalance, 20_000_000);
 });
+
+test('computePartySummaries excludes proforma, subtracts purchase_return, and preserves negative receivable on sale_return', () => {
+  const parties: PartyRecord[] = [
+    {
+      id: 'p-cust',
+      code: '1001',
+      name: 'مشتری برگشتی',
+      partyType: 'customer',
+      nationalId: '1',
+      economicCode: '',
+      phone: '0912',
+      email: '',
+      address: '',
+      city: 'تهران',
+      priceTier: 'wholesale',
+      discountPct: 0,
+      creditLimit: 0,
+      openingBalance: 0,
+      status: 'فعال',
+    },
+    {
+      id: 'p-sup',
+      code: '2001',
+      name: 'تأمین‌کننده الف',
+      partyType: 'vendor',
+      nationalId: '2',
+      economicCode: '',
+      phone: '0912',
+      email: '',
+      address: '',
+      city: 'اصفهان',
+      priceTier: 'wholesale',
+      discountPct: 0,
+      creditLimit: 0,
+      openingBalance: 0,
+      status: 'فعال',
+    },
+  ];
+  const makeInv = (overrides: Partial<InvoiceRecord>): InvoiceRecord => ({
+    id: overrides.id ?? 'inv',
+    invoiceNumber: overrides.invoiceNumber ?? 'N1',
+    invoiceType: overrides.invoiceType ?? 'sale',
+    partyName: overrides.partyName ?? '',
+    partyCode: overrides.partyCode,
+    warehouse: 'مرکزی',
+    date: '۱۴۰۴/۰۲/۰۱',
+    dueDate: '۱۴۰۴/۰۳/۰۱',
+    subtotal: overrides.amount ?? 0,
+    discountAmount: 0,
+    vatAmount: 0,
+    amount: overrides.amount ?? 0,
+    paidAmount: 0,
+    creditAmount: overrides.creditAmount ?? overrides.amount ?? 0,
+    currencyCode: 'IRR',
+    exchangeRate: 1,
+    daysOverdue: 0,
+    status: 'تایید شده',
+    paymentTerms: '',
+    items: [],
+  });
+
+  const invoices: InvoiceRecord[] = [
+    makeInv({ id: 'pf', invoiceType: 'proforma', partyCode: '1001', partyName: 'مشتری برگشتی', amount: 50_000_000 }),
+    makeInv({ id: 's1', invoiceType: 'sale', partyCode: '1001', partyName: 'مشتری برگشتی', amount: 10_000_000, creditAmount: 10_000_000 }),
+    makeInv({ id: 'sr1', invoiceType: 'sale_return', partyCode: '1001', partyName: 'مشتری برگشتی', amount: 14_000_000, creditAmount: 14_000_000 }),
+    makeInv({ id: 'pu1', invoiceType: 'purchase', partyCode: '2001', partyName: 'تأمین‌کننده الف', amount: 30_000_000, creditAmount: 30_000_000 }),
+    makeInv({ id: 'pr1', invoiceType: 'purchase_return', partyCode: '2001', partyName: 'تأمین‌کننده الف', amount: 8_000_000, creditAmount: 8_000_000 }),
+  ];
+
+  const summaries = computePartySummaries(parties, invoices);
+  const cust = summaries.find((s) => s.party.code === '1001')!;
+  const sup = summaries.find((s) => s.party.code === '2001')!;
+
+  assert.equal(cust.totalSalesIrr, 10_000_000);
+  assert.equal(cust.openReceivableIrr, -4_000_000);
+  assert.equal(cust.netBalanceIrr, -4_000_000);
+
+  assert.equal(sup.totalPurchasesIrr, 30_000_000);
+  assert.equal(sup.openPayableIrr, 22_000_000);
+  assert.equal(sup.netBalanceIrr, -22_000_000);
+});
+
+test('buildPartyStatement matches partyCode and normalizes Arabic Yeh/Kaf on journal lines', () => {
+  const party: PartyRecord = {
+    id: 'p-k',
+    code: '1055',
+    name: 'شرکت کیمیای ایرانی',
+    partyType: 'customer',
+    nationalId: '3',
+    economicCode: '',
+    phone: '0912',
+    email: '',
+    address: '',
+    city: 'تهران',
+    priceTier: 'wholesale',
+    discountPct: 0,
+    creditLimit: 0,
+    openingBalance: 0,
+    status: 'فعال',
+  };
+  const invoices: InvoiceRecord[] = [
+    {
+      id: 'inv-code',
+      invoiceNumber: 'INV-55',
+      invoiceType: 'sale',
+      partyCode: '1055',
+      partyName: 'نام قدیمی شرکت',
+      warehouse: 'مرکزی',
+      date: '۱۴۰۴/۰۳/۰۱',
+      dueDate: '۱۴۰۴/۰۴/۰۱',
+      subtotal: 12_000_000,
+      discountAmount: 0,
+      vatAmount: 0,
+      amount: 12_000_000,
+      paidAmount: 0,
+      creditAmount: 12_000_000,
+      currencyCode: 'IRR',
+      exchangeRate: 1,
+      daysOverdue: 0,
+      status: 'تایید شده',
+      paymentTerms: '',
+      items: [],
+    },
+  ];
+  const journals: JournalEntry[] = [
+    {
+      id: 'j-arabic',
+      docNumber: 'DOC-AR',
+      date: '۱۴۰۴/۰۳/۰۵',
+      description: 'دریافت وجه',
+      accountCode: '10101',
+      accountName: 'صندوق',
+      costCenter: 'خزانه‌داری',
+      voucherType: 'خزانه‌داری',
+      debit: 4_000_000,
+      credit: 4_000_000,
+      status: 'قطعی',
+      lineItems: [
+        { accountCode: '10101', accountName: 'صندوق', description: 'دریافت', debit: 4_000_000, credit: 0 },
+        {
+          accountCode: '10401',
+          accountName: 'حساب دریافتنی',
+          description: 'تسویه فاکتور',
+          partyName: 'شركت كيمياي ايراني', // Arabic Kaf and Yeh
+          debit: 0,
+          credit: 4_000_000,
+        },
+      ],
+    },
+  ];
+
+  const st = buildPartyStatement({ party, invoices, journals });
+  assert.equal(st.totalDebit, 12_000_000);
+  assert.equal(st.totalCredit, 4_000_000);
+  assert.equal(st.closingBalance, 8_000_000);
+});
+
+test('computeChequesAverageMaturity computes exact weighted average date, Jalali leap rollover, and interest', () => {
+  // Base = 1403/12/30 (1403 is a Jalali leap year -> next day is 1404/01/01)
+  const leapRes = computeChequesAverageMaturity({
+    baseDateShamsi: '۱۴۰۳/۱۲/۳۰',
+    items: [
+      { id: 'c1', label: 'چک ۱', dueDate: '1403/12/30', amountIrr: 10_000_000 },
+      { id: 'c2', label: 'چک ۲', dueDate: '1404/01/01', amountIrr: 10_000_000 },
+    ],
+  });
+  assert.equal(leapRes.totalAmountIrr, 20_000_000);
+  assert.equal(leapRes.lines[0].daysFromBase, 0);
+  assert.equal(leapRes.lines[1].daysFromBase, 1);
+
+  // Equal amounts at day 0 and day 60 -> avg 30 days (1 month), 3% monthly interest on 20M = 600,000
+  const eqRes = computeChequesAverageMaturity({
+    baseDateShamsi: '1404/01/01',
+    monthlyProfitRatePct: 3,
+    items: [
+      { id: 'a', label: 'چک اول', dueDate: '1404/01/01', amountIrr: 10_000_000 },
+      { id: 'b', label: 'چک دوم', dueDate: '1404/02/30', amountIrr: 10_000_000 }, // 31 + 29 = 60 days from 1404/01/01
+    ],
+  });
+  assert.equal(eqRes.avgDaysFromBase, 30);
+  assert.equal(eqRes.avgMonthsFromBase, 1);
+  assert.equal(eqRes.averageDueDateShamsi, '1404/01/31');
+  assert.equal(eqRes.estimatedInterestIrr, 600_000);
+});
+
+test('computePartySummaries folds manual treasury journals without double-counting sale/purchase vouchers', () => {
+  const parties: PartyRecord[] = [
+    {
+      id: 'p1',
+      code: '1001',
+      name: 'مشتری نقدی و سندی',
+      partyType: 'customer',
+      nationalId: '1',
+      economicCode: '',
+      phone: '',
+      email: '',
+      address: '',
+      city: 'تهران',
+      priceTier: 'retail',
+      discountPct: 0,
+      creditLimit: 0,
+      openingBalance: 0,
+      status: 'فعال',
+    },
+  ];
+  const invoices: InvoiceRecord[] = [
+    {
+      id: 'inv-s1',
+      invoiceNumber: 'INV-1',
+      invoiceType: 'sale',
+      partyCode: '1001',
+      partyName: 'مشتری نقدی و سندی',
+      warehouse: 'مرکزی',
+      date: '۱۴۰۴/۰۱/۱۰',
+      dueDate: '۱۴۰۴/۰۲/۱۰',
+      subtotal: 20_000_000,
+      discountAmount: 0,
+      vatAmount: 0,
+      amount: 20_000_000,
+      paidAmount: 0,
+      creditAmount: 20_000_000,
+      currencyCode: 'IRR',
+      exchangeRate: 1,
+      daysOverdue: 0,
+      status: 'تایید شده',
+      paymentTerms: '',
+      items: [],
+    },
+  ];
+  const journals: JournalEntry[] = [
+    {
+      id: 'j-auto-sale',
+      docNumber: 'DOC-S1',
+      date: '۱۴۰۴/۰۱/۱۰',
+      description: 'سند خودکار فروش',
+      accountCode: '10401',
+      accountName: 'دریافتنی',
+      voucherType: 'فروش',
+      debit: 20_000_000,
+      credit: 20_000_000,
+      status: 'قطعی',
+      lineItems: [
+        { accountCode: '10401', accountName: 'دریافتنی', description: 'فروش', partyName: 'مشتری نقدی و سندی', debit: 20_000_000, credit: 0 },
+        { accountCode: '60101', accountName: 'فروش', description: 'فروش', debit: 0, credit: 20_000_000 },
+      ],
+    },
+    {
+      id: 'j-manual-receipt',
+      docNumber: 'DOC-T1',
+      date: '۱۴۰۴/۰۱/۱۵',
+      description: 'دریافت وجه بانکی',
+      accountCode: '10201',
+      accountName: 'بانک',
+      voucherType: 'خزانه‌داری',
+      debit: 7_000_000,
+      credit: 7_000_000,
+      status: 'قطعی',
+      lineItems: [
+        { accountCode: '10201', accountName: 'بانک', description: 'واریز', debit: 7_000_000, credit: 0 },
+        { accountCode: '10401', accountName: 'دریافتنی', description: 'تسویه دستی', partyName: 'مشتری نقدی و سندی', debit: 0, credit: 7_000_000 },
+      ],
+    },
+  ];
+
+  const [row] = computePartySummaries(parties, invoices, journals);
+  assert.equal(row.openReceivableIrr, 20_000_000);
+  assert.equal(row.journalDeltaIrr, -7_000_000);
+  assert.equal(row.netBalanceIrr, 13_000_000);
+});
+
+test('computeAccountReview includes openingDebit and openingCredit sums accurately', () => {
+  const accounts: AccountNode[] = [
+    { code: '1', title: 'دارایی‌ها', level: 'group', group: 'دارایی', normalSide: 'بد' },
+  ];
+  const trialRows: TrialBalanceRow[] = [
+    {
+      code: '10101',
+      title: 'صندوق',
+      group: 'دارایی',
+      openingDebit: 50_000_000,
+      openingCredit: 0,
+      turnoverDebit: 10_000_000,
+      turnoverCredit: 5_000_000,
+      closingDebit: 55_000_000,
+      closingCredit: 0,
+    },
+    {
+      code: '10201',
+      title: 'بانک',
+      group: 'دارایی',
+      openingDebit: 30_000_000,
+      openingCredit: 2_000_000,
+      turnoverDebit: 20_000_000,
+      turnoverCredit: 0,
+      closingDebit: 48_000_000,
+      closingCredit: 0,
+    },
+  ];
+
+  const [moroor] = computeAccountReview(accounts, trialRows, 'group');
+  assert.equal(moroor.openingDebit, 80_000_000);
+  assert.equal(moroor.openingCredit, 2_000_000);
+  assert.equal(moroor.turnoverDebit, 30_000_000);
+  assert.equal(moroor.closingDebit, 103_000_000);
+});
+

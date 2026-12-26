@@ -27,6 +27,7 @@ import {
   InvoiceRecord,
   JournalEntry,
   NavTab,
+  PartyRecord,
   RbacOperatorRecord,
   VoucherType,
 } from '../../core/domain/types';
@@ -36,11 +37,11 @@ import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
 const QUICK_MODULE_SHORTCUTS: { tab: NavTab; label: string; keywords: string; icon: string }[] = [
   { tab: 'overview', label: 'نمای کلی و داشبورد', keywords: 'داشبورد خانه اصلی نقدینگی ریسک', icon: 'dashboard' },
   { tab: 'ledger', label: 'دفتر روزنامه و اسناد', keywords: 'سند حسابداری معین تراز کل', icon: 'receipt_long' },
-  { tab: 'invoices', label: 'فاکتورهای فروش و خرید', keywords: 'فاکتور فروش خرید پیش‌فاکتور مودیان گمرک', icon: 'description' },
+  { tab: 'invoices', label: 'فاکتورهای فروش و خرید', keywords: 'فاکتور فروش خرید پیش‌فاکتور گمرک', icon: 'description' },
   { tab: 'inventory', label: 'انبار و موجودی FIFO', keywords: 'کالا موجودی کاردکس لات بارکد انبار', icon: 'inventory_2' },
   { tab: 'assets', label: 'چک، خزانه و دارایی ثابت', keywords: 'چک صیادی بانک استهلاک اموال صندوق', icon: 'account_balance' },
   { tab: 'parties', label: 'طرف‌حساب‌ها و مشتریان', keywords: 'مشتری تامین‌کننده واسطه کمیسیون بدهکار بستانکار', icon: 'groups' },
-  { tab: 'reports', label: 'گزارش‌های مالی و ترازنامه', keywords: 'گزارش سود زیان تراز آزمایشی مالیات فصلی', icon: 'bar_chart' },
+  { tab: 'reports', label: 'گزارش‌های مالی و ترازنامه', keywords: 'گزارش سود زیان تراز آزمایشی مرور حساب', icon: 'bar_chart' },
   { tab: 'audit', label: 'ممیزی و کنترل داخلی', keywords: 'کنترل داخلی مغایرت حسابرسی سلامت تراز', icon: 'fact_check' },
   { tab: 'accounts', label: 'کدینگ سرفصل حساب‌ها', keywords: 'کدینگ گروه کل معین تفصیلی', icon: 'account_tree' },
 ];
@@ -423,6 +424,7 @@ interface DraftJournalLine {
   accountCode: string;
   accountName: string;
   partyName: string;
+  costCenter: string;
   description: string;
   debit: string;
   credit: string;
@@ -435,6 +437,7 @@ export const NewJournalModal: React.FC<{
   editJournal?: JournalEntry | null;
   existingJournals?: JournalEntry[];
   accounts?: AccountNode[];
+  parties?: PartyRecord[];
   onClose: () => void;
   onCreate: (entry: JournalEntry) => void;
   onUpdate?: (entry: JournalEntry) => void;
@@ -445,6 +448,7 @@ export const NewJournalModal: React.FC<{
   editJournal = null,
   existingJournals = [],
   accounts = [],
+  parties = [],
   onClose,
   onCreate,
   onUpdate,
@@ -457,6 +461,7 @@ export const NewJournalModal: React.FC<{
         accountCode: l.accountCode,
         accountName: l.accountName,
         partyName: l.partyName ?? '',
+        costCenter: l.costCenter ?? '',
         description: l.description ?? src.description ?? '',
         debit: String(Math.round(l.debit || 0)),
         credit: String(Math.round(l.credit || 0)),
@@ -469,6 +474,7 @@ export const NewJournalModal: React.FC<{
         accountCode: src?.accountCode ?? '10401',
         accountName: src?.accountName ?? 'حساب‌های دریافتنی تجاری',
         partyName: src?.partyName ?? '',
+        costCenter: '',
         description: src?.description ?? '',
         debit: String(baseAmt),
         credit: '0',
@@ -478,6 +484,7 @@ export const NewJournalModal: React.FC<{
         accountCode: '60101',
         accountName: 'درآمد فروش کالا و خدمات',
         partyName: src?.partyName ?? '',
+        costCenter: '',
         description: src?.description ?? '',
         debit: '0',
         credit: String(baseAmt),
@@ -524,7 +531,7 @@ export const NewJournalModal: React.FC<{
         costCenter: initCC,
         description: initDesc,
         status: initStatus,
-        lines: initLines.map((l) => [l.accountCode, l.partyName, l.description, l.debit, l.credit]),
+        lines: initLines.map((l) => [l.accountCode, l.partyName, l.costCenter, l.description, l.debit, l.credit]),
       })
     );
   }, [open, editJournal, prefill]);
@@ -563,7 +570,7 @@ export const NewJournalModal: React.FC<{
     costCenter,
     description,
     status,
-    lines: lines.map((l) => [l.accountCode, l.partyName, l.description, l.debit, l.credit]),
+    lines: lines.map((l) => [l.accountCode, l.partyName, l.costCenter, l.description, l.debit, l.credit]),
   });
   const isDirty = initialSnap !== '' && currentSnap !== initialSnap;
 
@@ -625,6 +632,7 @@ export const NewJournalModal: React.FC<{
         accountCode: l.accountCode.trim(),
         accountName: l.accountName.trim() || `حساب ${l.accountCode.trim()}`,
         partyName: l.partyName.trim() || undefined,
+        costCenter: l.costCenter.trim() || undefined,
         description: l.description.trim() || description.trim(),
         debit: Math.max(0, Math.round(Number(l.debit) || 0)),
         credit: Math.max(0, Math.round(Number(l.credit) || 0)),
@@ -856,6 +864,7 @@ export const NewJournalModal: React.FC<{
                       accountCode: p.dr[0],
                       accountName: p.dr[1],
                       partyName: '',
+                      costCenter: '',
                       description: p.desc,
                       debit: '10000000',
                       credit: '0',
@@ -865,6 +874,7 @@ export const NewJournalModal: React.FC<{
                       accountCode: p.cr[0],
                       accountName: p.cr[1],
                       partyName: '',
+                      costCenter: '',
                       description: p.desc,
                       debit: '0',
                       credit: '10000000',
@@ -967,6 +977,7 @@ export const NewJournalModal: React.FC<{
                     accountCode: '',
                     accountName: '',
                     partyName: '',
+                    costCenter: '',
                     description: description.trim(),
                     debit: '0',
                     credit: '0',
@@ -982,12 +993,14 @@ export const NewJournalModal: React.FC<{
           </div>
 
           <div className="overflow-x-auto max-h-64">
-            <table className="w-full min-w-[680px] text-right border-collapse text-[11px]">
+            <table className="w-full min-w-[900px] text-start border-collapse text-[11px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-1.5 px-1.5 w-8">#</th>
                   <th className="py-1.5 px-1.5 w-24">کد حساب</th>
                   <th className="py-1.5 px-1.5">عنوان حساب کل / معین</th>
+                  <th className="py-1.5 px-1.5 w-32">طرف‌حساب (تفصیلی)</th>
+                  <th className="py-1.5 px-1.5 w-28">مرکز هزینه سطر</th>
                   <th className="py-1.5 px-1.5">شرح سطر</th>
                   <th className="py-1.5 px-1.5 w-32">بدهکار (ریال)</th>
                   <th className="py-1.5 px-1.5 w-32">بستانکار (ریال)</th>
@@ -1026,6 +1039,25 @@ export const NewJournalModal: React.FC<{
                         value={line.accountName}
                         onChange={(e) => updateLine(idx, { accountName: e.target.value })}
                         placeholder="عنوان حساب..."
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="text"
+                        list="journal-parties-list"
+                        value={line.partyName}
+                        onChange={(e) => updateLine(idx, { partyName: e.target.value })}
+                        placeholder="اختیاری..."
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="text"
+                        value={line.costCenter}
+                        onChange={(e) => updateLine(idx, { costCenter: e.target.value })}
+                        placeholder={costCenter || 'مرکز هزینه'}
                         className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
                       />
                     </td>
@@ -1080,7 +1112,7 @@ export const NewJournalModal: React.FC<{
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container/60 dark:bg-dark-surface-container/70">
-                  <td colSpan={4} className="py-1.5 px-2">
+                  <td colSpan={6} className="py-1.5 px-2">
                     جمع کل بدهکار و بستانکار سند
                   </td>
                   <td className="py-1.5 px-2 text-end font-mono tabular-nums">
@@ -1093,6 +1125,13 @@ export const NewJournalModal: React.FC<{
                 </tr>
               </tfoot>
             </table>
+            <datalist id="journal-parties-list">
+              {parties.map((p) => (
+                <option key={p.id} value={p.name}>
+                  {p.code}
+                </option>
+              ))}
+            </datalist>
           </div>
         </div>
 

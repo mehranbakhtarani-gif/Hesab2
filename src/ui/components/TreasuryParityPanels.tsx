@@ -362,6 +362,23 @@ export const CalibratedChequePrintModal: React.FC<{
     })
   );
 
+  React.useEffect(() => {
+    const sync = () => {
+      setCal(
+        loadStored(STORAGE_KEYS.chequeCalibration, {
+          offsetXMm: 0,
+          offsetYMm: 0,
+          recipientNationalId: '',
+          sayadiId: '',
+          unit: 'IRR',
+        })
+      );
+    };
+    if (cheque) sync();
+    window.addEventListener('bh-cheque-cal-updated', sync);
+    return () => window.removeEventListener('bh-cheque-cal-updated', sync);
+  }, [cheque]);
+
   if (!cheque) return null;
 
   const activeCal: SayadiPrintCalibration = {
@@ -375,6 +392,7 @@ export const CalibratedChequePrintModal: React.FC<{
     setCal((prev) => {
       const next = { ...prev, ...patch };
       saveStored(STORAGE_KEYS.chequeCalibration, next);
+      window.dispatchEvent(new Event('bh-cheque-cal-updated'));
       return next;
     });
   };

@@ -265,7 +265,7 @@ export const ROLE_OVERVIEW_FOCUS: Record<
   chief_accountant: {
     badge: 'اولویت حسابدار ارشد',
     title: '۱۲ سند پیش‌نویس آماده کنترل و قطعی‌سازی',
-    summary: 'بستن حساب‌های روزانه، تطبیق مودیان و کنترل توازن دفاتر پیش از پایان ماه.',
+    summary: 'بستن حساب‌های روزانه، کنترل توازن دفاتر و مغایرت‌گیری پیش از پایان ماه.',
     ctaLabel: 'بررسی اسناد پیش‌نویس',
     targetTab: 'ledger',
     metricLabel: 'تراز آزمایشی کل',
@@ -291,7 +291,7 @@ export const ROLE_OVERVIEW_FOCUS: Record<
   },
   auditor: {
     badge: 'اولویت حسابرس قانونی',
-    title: 'گزارش لاگ تغییرات و کدینگ سامانه مودیان',
+    title: 'گزارش لاگ تغییرات و کدینگ حساب‌ها',
     summary: 'تمامی اسناد قطعی با کد پیگیری مالیاتی 14040928-TX همگام و بدون مغایرت ثبت شده‌اند.',
     ctaLabel: 'بررسی دفاتر و ممیزی',
     targetTab: 'reports',
@@ -331,7 +331,7 @@ export const LEDGER_STATUS_CARDS: LedgerStatus[] = [
   },
   {
     id: 'l-moadian',
-    title: 'اسناد مالیاتی و مودیان',
+    title: 'اسناد حسابداری و مالی',
     codeRange: 'No-4378770221',
     percent: 96,
     status: 'active',
@@ -356,7 +356,7 @@ export const INITIAL_JOURNAL_ENTRIES: JournalEntry[] = [
     lineItems: [
       { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری — مجتمع صنعتی کاوه', description: 'مطالبات فاکتور فروش رسمی', debit: 85_000_000, credit: 0 },
       { accountCode: '60101', accountName: 'فروش کالا و خدمات صادراتی', description: 'درآمد فروش تجهیزات صنعتی', debit: 0, credit: 77_272_727 },
-      { accountCode: '30401', accountName: 'مالیات بر ارزش افزوده فروش (۱۰٪)', description: 'عوارض و مالیات سامانه مودیان', debit: 0, credit: 7_727_273 },
+      { accountCode: '30401', accountName: 'مالیات بر ارزش افزوده فروش (۱۰٪)', description: 'مالیات فروش فاکتور', debit: 0, credit: 7_727_273 },
     ],
   },
   {
@@ -747,7 +747,7 @@ export const INITIAL_BANK_TXS: BankTransaction[] = [
 ];
 
 export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
-  { id: 'aud-1', timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۱۰', user: 'مهران بختارانی', role: 'حسابدار ارشد', action: 'تایید و ارسال مودیان', module: 'فاکتورها', details: 'فاکتور INV-1404-0412 با شناسه یکتا A140409280412 ثبت شد.' },
+  { id: 'aud-1', timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۱۰', user: 'مهران بختارانی', role: 'حسابدار ارشد', action: 'تایید و ثبت نهایی فاکتور', module: 'فاکتورها', details: 'فاکتور INV-1404-0412 ثبت و سند آن صادر شد.' },
   { id: 'aud-2', timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۱:۲۵', user: 'سارا رادمهر', role: 'مدیر مالی (CFO)', action: 'قطعی‌سازی سند', module: 'اسناد حسابداری', details: 'سند DOC-1404-0527 (بهای تمام‌شده FIFO) قطعی گردید.' },
   { id: 'aud-3', timestamp: '۱۴۰۴/۰۹/۲۷ · ۱۶:۴۰', user: 'کاوه منصوری', role: 'انباردار مرکزی', action: 'ثبت ورود کالا', module: 'انبار FIFO', details: '۶۰۰ کیلوگرم گرانول پتروشیمی در انبار گمرک شهید رجایی ثبت شد.' },
 ];
@@ -755,7 +755,7 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   { id: 'n-1', title: 'چک سررسید نزدیک · ۸۵,۰۰۰,۰۰۰ ریال', subtitle: 'مجتمع صنعتی کاوه · سررسید ۱۴۰۴/۰۹/۳۰', tone: 'error', targetTab: 'invoices' },
   { id: 'n-2', title: '۱۲ سند پیش‌نویس منتظر تایید', subtitle: 'دفتر روزنامه · بازنگری و قطعی‌سازی', tone: 'info', targetTab: 'ledger' },
-  { id: 'n-3', title: 'همگام‌سازی مودیان تایید شد', subtitle: 'شناسه یکتا 14040928-TX · بدون خطا', tone: 'success', targetTab: 'overview' },
+  { id: 'n-3', title: 'پشتیبان محلی تایید شد', subtitle: 'مخزن IndexedDB همگام و بدون خطا', tone: 'success', targetTab: 'overview' },
 ];
 
 export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [

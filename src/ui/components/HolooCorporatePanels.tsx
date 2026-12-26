@@ -27,6 +27,7 @@ import {
   buildPartyStatement,
   CASH_ACCOUNT_KIND_LABELS,
   computeCashAccountBalances,
+  computeChequesAverageMaturity,
   DEFAULT_CASH_ACCOUNTS,
 } from '../../core/services/holooCorporateEngine';
 import { Icon } from './Icon';
@@ -807,3 +808,284 @@ export const OpeningBalanceWizardModal: React.FC<{
     </div>
   );
 };
+
+/* ============================================================================
+ * 5. CHEQUE WEIGHTED AVERAGE MATURITY CALCULATOR (رأس‌گیری چک و فاکتور)
+ * ============================================================================ */
+
+export const ChequeAverageMaturityModal: React.FC<{
+  open: boolean;
+  cheques: ChequeItem[];
+  currencyUnit: CurrencyUnit;
+  onClose: () => void;
+}> = ({ open, cheques, currencyUnit, onClose }) => {
+  const [baseDate, setBaseDate] = useState<string>(() => getTodayShamsi());
+  const [monthlyRate, setMonthlyRate] = useState<string>('0');
+  const [direction, setDirection] = useState<'دریافتنی' | 'پرداختنی' | 'all'>('دریافتنی');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [manualRows, setManualRows] = useState<Array<{ id: string; label: string; dueDate: string; amount: string }>>([]);
+  const [newLabel, setNewLabel] = useState('');
+  const [newDate, setNewDate] = useState(() => getTodayShamsi());
+  const [newAmt, setNewAmt] = useState('');
+
+  const candidateCheques = useMemo(() => {
+    return cheques.filter((c) => {
+      if (
+        c.status === 'پاس شده' ||
+        c.status === 'برگشتی' ||
+        c.status === 'باطل شده' ||
+        c.status === 'خرج شده' ||
+        c.status === 'تضمینی'
+      ) {
+        return false;
+      }
+      if (direction === 'all') return true;
+      return c.type === direction;
+    });
+  }, [cheques, direction]);
+
+  useEffect(() => {
+    if (!open) return;
+    setSelectedIds(candidateCheques.map((c) => c.id));
+  }, [open, direction, candidateCheques.length]);
+
+  const result = useMemo(() => {
+    const pickedCheques = candidateCheques
+      .filter((c) => selectedIds.includes(c.id))
+      .map((c) => ({
+        id: c.id,
+        label: `چک ${c.chequeNumber} — ${c.party}`,
+        dueDate: c.dueDate,
+        amountIrr: c.amount,
+      }));
+    const custom = manualRows
+      .filter((r) => Number(r.amount) > 0)
+      .map((r) => ({
+        id: r.id,
+        label: r.label || 'ردیف دستی',
+        dueDate: r.dueDate,
+        amountIrr: Number(r.amount) || 0,
+      }));
+    return computeChequesAverageMaturity({
+      items: [...pickedCheques, ...custom],
+      baseDateShamsi: baseDate,
+      monthlyProfitRatePct: Number(monthlyRate) || 0,
+    });
+  }, [candidateCheques, selectedIds, manualRows, baseDate, monthlyRate]);
+
+  if (!open) return null;
+
+  const toggleId = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const addManual = () => {
+    if ((Number(newAmt) || 0) <= 0) return;
+    setManualRows((prev) => [
+      ...prev,
+      { id: `m-${Date.now()}`, label: newLabel.trim() || `فاکتور/چک دستی ${prev.length + 1}`, dueDate: newDate.trim() || baseDate, amount: newAmt },
+    ]);
+    setNewLabel('');
+    setNewAmt('');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ماشین‌حساب رأس‌گیری چک و فاکتور"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 max-h-[90dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+      >
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">رأس‌گیری چک‌ها و فاکتورها (میانگین وزنی سررسید)</h2>
+            <p className="text-[11px] text-light-on-surface-variant">محاسبه دقیق تاریخ سررسید معادل، تعداد روز میانگین و سود/بهره ماهانه</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="بستن"
+            className="w-9 h-9 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center cursor-pointer"
+          >
+            <Icon name="close" className="w-[18px] h-[18px]" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold text-[11px]">تاریخ مبدأ (شمسی)</span>
+            <input
+              type="text"
+              value={baseDate}
+              onChange={(e) => setBaseDate(e.target.value)}
+              className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold text-[11px]">نرخ بهره / تنزیل ماهانه (٪)</span>
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={monthlyRate}
+              onChange={(e) => setMonthlyRate(e.target.value)}
+              className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold text-[11px]">نوع چک‌های در جریان</span>
+            <select
+              value={direction}
+              onChange={(e) => setDirection(e.target.value as 'دریافتنی' | 'پرداختنی' | 'all')}
+              className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+            >
+              <option value="دریافتنی">چک‌های دریافتنی</option>
+              <option value="پرداختنی">چک‌های پرداختنی</option>
+              <option value="all">همه چک‌های در جریان</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">تاریخ رأس (معادل)</div>
+            <div className="text-[15px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+              {result.lines.length > 0 ? result.averageDueDateShamsi : '—'}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">میانگین مدت (از مبدأ)</div>
+            <div className="text-[15px] font-bold tabular-nums">
+              {result.lines.length > 0 ? `${toPersianDigits(result.avgDaysFromBase)} روز` : '—'}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">جمع مبالغ انتخابی</div>
+            <div className="text-[13.5px] font-bold tabular-nums sensitive-money">
+              {formatMoney(result.totalAmountIrr, currencyUnit)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">سود / تنزیل تخمینی</div>
+            <div className="text-[13.5px] font-bold text-amber-700 dark:text-amber-300 tabular-nums sensitive-money">
+              {formatMoney(result.estimatedInterestIrr, currencyUnit)}
+            </div>
+          </div>
+        </div>
+
+        {/* Add Custom Invoice/Cheque Line */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-xl border border-dashed border-light-outline-variant dark:border-dark-outline-variant">
+          <input
+            type="text"
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            placeholder="شرح ردیف دستی (مثلاً چک جدید یا فاکتور)"
+            className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+          />
+          <input
+            type="text"
+            value={newDate}
+            onChange={(e) => setNewDate(e.target.value)}
+            placeholder="۱۴۰۴/۱۲/۲۰"
+            className="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono"
+          />
+          <div className="sm:col-span-3">
+            <AmountInput
+              value={newAmt}
+              onValueChange={setNewAmt}
+              placeholder="مبلغ (ریال)"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={addManual}
+            className="sm:col-span-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+          >
+            +
+          </button>
+        </div>
+
+        {/* Selection Table */}
+        <div className="overflow-x-auto max-h-64 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl">
+          <table className="w-full min-w-[520px] text-start border-collapse text-[11.5px]">
+            <thead className="sticky top-0 bg-light-surface-container-low dark:bg-dark-surface-container">
+              <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant">
+                <th className="py-2 px-2 w-8 text-center">✓</th>
+                <th className="py-2 px-2 text-start">چک / فاکتور</th>
+                <th className="py-2 px-2 text-start">سررسید</th>
+                <th className="py-2 px-2 text-end">مبلغ</th>
+                <th className="py-2 px-2 text-end">اختلاف (روز)</th>
+                <th className="py-2 px-2 text-center w-10" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+              {candidateCheques.map((c) => {
+                const checked = selectedIds.includes(c.id);
+                const detail = result.lines.find((l) => l.id === c.id);
+                return (
+                  <tr key={c.id} className={checked ? '' : 'opacity-50'}>
+                    <td className="py-1.5 px-2 text-center">
+                      <input type="checkbox" checked={checked} onChange={() => toggleId(c.id)} />
+                    </td>
+                    <td className="py-1.5 px-2 font-semibold">
+                      چک {c.chequeNumber} — {c.party}
+                    </td>
+                    <td className="py-1.5 px-2 font-mono tabular-nums">{c.dueDate}</td>
+                    <td className="py-1.5 px-2 text-end font-semibold tabular-nums sensitive-money">
+                      {formatMoney(c.amount, currencyUnit, false)}
+                    </td>
+                    <td className="py-1.5 px-2 text-end tabular-nums">
+                      {detail ? `${toPersianDigits(detail.daysFromBase)} روز` : '—'}
+                    </td>
+                    <td className="py-1.5 px-2 text-center text-light-on-surface-variant">—</td>
+                  </tr>
+                );
+              })}
+              {manualRows.map((m) => {
+                const detail = result.lines.find((l) => l.id === m.id);
+                return (
+                  <tr key={m.id}>
+                    <td className="py-1.5 px-2 text-center text-emerald-600 font-bold">●</td>
+                    <td className="py-1.5 px-2 font-semibold">{m.label}</td>
+                    <td className="py-1.5 px-2 font-mono tabular-nums">{m.dueDate}</td>
+                    <td className="py-1.5 px-2 text-end font-semibold tabular-nums sensitive-money">
+                      {formatMoney(Number(m.amount) || 0, currencyUnit, false)}
+                    </td>
+                    <td className="py-1.5 px-2 text-end tabular-nums">
+                      {detail ? `${toPersianDigits(detail.daysFromBase)} روز` : '—'}
+                    </td>
+                    <td className="py-1.5 px-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setManualRows((prev) => prev.filter((x) => x.id !== m.id))}
+                        className="text-rose-600 hover:underline cursor-pointer"
+                        aria-label="حذف ردیف"
+                      >
+                        ×
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {candidateCheques.length === 0 && manualRows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-light-on-surface-variant">
+                    هیچ چکی در جریان برای این فیلتر یافت نشد؛ می‌توانید ردیف دستی اضافه کنید.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
+

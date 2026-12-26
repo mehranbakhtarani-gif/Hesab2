@@ -34,6 +34,9 @@ const ExtraModulesWorkspace = lazy(() =>
 const OperationsWorkspaces = lazy(() =>
   import('./pages/OperationsWorkspaces').then((m) => ({ default: m.OperationsWorkspaces }))
 );
+const EnterpriseSuiteWorkspace = lazy(() =>
+  import('./pages/EnterpriseSuiteWorkspace').then((m) => ({ default: m.EnterpriseSuiteWorkspace }))
+);
 
 // Lazy-loaded heavy modals & overlays (never downloaded/parsed on initial boot)
 const AiAssistantModal = lazy(() =>
@@ -208,6 +211,7 @@ export default function AuthenticatedAppShell({
     dyeLots,
     editingJournal,
     employees,
+    enterprisePlus,
     encryptedBackupModalOpen,
     fifoLayers,
     fontScale,
@@ -295,6 +299,7 @@ export default function AuthenticatedAppShell({
     setDyeLots,
     setEditingJournal,
     setEmployees,
+    setEnterprisePlus,
     setEncryptedBackupModalOpen,
     setFifoLayers,
     setFontScale,
@@ -685,6 +690,11 @@ export default function AuthenticatedAppShell({
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
           onLockSession={() => setSessionLocked(true)}
           onOpenAi={() => setAiAssistantOpen(true)}
+          onOpenSyncSettings={() => {
+            setSettingsInitialTab('p2p');
+            setSettingsModalOpen(true);
+          }}
+          onOpenEncryptedBackup={() => setEncryptedBackupModalOpen(true)}
           navLayoutMode={navLayoutMode}
           onToggleNavLayoutMode={toggleNavLayoutMode}
           fullWidthMode={fullWidthMode}
@@ -823,11 +833,6 @@ export default function AuthenticatedAppShell({
               setNewJournalModalOpen(true);
             }}
             onOpenReconcile={() => setReconcileOpen(true)}
-            onOpenSyncSettings={() => {
-              setSettingsInitialTab('p2p');
-              setSettingsModalOpen(true);
-            }}
-            onOpenEncryptedBackup={() => setEncryptedBackupModalOpen(true)}
             onOpenQuickCashflow={(kind) => openQuickCashflow(kind)}
             onOpenFreshStoreWizard={() => setFreshStoreWizardOpen(true)}
           />
@@ -959,6 +964,9 @@ export default function AuthenticatedAppShell({
             company={company}
             currencyUnit={userPrefs.currencyUnit}
             invoiceSettings={invoiceSettings}
+            priceLists={enterprisePlus.priceLists}
+            productImages={enterprisePlus.productImages}
+            serialLots={enterprisePlus.serialLots}
             onChangeUnitDisplayMode={(unitDisplayMode) =>
               setInvoiceSettings((prev) => ({ ...prev, unitDisplayMode }))
             }
@@ -1300,17 +1308,17 @@ export default function AuthenticatedAppShell({
                 id: `inv-corr-${Date.now()}`,
                 invoiceNumber: nextNum,
                 isCorrective: true,
-                referenceTaxId: inv.moadianTaxId || inv.invoiceNumber,
+                referenceTaxId: inv.invoiceNumber,
                 date: getTodayShamsi(),
                 status: 'پیش‌نویس',
-                notes: `صورتحساب اصلاحی مودیان عطف به ${inv.invoiceNumber}`,
+                notes: `فاکتور اصلاحی عطف به ${inv.invoiceNumber}`,
               };
               setInvoices((prev) => [corrective, ...prev]);
               setInvoiceSettings((prev) => ({
                 ...prev,
                 nextInvoiceSeq: prev.nextInvoiceSeq + 1,
               }));
-              appendAudit('صدور صورتحساب اصلاحی مودیان', 'فاکتورها', `${nextNum} عطف به ${inv.invoiceNumber}`);
+              appendAudit('صدور فاکتور اصلاحی', 'فاکتورها', `${nextNum} عطف به ${inv.invoiceNumber}`);
               playAudioCue('success', audioEnabled);
               showToast(`فاکتور اصلاحی ${nextNum} صادر شد.`);
             }}
@@ -1331,6 +1339,9 @@ export default function AuthenticatedAppShell({
             currencyUnit={userPrefs.currencyUnit}
             costingMethod={company.inventoryCostingMethod ?? 'fifo'}
             permissions={userPrefs.permissions}
+            productImages={enterprisePlus.productImages}
+            serialLots={enterprisePlus.serialLots}
+            categories={enterprisePlus.categories}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
               if (!target) return;
@@ -2079,6 +2090,122 @@ export default function AuthenticatedAppShell({
           />
         )}
 
+        {activeTab === 'enterprise-suite' && (
+          <EnterpriseSuiteWorkspace
+            state={enterprisePlus}
+            onUpdate={setEnterprisePlus}
+            currencyUnit={userPrefs.currencyUnit}
+            parties={parties}
+            inventory={inventory}
+            invoices={invoices}
+            journals={journals}
+            assets={assets}
+            currencies={currencies}
+            onNotify={showToast}
+            getNextDocNumber={() => generateNextDocNumber(journals)}
+            onPostJournal={(entry) => {
+              setJournals((prev) => [entry, ...prev]);
+              recordOfflineMutationAndBroadcast(
+                'journals',
+                `سند خودکار (${entry.costCenter ?? 'سازمانی'})`,
+                entry.docNumber,
+                STORAGE_KEYS.journals,
+                [entry, ...journals]
+              );
+              appendAudit(`ثبت سند ${entry.costCenter ?? 'سازمانی'}`, 'دفتر روزنامه', entry.description);
+              playAudioCue('success', audioEnabled);
+            }}
+            onAdjustInventory={(deltas) => {
+              if (deltas.length === 0) return;
+              const nextInv = inventory.map((item) => {
+                const match = deltas.find((d) => d.sku === item.sku);
+                if (!match) return item;
+                const nextQty = Math.max(0, item.qtyOnHand + match.deltaQty);
+                return {
+                  ...item,
+                  qtyOnHand: nextQty,
+                  totalValue: Math.round(nextQty * item.fifoUnitCost),
+                };
+              });
+              const newMovs = deltas.map((d, idx) => {
+                const item = inventory.find((it) => it.sku === d.sku);
+                return {
+                  id: `mv-ent-${Date.now()}-${idx}`,
+                  date: getTodayShamsi(),
+                  type: d.deltaQty >= 0 ? ('ورود' as const) : ('خروج' as const),
+                  sku: d.sku,
+                  itemName: item?.name ?? d.sku,
+                  qty: Math.abs(d.deltaQty),
+                  unitCost: item?.fifoUnitCost ?? 0,
+                  warehouse: item?.warehouse ?? 'انبار مرکزی FIFO',
+                  referenceDoc: d.refDoc,
+                };
+              });
+              setInventory(nextInv);
+              setMovements((prev) => [...newMovs, ...prev]);
+              appendAudit('تعدیل خودکار انبار', 'انبار FIFO', deltas.map((d) => `${d.sku}: ${d.deltaQty > 0 ? '+' : ''}${d.deltaQty}`).join(' · '));
+            }}
+            onUpdateAsset={(assetCode, patch) => {
+              setAssets((prev) =>
+                prev.map((a) => (a.code === assetCode ? { ...a, ...patch } : a))
+              );
+              appendAudit('به‌روزرسانی دارایی ثابت', 'اموال و دارایی', `پلاک ${assetCode}`);
+            }}
+            onConvertOrderToInvoice={(order) => {
+              const nextNum = generateNextInvoiceNumber(
+                invoiceSettings.invoicePrefix,
+                invoiceSettings.nextInvoiceSeq
+              );
+              const invItems = order.lines.map((ln, idx) => {
+                const invItem = inventory.find((it) => it.sku === ln.sku);
+                const gross = Math.round(ln.qty * ln.unitPriceIrr);
+                return {
+                  id: `it-so-${Date.now()}-${idx}`,
+                  sku: ln.sku,
+                  productName: ln.productName,
+                  quantity: ln.qty,
+                  unit: invItem?.unit ?? 'کیلوگرم',
+                  unitPrice: ln.unitPriceIrr,
+                  discountPct: ln.discountPct ?? 0,
+                  vatPct: 0,
+                  lineTotal: gross,
+                };
+              });
+              const total = invItems.reduce((s, it) => s + it.lineTotal, 0);
+              const newInvoice: InvoiceRecord = {
+                id: `inv-so-${Date.now()}`,
+                invoiceNumber: nextNum,
+                invoiceType: 'sale',
+                warehouse: order.warehouse || 'انبار مرکزی FIFO',
+                date: getTodayShamsi(),
+                dueDate: getTodayShamsi(),
+                partyName: order.customerName,
+                currencyCode: 'IRR',
+                exchangeRate: 1,
+                subtotal: total,
+                discountAmount: 0,
+                vatAmount: 0,
+                amount: total,
+                paidAmount: 0,
+                creditAmount: total,
+                status: 'تایید شده',
+                daysOverdue: 0,
+                paymentTerms: 'اعتباری (تبدیل از سفارش فروش)',
+                items: invItems,
+                notes: `تبدیل‌شده از سفارش فروش ${order.orderNumber}`,
+              };
+              issueInvoiceWithAccounting(
+                newInvoice,
+                `سفارش ${order.orderNumber} به فاکتور فروش ${nextNum} تبدیل و سند و کسر موجودی اعمال شد.`
+              );
+              setInvoiceSettings((prev) => ({
+                ...prev,
+                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+              }));
+            }}
+          />
+        )}
+
         {(activeTab === 'finance-ops' ||
           activeTab === 'warehouse-crm' ||
           activeTab === 'studio') && (
@@ -2529,6 +2656,7 @@ export default function AuthenticatedAppShell({
         editJournal={editingJournal}
         existingJournals={journals}
         accounts={accounts}
+        parties={parties}
         nextSeq={journals.length + 1}
         onClose={() => {
           setNewJournalModalOpen(false);

@@ -641,15 +641,15 @@ export const STATIC_ACTION_PALETTE_ENTRIES: ActionPaletteEntry[] = [
   { id: 'act-new-purchase', title: 'ثبت فاکتور خرید / واردات', subtitle: 'ورود کالای جدید و افزایش موجودی انبار', category: 'عملیات فوری', shortcut: 'F4', actionId: 'new_purchase' },
   { id: 'act-new-journal', title: 'صدور سند حسابداری دوبل جدید', subtitle: 'ثبت سند روزنامه دستی با کنترل توازن F9', category: 'عملیات فوری', shortcut: 'F3', actionId: 'new_journal' },
   { id: 'act-nav-overview', title: 'نمای کلی و داشبورد مدیریت', subtitle: 'مشاهده وضعیت نقدینگی، بدهی و میانبرها', category: 'ناوبری', shortcut: 'F10', tab: 'overview', actionId: 'nav_overview' },
-  { id: 'act-nav-invoices', title: 'بخش فاکتورها و سامانه مودیان', subtitle: 'مدیریت فروش، خرید، مرجوعی و مقایسه اسناد', category: 'ناوبری', tab: 'invoices', actionId: 'nav_invoices' },
+  { id: 'act-nav-invoices', title: 'بخش فاکتورها و فروش/خرید', subtitle: 'مدیریت فروش، خرید، مرجوعی و مقایسه اسناد', category: 'ناوبری', tab: 'invoices', actionId: 'nav_invoices' },
   { id: 'act-nav-ledger', title: 'دفتر روزنامه، کل و تراز آزمایشی', subtitle: 'بررسی اسناد قطعی، پیش‌نویس و بستن حساب‌ها', category: 'ناوبری', tab: 'ledger', actionId: 'nav_ledger' },
   { id: 'act-nav-parties', title: 'طرف‌حساب‌ها و پیگیری مطالبات', subtitle: 'دفتر معین مشتریان، تامین‌کنندگان و بازاریابان', category: 'ناوبری', shortcut: 'F5', tab: 'parties', actionId: 'nav_parties' },
   { id: 'act-nav-inventory', title: 'انبارداری پیشرفته FIFO و حواله‌ها', subtitle: 'موجودی کالا، نقطه سفارش، فرمول BOM و بارکد', category: 'ناوبری', shortcut: 'F6', tab: 'inventory', actionId: 'nav_inventory' },
   { id: 'act-nav-assets', title: 'خزانه، چک‌های صیادی و دارایی ثابت', subtitle: 'تطبیق بانکی، چاپ کالیبره چک و تقویم سررسید', category: 'ناوبری', shortcut: 'F7', tab: 'assets', actionId: 'nav_assets' },
-  { id: 'act-nav-corporate', title: 'حقوق، پرسنل، پروژه‌ها و اقساط', subtitle: 'لیست حقوق، وام بانکی، رنگرزی و تنخواه‌گردان', category: 'ناوبری', shortcut: 'F8', tab: 'corporate', actionId: 'nav_corporate' },
-  { id: 'act-nav-reports', title: 'گزارش‌های مالی، سود و زیان و مالیات', subtitle: 'گزارش ترازنامه، فصلی ۱۶۹ و آمادگی ارزش افزوده', category: 'ناوبری', shortcut: 'F9', tab: 'reports', actionId: 'nav_reports' },
+  { id: 'act-nav-corporate', title: 'حقوق، پرسنل، پروژه‌ها و اقساط', subtitle: 'لیست حقوق، وام بانکی، رنگرزی و تنخواه‌گردان', category: 'ناوبری', tab: 'corporate', actionId: 'nav_corporate' },
+  { id: 'act-nav-reports', title: 'گزارش‌های مالی و سود و زیان', subtitle: 'ترازنامه، تراز آزمایشی، مرور حساب‌ها و جریان نقد', category: 'ناوبری', shortcut: 'F9', tab: 'reports', actionId: 'nav_reports' },
   { id: 'act-ai', title: 'دستیار هوشمند حسابدار (AI Copilot)', subtitle: 'تحلیل اسناد، پیش‌بینی نقدینگی و پرسش مالی', category: 'عملیات فوری', shortcut: 'Ctrl+J', actionId: 'open_ai' },
-  { id: 'act-calc', title: 'ماشین‌حساب مهندسی و ریالی سریع', subtitle: 'محاسبه مالیات ۱۰٪، حاشیه سود و درج در فیلد', category: 'عملیات فوری', shortcut: 'Alt+C', actionId: 'open_calc' },
+  { id: 'act-calc', title: 'ماشین‌حساب مهندسی و ریالی سریع', subtitle: 'محاسبه سریع، حاشیه سود و درج در فیلد', category: 'عملیات فوری', shortcut: 'Alt+C', actionId: 'open_calc' },
   { id: 'act-zen-table', title: 'حالت تمرکز تمام‌صفحه جداول (Zen Mode)', subtitle: 'مخفی‌سازی نوار بالایی برای تمرکز بر ردیف‌های حسابداری', category: 'تنظیمات و سیستم', shortcut: 'Alt+F', actionId: 'toggle_zen' },
   { id: 'act-density', title: 'تغییر تراکم ردیف‌های جدول (فشرده/عادی)', subtitle: 'تنظیم ارتفاع ردیف‌ها برای نمایش داده بیشتر', category: 'تنظیمات و سیستم', shortcut: 'Alt+D', actionId: 'toggle_density' },
   { id: 'act-privacy', title: 'حالت حریم خصوصی (محو مبالغ مالی)', subtitle: 'پوشاندن مقادیر ریالی حساس در محیط عمومی', category: 'تنظیمات و سیستم', shortcut: 'Alt+H', actionId: 'toggle_privacy' },
@@ -671,51 +671,8 @@ export function filterPaletteItems(
 }
 
 /* ============================================================================
- * 5. VAT READINESS TRACKER & FINANCIAL HEATMAP + OFFLINE QUEUE ENGINE
+ * 5. FINANCIAL HEATMAP + OFFLINE QUEUE ENGINE
  * ============================================================================ */
-
-export interface VatReadinessMetrics {
-  totalTaxableCount: number;
-  moadianSubmittedCount: number;
-  pendingMoadianCount: number;
-  readinessPct: number;
-  outputVatIrr: number;
-  inputVatIrr: number;
-  netPayableVatIrr: number;
-}
-
-export function computeVatReadinessMetrics(invoices: InvoiceRecord[]): VatReadinessMetrics {
-  const active = invoices.filter(
-    (inv) =>
-      inv.status !== 'ابطال‌شده' &&
-      (inv.invoiceType === 'sale' ||
-        inv.invoiceType === 'purchase' ||
-        inv.invoiceType === 'sale_return' ||
-        inv.invoiceType === 'purchase_return')
-  );
-  const submitted = active.filter((inv) => Boolean(inv.moadianTaxId)).length;
-  const pending = Math.max(0, active.length - submitted);
-  const readinessPct = active.length > 0 ? Math.round((submitted / active.length) * 100) : 100;
-
-  let outputVat = 0;
-  let inputVat = 0;
-  for (const inv of active) {
-    if (inv.invoiceType === 'sale') outputVat += inv.vatAmount;
-    else if (inv.invoiceType === 'sale_return') outputVat -= inv.vatAmount;
-    else if (inv.invoiceType === 'purchase') inputVat += inv.vatAmount;
-    else if (inv.invoiceType === 'purchase_return') inputVat -= inv.vatAmount;
-  }
-
-  return {
-    totalTaxableCount: active.length,
-    moadianSubmittedCount: submitted,
-    pendingMoadianCount: pending,
-    readinessPct,
-    outputVatIrr: Math.max(0, outputVat),
-    inputVatIrr: Math.max(0, inputVat),
-    netPayableVatIrr: outputVat - inputVat,
-  };
-}
 
 export interface FinancialHeatmapCell {
   dateLabel: string;
@@ -784,7 +741,7 @@ export const INITIAL_OFFLINE_QUEUE: OfflineQueueItem[] = [
   {
     id: 'oq-1',
     module: 'invoices',
-    title: 'همگام‌سازی فاکتور INV-1404-0412 با سامانه مودیان',
+    title: 'همگام‌سازی فاکتور INV-1404-0412 با سرور مرکزی',
     timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۲',
     status: 'synced',
     retryCount: 0,

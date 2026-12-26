@@ -126,22 +126,76 @@ export function matchBankTransactionsToLedger(params: {
   return results;
 }
 
+const BANK_HEADER_PRESETS: Array<{ bankName: string; dateCol: string; descCol: string; debitCol: string; creditCol: string; refCol: string }> = [
+  { bankName: 'بانک ملت', dateCol: 'تاریخ', descCol: 'شرح عملیات', debitCol: 'برداشت', creditCol: 'واریز', refCol: 'شماره پیگیری' },
+  { bankName: 'بانک ملی', dateCol: 'تاریخ سند', descCol: 'توضیحات', debitCol: 'بدهکار', creditCol: 'بستانکار', refCol: 'کد پیگیری' },
+  { bankName: 'بانک صادرات', dateCol: 'تاریخ', descCol: 'شرح', debitCol: 'برداشت', creditCol: 'واریز', refCol: 'سریال' },
+  { bankName: 'بانک تجارت', dateCol: 'تاریخ تراکنش', descCol: 'شرح سند', debitCol: 'مبلغ برداشت', creditCol: 'مبلغ واریز', refCol: 'شماره ارجاع' },
+  { bankName: 'بانک سامان', dateCol: 'تاریخ', descCol: 'شرح تراکنش', debitCol: 'بدهکار (ریال)', creditCol: 'بستانکار (ریال)', refCol: 'شناسه' },
+  { bankName: 'بانک پاسارگاد', dateCol: 'تاریخ', descCol: 'توضیحات', debitCol: 'مبلغ برداشت', creditCol: 'مبلغ واریز', refCol: 'شماره مرجع' },
+  { bankName: 'بانک سپه', dateCol: 'تاریخ', descCol: 'شرح عملیات', debitCol: 'برداشت', creditCol: 'واریز', refCol: 'شماره فیش' },
+  { bankName: 'بانک آینده', dateCol: 'تاریخ', descCol: 'شرح', debitCol: 'برداشت', creditCol: 'واریز', refCol: 'کد رهگیری' },
+];
+
 export function parseBankStatementRows(rows: string[][]): BankTransaction[] {
   const result: BankTransaction[] = [];
+  if (rows.length === 0) return result;
+
+  // Detect Iranian bank CSV preset from header row when available
+  const firstRowNorm = rows[0].map((c) => normalizeFuzzyText(c.trim()));
+  let detectedBank: string | null = null;
+  let colMap: { date: number; desc: number; debit: number; credit: number } | null = null;
+  let bestScore = 0;
+  for (const preset of BANK_HEADER_PRESETS) {
+    const findIdx = (label: string) => {
+      const nl = normalizeFuzzyText(label);
+      return firstRowNorm.findIndex((h) => h === nl || (nl.length >= 3 && (h.includes(nl) || nl.includes(h))));
+    };
+    const dateIdx = findIdx(preset.dateCol);
+    const descIdx = findIdx(preset.descCol);
+    const debitIdx = findIdx(preset.debitCol);
+    const creditIdx = findIdx(preset.creditCol);
+    const refIdx = findIdx(preset.refCol);
+    const score = [dateIdx, descIdx, debitIdx, creditIdx, refIdx].filter((x) => x >= 0).length;
+    if (score >= 3 && debitIdx >= 0 && creditIdx >= 0 && score > bestScore) {
+      bestScore = score;
+      detectedBank = preset.bankName;
+      colMap = { date: dateIdx, desc: descIdx, debit: debitIdx, credit: creditIdx };
+    }
+  }
+
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i].map((c) => c.trim());
     if (row.length < 3) continue;
     const joinedHeader = normalizeFuzzyText(row.join(' '));
     if (
       i === 0 &&
-      (joinedHeader.includes('تاریخ') || joinedHeader.includes('date') || joinedHeader.includes('مبلغ'))
+      (colMap !== null || joinedHeader.includes('تاریخ') || joinedHeader.includes('date') || joinedHeader.includes('مبلغ'))
     ) {
       continue;
     }
 
-    // Supported column layouts:
-    // 1) [date, bankName, description, type(واریز/برداشت), amount]
-    // 2) [date, description, deposit, withdrawal] or [bankName, date, description, type, amount]
+    if (colMap && detectedBank) {
+      const dateRaw = colMap.date >= 0 ? row[colMap.date] || getTodayShamsi() : getTodayShamsi();
+      const dateNorm = normalizeDigitsToAscii(dateRaw).replace(/-/g, '/');
+      const description = colMap.desc >= 0 ? row[colMap.desc] || 'تراکنش صورتحساب بانکی' : 'تراکنش صورتحساب بانکی';
+      const debitVal = Math.abs(Number(normalizeDigitsToAscii(row[colMap.debit] || '0').replace(/[^0-9.-]/g, '')) || 0);
+      const creditVal = Math.abs(Number(normalizeDigitsToAscii(row[colMap.credit] || '0').replace(/[^0-9.-]/g, '')) || 0);
+      const amount = debitVal > 0 ? debitVal : creditVal;
+      if (amount <= 0) continue;
+      result.push({
+        id: `bt-imp-${Date.now()}-${i}`,
+        bankName: `${detectedBank} — صورتحساب CSV`,
+        date: /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(dateNorm) ? dateNorm : getTodayShamsi(),
+        description,
+        amount,
+        type: debitVal > 0 ? 'برداشت' : 'واریز',
+        reconciled: false,
+      });
+      continue;
+    }
+
+    // Fallback positional column layouts:
     const looksLikeDateFirst = /\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(normalizeDigitsToAscii(row[0]));
     const dateRaw = looksLikeDateFirst ? row[0] : row[1] || getTodayShamsi();
     const dateNorm = normalizeDigitsToAscii(dateRaw).replace(/-/g, '/');

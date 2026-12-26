@@ -191,7 +191,10 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     }
   };
 
-  const summaries = useMemo(() => computePartySummaries(parties, invoices), [parties, invoices]);
+  const summaries = useMemo(
+    () => computePartySummaries(parties, invoices, journals),
+    [parties, invoices, journals]
+  );
 
   const debouncedSearch = useDebouncedValue(search, 200);
   const filtered = useMemo(() => {
@@ -1037,7 +1040,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 <input type="text" dir="ltr" value={nationalId} onChange={(e) => setNationalId(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-semibold">کد اقتصادی (ماده ۱۶۹)</span>
+                <span className="font-semibold">کد اقتصادی</span>
                 <input type="text" dir="ltr" value={economicCode} onChange={(e) => setEconomicCode(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </label>
               <label className="flex flex-col gap-1">

@@ -1,7 +1,6 @@
 import { Icon } from '../components/Icon';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
-import { buildMoadianBatchJson, validateMoadianInvoice } from '../../core/domain/accountingCore';
 import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
@@ -20,7 +19,12 @@ import { getActiveDeviceShortCode } from '../../core/sync/types';
 import { downloadCsvFile } from '../../core/services/exportUtils';
 import { parseHolooInvoiceRows } from '../../core/services/holooExcelImport';
 import { BulkExcelImportModal } from '../components/BulkExcelImportModal';
-import { MOADIAN_PATTERN_LABELS, PRICE_TIER_LABELS } from '../../core/services/enterpriseEngines';
+import { PRICE_TIER_LABELS } from '../../core/services/enterpriseEngines';
+import {
+  resolveEffectiveProductPrice,
+  type CustomPriceListRecord,
+  type SerialLotRecord,
+} from '../../core/services/enterprisePlusStore';
 import {
   allocatePurchaseLandedCost,
   convertPrimaryToSecondaryQty,
@@ -51,8 +55,6 @@ import {
   InvoiceStatus,
   InvoiceType,
   InvoiceUnitMode,
-  MoadianInvoiceType,
-  MoadianPatternKey,
   PartyRecord,
   PriceTierKey,
   RbacPermissions,
@@ -88,6 +90,9 @@ interface InvoicesWorkspaceProps {
   onNotify?: (msg: string) => void;
   openComposerSignal?: number;
   composerSignalType?: 'sale' | 'purchase';
+  priceLists?: CustomPriceListRecord[];
+  productImages?: Record<string, string>;
+  serialLots?: SerialLotRecord[];
 }
 
 const INVOICE_TYPES: ('all' | InvoiceType)[] = [
@@ -137,9 +142,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   onSendToCustomer,
   onOpenInvoiceSettings,
   onOpenVoiceAssistant,
-  onNotify,
+  onNotify: _onNotify,
   openComposerSignal = 0,
   composerSignalType = 'sale',
+  priceLists = [],
+  productImages = {},
+  serialLots = [],
 }) => {
   const [filterType, setFilterType] = useState<'all' | InvoiceType>('all');
   const [statusFilter, setStatusFilter] = useState<string>('همه');
@@ -208,8 +216,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     }
   }
   const [newPriceTier, setNewPriceTier] = useState<PriceTierKey>('wholesale');
-  const [newMoadianType, setNewMoadianType] = useState<MoadianInvoiceType>('type1');
-  const [newMoadianPattern, setNewMoadianPattern] = useState<MoadianPatternKey>('1_sale');
   const [newCostCenter, setNewCostCenter] = useState(costCenters[0]?.name ?? 'فروش تهران');
   const [newBrokerName, setNewBrokerName] = useState('');
   const [newPartyName, setNewPartyName] = useState('');
@@ -451,79 +457,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     };
   }, [computedDraftLines, invoiceSettings.defaultVatRate, selectedCurrencyRate]);
 
-  const composerMoadianPreview = useMemo(() => {
-    const matchedParty = parties.find((p) => p.name === newPartyName.trim());
-    const validDraftItems = computedDraftLines
-      .filter((l) => l.productName.trim().length > 0)
-      .map((l, idx) => ({
-        id: l.id || `draft-it-${idx}`,
-        sku: l.sku || `SKU-${idx + 1}`,
-        productName: l.productName.trim(),
-        lotNumber: l.lotNumber || 'LOT-1404',
-        cartonCount: Math.max(1, Number(l.cartons) || Math.round(l.numQty / 20)),
-        bobbinCount: Math.max(0, Number(l.bobbins) || 0),
-        quantity: Math.max(1, l.numQty || 1),
-        unit: l.unit || 'کیلوگرم',
-        unitPrice: Math.max(1, l.numUnitPrice || 1),
-        discountPct: l.numDiscountPct,
-        vatPct: l.numVatPct,
-        lineTotal: l.lineTotal,
-      }));
-    const previewPaidRaw =
-      settleMode === 'cash' || settleMode === 'bank' || settleMode === 'cheque'
-        ? composerTotals.grandTotal
-        : settleMode === 'mixed'
-        ? Math.max(0, Math.round(Number(settleCash) || 0)) +
-          Math.max(0, Math.round(Number(settleBank) || 0)) +
-          Math.max(0, Math.round(Number(settleCheque) || 0))
-        : 0;
-    const previewPaid = Math.min(composerTotals.grandTotal, previewPaidRaw);
-    const draftInv: InvoiceRecord = {
-      id: 'draft-preview',
-      invoiceNumber: 'DRAFT',
-      moadianType: newMoadianType,
-      moadianPattern: newMoadianPattern,
-      invoiceType: newType,
-      partyName: newPartyName.trim() || 'مشتری',
-      partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
-      warehouse: newWarehouse,
-      date: newDate,
-      dueDate: newDueDate,
-      subtotal: composerTotals.subtotal,
-      discountAmount: composerTotals.discountAmount,
-      vatAmount: composerTotals.vatAmount,
-      amount: composerTotals.grandTotal,
-      paidAmount: previewPaid,
-      creditAmount: Math.max(0, composerTotals.grandTotal - previewPaid),
-      currencyCode: newCurrency,
-      exchangeRate: selectedCurrencyRate,
-      daysOverdue: 0,
-      status: 'در انتظار تایید',
-      paymentTerms: newPaymentTerms,
-      items: validDraftItems,
-    };
-    return validateMoadianInvoice(draftInv, company, matchedParty);
-  }, [
-    parties,
-    newPartyName,
-    newMoadianType,
-    newMoadianPattern,
-    newType,
-    newWarehouse,
-    newDate,
-    newDueDate,
-    composerTotals,
-    settleMode,
-    settleCash,
-    settleBank,
-    settleCheque,
-    newCurrency,
-    selectedCurrencyRate,
-    newPaymentTerms,
-    computedDraftLines,
-    company,
-  ]);
-
   const updateDraftLine = (lineId: string, patch: Partial<DraftInvoiceLine>) => {
     setDraftLines((prev) => prev.map((l) => (l.id === lineId ? { ...l, ...patch } : l)));
   };
@@ -536,7 +469,19 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           (it) => (l.sku && it.sku === l.sku) || (l.productName && it.name === l.productName)
         );
         if (!match) return l;
-        return { ...l, unitPrice: String(resolveTierPrice(match, tier)) };
+        const resolved = resolveEffectiveProductPrice({
+          sku: match.sku,
+          basePriceIrr: resolveTierPrice(match, tier),
+          partyName: newPartyName,
+          partyTier: tier,
+          qty: Number(l.qty) || 1,
+          priceLists,
+        });
+        return {
+          ...l,
+          unitPrice: String(resolved.effectivePriceIrr),
+          discountPct: resolved.discountPct > 0 ? String(resolved.discountPct) : l.discountPct,
+        };
       })
     );
   };
@@ -770,9 +715,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     const created: InvoiceRecord = {
       id: `inv-${Date.now()}`,
       invoiceNumber: nextNumber,
-      moadianTaxId: `A14040928${1000 + invoices.length}`,
-      moadianType: newMoadianType,
-      moadianPattern: newMoadianPattern,
       priceTier: newPriceTier,
       costCenter: newCostCenter,
       brokerName: newBrokerName.trim() || undefined,
@@ -865,26 +807,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     }
   };
 
-  const handleDownloadMoadianBatch = () => {
-    const { jsonText, validInvoices, rejected } = buildMoadianBatchJson(
-      filteredInvoices,
-      company,
-      parties
-    );
-    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `tpis-v2-batch-${Date.now()}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    onNotify?.(
-      `فایل دسته‌ای سامانه مودیان TPIS-V2 برای ${toPersianDigits(validInvoices.length)} فاکتور معتبر آماده شد (${toPersianDigits(rejected.length)} مورد رد یا پیش‌فاکتور).`
-    );
-  };
-
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
     submitInvoiceRecord(false, false);
@@ -943,13 +865,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   label: 'تنظیمات قالب و شماره‌گذاری',
                   icon: 'tune',
                   onClick: onOpenInvoiceSettings,
-                },
-                {
-                  id: 'moadian',
-                  label: 'خروجی دسته‌ای مودیان TPIS-V2',
-                  icon: 'cloud_upload',
-                  tone: 'primary',
-                  onClick: handleDownloadMoadianBatch,
                 },
                 {
                   id: 'csv',
@@ -1322,7 +1237,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 }}
                 className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
               >
-                ارسال گروهی به سامانه مودیان
+                تغییر وضعیت گروهی به ارسال‌شده
               </button>
               <button
                 type="button"
@@ -1721,8 +1636,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
             <div className="text-[12px] space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-light-on-surface-variant">شناسه مودیان:</span>
-                <span className="font-mono">{inspectedInvoice.moadianTaxId ?? 'ثبت‌نشده'}</span>
+                <span className="text-light-on-surface-variant">شماره فاکتور:</span>
+                <span className="font-mono">{inspectedInvoice.invoiceNumber}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-light-on-surface-variant">شرایط پرداخت:</span>
@@ -1783,7 +1698,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   onClick={() => onCreateCorrectiveInvoice(inspectedInvoice)}
                   className="col-span-2 py-1.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px] font-semibold cursor-pointer"
                 >
-                  صدور صورتحساب اصلاحی سامانه مودیان
+                  صدور فاکتور اصلاحی
                 </button>
               )}
               {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
@@ -2038,30 +1953,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">نوع صورتحساب مودیان</span>
-                <select
-                  value={newMoadianType}
-                  onChange={(e) => setNewMoadianType(e.target.value as MoadianInvoiceType)}
-                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-                >
-                  <option value="type1">نوع اول (به‌همراه مشخصات خریدار)</option>
-                  <option value="type2">نوع دوم (بدون نیاز به مشخصات خریدار)</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">الگوی مودیان (۱ تا ۷)</span>
-                <select
-                  value={newMoadianPattern}
-                  onChange={(e) => setNewMoadianPattern(e.target.value as MoadianPatternKey)}
-                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-                >
-                  {(Object.keys(MOADIAN_PATTERN_LABELS) as MoadianPatternKey[]).map((pk) => (
-                    <option key={pk} value={pk}>{MOADIAN_PATTERN_LABELS[pk].label}</option>
-                  ))}
-                </select>
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">انبار تحویل</span>
                 <select
@@ -2215,12 +2107,21 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             const val = e.target.value;
                             const match = inventory.find((it) => it.name === val);
                             if (match) {
+                              const resolved = resolveEffectiveProductPrice({
+                                sku: match.sku,
+                                basePriceIrr: resolveTierPrice(match, newPriceTier),
+                                partyName: newPartyName,
+                                partyTier: newPriceTier,
+                                qty: Number(line.qty) || 1,
+                                priceLists,
+                              });
                               updateDraftLine(line.id, {
                                 productName: val,
                                 sku: match.sku,
                                 lotNumber: match.lotNumber || 'LOT-1404',
                                 unit: match.unit || 'کیلوگرم',
-                                unitPrice: String(resolveTierPrice(match, newPriceTier)),
+                                unitPrice: String(resolved.effectivePriceIrr),
+                                discountPct: resolved.discountPct > 0 ? String(resolved.discountPct) : line.discountPct,
                               });
                             } else {
                               updateDraftLine(line.id, { productName: val });
@@ -2229,6 +2130,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           placeholder="شرح کالا / خدمات (تایپ یا انتخاب از لیست انبار)..."
                           className="flex-1 px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                         />
+                        {line.sku && productImages[line.sku] && (
+                          <img
+                            src={productImages[line.sku]}
+                            alt={line.productName}
+                            className="w-7 h-7 rounded-md object-cover border border-light-outline-variant shrink-0"
+                          />
+                        )}
+                        {line.sku && serialLots.some((s) => s.sku === line.sku) && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 shrink-0 tabular-nums">
+                            {toPersianDigits(serialLots.filter((s) => s.sku === line.sku && s.status === 'موجود').length)} سریال
+                          </span>
+                        )}
                         {line.sku && (
                           <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
                             {line.sku}
@@ -2436,17 +2349,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       <span className="font-bold flex items-center gap-1.5 text-light-on-surface dark:text-dark-on-surface">
                         <Icon name="payments" className="w-[16px] h-[16px] text-emerald-600 dark:text-emerald-400" />
                         {modeLabel} هنگام صدور (نقد · کارتخوان POS · چک)
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                          composerMoadianPreview.valid
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                        }`}
-                      >
-                        {composerMoadianPreview.valid
-                          ? 'مودیان: آماده ارسال TPIS-V2'
-                          : composerMoadianPreview.errors[0] || composerMoadianPreview.warnings[0] || 'نیازمند تکمیل مودیان'}
                       </span>
                     </div>
 
