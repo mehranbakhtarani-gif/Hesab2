@@ -100,7 +100,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
 }) => {
   // Chart of accounts filters
   const [accSearch, setAccSearch] = useState('');
-  const [accLevel, setAccLevel] = useState<'all' | 'group' | 'kol' | 'moein'>('all');
+  const [accLevel, setAccLevel] = useState<'all' | 'group' | 'kol' | 'moein' | 'tafsili'>('all');
   const [newAccCode, setNewAccCode] = useState('');
   const [newAccTitle, setNewAccTitle] = useState('');
   const [newAccGroup, setNewAccGroup] = useState<AccountNode['group']>('دارایی');
@@ -179,13 +179,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="font-title text-[16px] font-bold">کدینگ حساب‌ها (گروه، کل و معین)</h1>
+              <h1 className="font-title text-[16px] font-bold">کدینگ حساب‌ها (گروه، کل، معین و تفصیلی)</h1>
               <p className="text-[12px] text-light-on-surface-variant">
                 ساختار استاندارد کدینگ حسابداری ایران — {toPersianDigits(accounts.length)} سرفصل فعال
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {(['all', 'group', 'kol', 'moein'] as const).map((lv) => (
+              {(['all', 'group', 'kol', 'moein', 'tafsili'] as const).map((lv) => (
                 <button
                   key={lv}
                   type="button"
@@ -194,7 +194,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     accLevel === lv ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'
                   }`}
                 >
-                  {lv === 'all' ? 'همه سطوح' : lv === 'group' ? 'گروه' : lv === 'kol' ? 'کل' : 'معین'}
+                  {lv === 'all' ? 'همه سطوح' : lv === 'group' ? 'گروه' : lv === 'kol' ? 'کل' : lv === 'moein' ? 'معین' : 'تفصیلی'}
                 </button>
               ))}
             </div>
@@ -239,7 +239,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 onAddAccount({
                   code: newAccCode.trim(),
                   title: newAccTitle.trim(),
-                  level: newAccCode.trim().length <= 1 ? 'group' : newAccCode.trim().length <= 3 ? 'kol' : 'moein',
+                  level:
+                    newAccCode.trim().length <= 1
+                      ? 'group'
+                      : newAccCode.trim().length <= 3
+                      ? 'kol'
+                      : newAccCode.trim().length <= 5
+                      ? 'moein'
+                      : 'tafsili',
                   group: newAccGroup,
                   normalSide: newAccGroup === 'دارایی' || newAccGroup === 'هزینه' ? 'بد' : 'بس',
                 });
@@ -299,9 +306,9 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 <tr key={acc.code} className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
                   <td className="py-2 px-2 font-mono font-bold">{acc.code}</td>
                   <td className="py-2 px-2 text-[11px]">
-                    {acc.level === 'group' ? 'گروه' : acc.level === 'kol' ? 'کل' : 'معین'}
+                    {acc.level === 'group' ? 'گروه' : acc.level === 'kol' ? 'کل' : acc.level === 'moein' ? 'معین' : 'تفصیلی'}
                   </td>
-                  <td className={`py-2 px-2 font-semibold ${acc.level === 'moein' ? 'ps-6' : acc.level === 'kol' ? 'ps-3' : ''}`}>
+                  <td className={`py-2 px-2 font-semibold ${acc.level === 'tafsili' ? 'ps-9' : acc.level === 'moein' ? 'ps-6' : acc.level === 'kol' ? 'ps-3' : ''}`}>
                     {acc.title}
                   </td>
                   <td className="py-2 px-2">{acc.group}</td>

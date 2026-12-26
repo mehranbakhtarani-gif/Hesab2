@@ -11,7 +11,7 @@ import type {
 } from './types';
 
 const SYNC_DB_NAME = 'billion_hesab_sync_v1';
-const SYNC_DB_VERSION = 1;
+const SYNC_DB_VERSION = 2;
 const STORE_RECORDS = 'records';
 const STORE_OUTBOX = 'outbox';
 const STORE_META = 'meta';
@@ -68,18 +68,48 @@ function openSyncDb(): Promise<IDBDatabase | null> {
       const req = indexedDB.open(SYNC_DB_NAME, SYNC_DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_RECORDS)) {
-          const store = db.createObjectStore(STORE_RECORDS, { keyPath: 'compositeKey' });
+        const tx = req.transaction;
+        const store = db.objectStoreNames.contains(STORE_RECORDS)
+          ? tx!.objectStore(STORE_RECORDS)
+          : db.createObjectStore(STORE_RECORDS, { keyPath: 'compositeKey' });
+        if (!store.indexNames.contains('collection')) {
           store.createIndex('collection', 'collection', { unique: false });
+        }
+        if (!store.indexNames.contains('updatedAt')) {
           store.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+        if (!store.indexNames.contains('deviceId')) {
           store.createIndex('deviceId', 'deviceId', { unique: false });
         }
-        if (!db.objectStoreNames.contains(STORE_OUTBOX)) {
-          const outbox = db.createObjectStore(STORE_OUTBOX, { keyPath: 'opId' });
+        if (!store.indexNames.contains('date')) {
+          store.createIndex('date', 'idxDate', { unique: false });
+        }
+        if (!store.indexNames.contains('partyId')) {
+          store.createIndex('partyId', 'idxPartyId', { unique: false });
+        }
+        if (!store.indexNames.contains('syncStatus')) {
+          store.createIndex('syncStatus', 'idxSyncStatus', { unique: false });
+        }
+        if (!store.indexNames.contains('deleted')) {
+          store.createIndex('deleted', 'idxDeleted', { unique: false });
+        }
+
+        const outbox = db.objectStoreNames.contains(STORE_OUTBOX)
+          ? tx!.objectStore(STORE_OUTBOX)
+          : db.createObjectStore(STORE_OUTBOX, { keyPath: 'opId' });
+        if (!outbox.indexNames.contains('collection')) {
           outbox.createIndex('collection', 'collection', { unique: false });
+        }
+        if (!outbox.indexNames.contains('updatedAt')) {
           outbox.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+        if (!outbox.indexNames.contains('deviceId')) {
           outbox.createIndex('deviceId', 'deviceId', { unique: false });
         }
+        if (!outbox.indexNames.contains('syncedToSupabase')) {
+          outbox.createIndex('syncedToSupabase', 'syncedToSupabase', { unique: false });
+        }
+
         if (!db.objectStoreNames.contains(STORE_META)) {
           db.createObjectStore(STORE_META, { keyPath: 'key' });
         }
@@ -184,21 +214,64 @@ export async function loadSyncBootstrapDefaults(): Promise<{
   };
 }
 
+interface IndexedSyncRow extends SyncRecord {
+  compositeKey: string;
+  idxDate?: string;
+  idxPartyId?: string;
+  idxSyncStatus?: string;
+  idxDeleted?: number;
+}
+
+function buildIndexedRow(r: SyncRecord): IndexedSyncRow {
+  const payload = (r.payload ?? {}) as Record<string, unknown>;
+  const idxDate =
+    typeof payload.date === 'string'
+      ? payload.date
+      : typeof payload.dueDate === 'string'
+      ? payload.dueDate
+      : r.updatedAt.slice(0, 10);
+  const idxPartyId =
+    typeof payload.partyCode === 'string'
+      ? payload.partyCode
+      : typeof payload.partyName === 'string'
+      ? payload.partyName
+      : typeof payload.party === 'string'
+      ? payload.party
+      : undefined;
+  return {
+    ...r,
+    compositeKey: makeRecordCompositeKey(r.collection, r.id),
+    idxDate,
+    idxPartyId,
+    idxSyncStatus: typeof payload.syncStatus === 'string' ? payload.syncStatus : 'local',
+    idxDeleted: r.deleted ? 1 : 0,
+  };
+}
+
+function stripIndexFields(row: IndexedSyncRow): SyncRecord {
+  const {
+    compositeKey: _ck,
+    idxDate: _d,
+    idxPartyId: _p,
+    idxSyncStatus: _s,
+    idxDeleted: _del,
+    ...rec
+  } = row;
+  return rec;
+}
+
 export async function putSyncRecords(records: SyncRecord[]): Promise<void> {
   if (records.length === 0) return;
-  for (const r of records) {
-    const compositeKey = makeRecordCompositeKey(r.collection, r.id);
-    memRecords.set(compositeKey, { ...r, compositeKey });
+  const rows = records.map(buildIndexedRow);
+  for (const row of rows) {
+    memRecords.set(row.compositeKey, row);
   }
   const db = await openSyncDb();
   if (!db) return;
   const tx = db.transaction(STORE_RECORDS, 'readwrite');
   const store = tx.objectStore(STORE_RECORDS);
-  for (const r of records) {
-    store.put({
-      ...r,
-      compositeKey: makeRecordCompositeKey(r.collection, r.id),
-    });
+  for (const row of rows) {
+    store.put(row);
   }
   await txDone(tx);
 }
@@ -212,9 +285,119 @@ export async function getAllSyncRecords(collection?: SyncCollectionName): Promis
   const tx = db.transaction(STORE_RECORDS, 'readonly');
   const store = tx.objectStore(STORE_RECORDS);
   const rows = collection
-    ? await reqToPromise<(SyncRecord & { compositeKey: string })[]>(store.index('collection').getAll(collection))
-    : await reqToPromise<(SyncRecord & { compositeKey: string })[]>(store.getAll());
-  return rows.map(({ compositeKey: _omit, ...rec }) => rec);
+    ? await reqToPromise<IndexedSyncRow[]>(store.index('collection').getAll(collection))
+    : await reqToPromise<IndexedSyncRow[]>(store.getAll());
+  return rows.map(stripIndexFields);
+}
+
+export interface PaginatedRecordsQuery {
+  collection?: SyncCollectionName;
+  limit?: number;
+  offset?: number;
+  includeDeleted?: boolean;
+  partyId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface PaginatedRecordsResult {
+  items: SyncRecord[];
+  totalMatched: number;
+  hasMore: boolean;
+  offset: number;
+  limit: number;
+}
+
+/**
+ * Cursor-based paginated query over IndexedDB so high-volume collections (10k+ docs)
+ * never need to be materialized into React state / RAM all at once.
+ */
+export async function getPaginatedSyncRecords(
+  query: PaginatedRecordsQuery = {}
+): Promise<PaginatedRecordsResult> {
+  const limit = Math.max(1, Math.min(500, query.limit ?? 50));
+  const offset = Math.max(0, query.offset ?? 0);
+  const includeDeleted = Boolean(query.includeDeleted);
+
+  const matches = (row: IndexedSyncRow): boolean => {
+    if (query.collection && row.collection !== query.collection) return false;
+    if (!includeDeleted && row.deleted) return false;
+    if (query.partyId && row.idxPartyId !== query.partyId) return false;
+    if (query.dateFrom && (row.idxDate ?? '') < query.dateFrom) return false;
+    if (query.dateTo && (row.idxDate ?? '') > query.dateTo) return false;
+    return true;
+  };
+
+  const db = await openSyncDb();
+  if (!db) {
+    const all = Array.from(memRecords.values())
+      .map((r) => buildIndexedRow(r))
+      .filter(matches);
+    const slice = all.slice(offset, offset + limit).map(stripIndexFields);
+    return {
+      items: slice,
+      totalMatched: all.length,
+      hasMore: offset + limit < all.length,
+      offset,
+      limit,
+    };
+  }
+
+  return new Promise((resolve) => {
+    const tx = db.transaction(STORE_RECORDS, 'readonly');
+    const store = tx.objectStore(STORE_RECORDS);
+    const source: IDBObjectStore | IDBIndex = query.collection
+      ? store.index('collection')
+      : query.partyId
+      ? store.index('partyId')
+      : store;
+    const keyRange = query.collection
+      ? IDBKeyRange.only(query.collection)
+      : query.partyId
+      ? IDBKeyRange.only(query.partyId)
+      : undefined;
+
+    const items: SyncRecord[] = [];
+    let matched = 0;
+    const req = source.openCursor(keyRange, 'prev');
+
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) {
+        resolve({
+          items,
+          totalMatched: matched,
+          hasMore: matched > offset + items.length,
+          offset,
+          limit,
+        });
+        return;
+      }
+      const row = cursor.value as IndexedSyncRow;
+      if (matches(row)) {
+        if (matched >= offset && items.length < limit) {
+          items.push(stripIndexFields(row));
+        }
+        matched += 1;
+      }
+      cursor.continue();
+    };
+    req.onerror = () =>
+      resolve({ items: [], totalMatched: 0, hasMore: false, offset, limit });
+  });
+}
+
+export async function countSyncRecords(collection?: SyncCollectionName): Promise<number> {
+  const db = await openSyncDb();
+  if (!db) {
+    const all = Array.from(memRecords.values());
+    return collection ? all.filter((r) => r.collection === collection).length : all.length;
+  }
+  const tx = db.transaction(STORE_RECORDS, 'readonly');
+  const store = tx.objectStore(STORE_RECORDS);
+  return collection
+    ? reqToPromise<number>(store.index('collection').count(IDBKeyRange.only(collection)))
+    : reqToPromise<number>(store.count());
 }
 
 export async function getActiveSyncRecords(collection?: SyncCollectionName): Promise<SyncRecord[]> {
@@ -231,16 +414,14 @@ export async function getSyncRecord(
   if (!db) {
     const row = memRecords.get(key);
     if (!row) return undefined;
-    const { compositeKey: _omit, ...rec } = row;
-    return rec;
+    return stripIndexFields(row as IndexedSyncRow);
   }
   const tx = db.transaction(STORE_RECORDS, 'readonly');
-  const row = await reqToPromise<(SyncRecord & { compositeKey: string }) | undefined>(
+  const row = await reqToPromise<IndexedSyncRow | undefined>(
     tx.objectStore(STORE_RECORDS).get(key)
   );
   if (!row) return undefined;
-  const { compositeKey: _omit, ...rec } = row;
-  return rec;
+  return stripIndexFields(row);
 }
 
 export async function putSyncOperations(ops: SyncOperation[]): Promise<void> {

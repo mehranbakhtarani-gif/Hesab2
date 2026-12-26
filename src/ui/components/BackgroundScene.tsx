@@ -7,13 +7,15 @@ export const BackgroundScene: React.FC = () => {
       aria-hidden="true"
     >
       <img
-        src={`${import.meta.env.BASE_URL}assets/aistudio/1797466795619_6cc6a7fd.jpg`}
+        src="/assets/aistudio/warehouse-day.webp"
         alt="نمای سه‌بعدی ایزومتریک زنجیره تامین، گمرک و انبار مرکزی بیلیون حساب در روز"
+        decoding="async"
         className="w-full h-full object-cover object-center warehouse-day-img"
       />
       <img
-        src={`${import.meta.env.BASE_URL}assets/aistudio/1797466797718_e0211563.jpg`}
+        src="/assets/aistudio/warehouse-night.webp"
         alt="نمای سه‌بعدی ایزومتریک زنجیره تامین، گمرک و انبار مرکزی بیلیون حساب در شب"
+        decoding="async"
         className="w-full h-full object-cover object-center warehouse-night-img"
       />
       <div className="absolute inset-0 bg-gradient-to-b from-light-surface/75 via-light-surface/15 to-light-surface/40 dark:from-dark-surface/70 dark:via-transparent dark:to-dark-surface/50 warehouse-bg-scrim" />

@@ -1,46 +1,102 @@
+import { lazy, Suspense } from 'react';
 import { Icon } from './ui/components/Icon';
 import { OfflineIndicator } from './ui/components/OfflineIndicator';
 import { FirstTimeDeviceModal } from './ui/components/FirstTimeDeviceModal';
-import { AiAssistantModal } from './ui/components/AiAssistantModal';
-import { AssetsWorkspace } from './ui/pages/AssetsWorkspace';
 import { BackgroundScene } from './ui/components/BackgroundScene';
 import { DesktopSidebar } from './ui/components/DesktopSidebar';
-import { ExtraModulesWorkspace } from './ui/pages/ExtraModulesWorkspace';
-import {
-  AccountDrawer,
-  AuditLogModal,
-  BankReconcileModal,
-  CalculatorModal,
-  NewJournalModal,
-  QuickSearchModal,
-  SessionLockModal,
-} from './ui/components/GlobalModals';
 import { HeaderBar } from './ui/components/HeaderBar';
-import { InventoryWorkspace } from './ui/pages/InventoryWorkspace';
-import { InvoicesWorkspace } from './ui/pages/InvoicesWorkspace';
-import { LedgerWorkspace } from './ui/pages/LedgerWorkspace';
-import { OperationsWorkspaces } from './ui/pages/OperationsWorkspaces';
 import { OverviewWorkspace } from './ui/pages/OverviewWorkspace';
 import { FloatingBottomActions } from './ui/components/FloatingBottomActions';
-import {
-  AccountingActionPaletteModal,
-  OfflineQueueMonitorDrawer,
-  OfflineSmartGuideDrawer,
-  SyncConflictResolutionModal,
-} from './ui/components/ParityOverlays';
-import { PartiesWorkspace } from './ui/pages/PartiesWorkspace';
-import { PrintPreviewModal } from './ui/components/PrintPreviewModal';
-import { ReportsWorkspace } from './ui/pages/ReportsWorkspace';
-import { SendToCustomerModal } from './ui/components/SendToCustomerModal';
-import { SettingsModal } from './ui/components/SettingsModal';
-import {
-  MobileQuickEntryModal,
-  OnboardingTourModal,
-  ShortcutHelpModal,
-  SystemHealthModal,
-  TimeMachineModal,
-} from './ui/components/UtilityModals';
+import { WorkspaceLoader } from './ui/components/WorkspaceLoader';
 import { useAccountingApp } from './hooks/useAccountingApp';
+
+// Lazy-loaded workspaces (downloaded on demand when navigated to)
+const LedgerWorkspace = lazy(() =>
+  import('./ui/pages/LedgerWorkspace').then((m) => ({ default: m.LedgerWorkspace }))
+);
+const InvoicesWorkspace = lazy(() =>
+  import('./ui/pages/InvoicesWorkspace').then((m) => ({ default: m.InvoicesWorkspace }))
+);
+const InventoryWorkspace = lazy(() =>
+  import('./ui/pages/InventoryWorkspace').then((m) => ({ default: m.InventoryWorkspace }))
+);
+const AssetsWorkspace = lazy(() =>
+  import('./ui/pages/AssetsWorkspace').then((m) => ({ default: m.AssetsWorkspace }))
+);
+const PartiesWorkspace = lazy(() =>
+  import('./ui/pages/PartiesWorkspace').then((m) => ({ default: m.PartiesWorkspace }))
+);
+const ReportsWorkspace = lazy(() =>
+  import('./ui/pages/ReportsWorkspace').then((m) => ({ default: m.ReportsWorkspace }))
+);
+const ExtraModulesWorkspace = lazy(() =>
+  import('./ui/pages/ExtraModulesWorkspace').then((m) => ({ default: m.ExtraModulesWorkspace }))
+);
+const OperationsWorkspaces = lazy(() =>
+  import('./ui/pages/OperationsWorkspaces').then((m) => ({ default: m.OperationsWorkspaces }))
+);
+
+// Lazy-loaded heavy modals & overlays (never downloaded/parsed on initial boot)
+const AiAssistantModal = lazy(() =>
+  import('./ui/components/AiAssistantModal').then((m) => ({ default: m.AiAssistantModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./ui/components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const PrintPreviewModal = lazy(() =>
+  import('./ui/components/PrintPreviewModal').then((m) => ({ default: m.PrintPreviewModal }))
+);
+const SendToCustomerModal = lazy(() =>
+  import('./ui/components/SendToCustomerModal').then((m) => ({ default: m.SendToCustomerModal }))
+);
+const AccountDrawer = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.AccountDrawer }))
+);
+const AuditLogModal = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.AuditLogModal }))
+);
+const BankReconcileModal = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.BankReconcileModal }))
+);
+const CalculatorModal = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.CalculatorModal }))
+);
+const NewJournalModal = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.NewJournalModal }))
+);
+const QuickSearchModal = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.QuickSearchModal }))
+);
+const SessionLockModal = lazy(() =>
+  import('./ui/components/GlobalModals').then((m) => ({ default: m.SessionLockModal }))
+);
+const AccountingActionPaletteModal = lazy(() =>
+  import('./ui/components/ParityOverlays').then((m) => ({ default: m.AccountingActionPaletteModal }))
+);
+const OfflineQueueMonitorDrawer = lazy(() =>
+  import('./ui/components/ParityOverlays').then((m) => ({ default: m.OfflineQueueMonitorDrawer }))
+);
+const OfflineSmartGuideDrawer = lazy(() =>
+  import('./ui/components/ParityOverlays').then((m) => ({ default: m.OfflineSmartGuideDrawer }))
+);
+const SyncConflictResolutionModal = lazy(() =>
+  import('./ui/components/ParityOverlays').then((m) => ({ default: m.SyncConflictResolutionModal }))
+);
+const MobileQuickEntryModal = lazy(() =>
+  import('./ui/components/UtilityModals').then((m) => ({ default: m.MobileQuickEntryModal }))
+);
+const OnboardingTourModal = lazy(() =>
+  import('./ui/components/UtilityModals').then((m) => ({ default: m.OnboardingTourModal }))
+);
+const ShortcutHelpModal = lazy(() =>
+  import('./ui/components/UtilityModals').then((m) => ({ default: m.ShortcutHelpModal }))
+);
+const SystemHealthModal = lazy(() =>
+  import('./ui/components/UtilityModals').then((m) => ({ default: m.SystemHealthModal }))
+);
+const TimeMachineModal = lazy(() =>
+  import('./ui/components/UtilityModals').then((m) => ({ default: m.TimeMachineModal }))
+);
 import {
   generateNextInvoiceNumber,
   getTodayShamsi,
@@ -70,6 +126,10 @@ import {
   reconcileInventoryValuesFromFifo,
   upgradeLegacySingleLineJournals,
 } from './core/domain/accountingCore';
+import {
+  buildDepositChequeJournal,
+  computeWeightedAverageUnitCost,
+} from './core/services/holooCorporateEngine';
 import {
   generateNextDocNumber,
   type UndoPayload,
@@ -484,6 +544,7 @@ export default function App() {
           />
         )}
 
+        <Suspense fallback={<WorkspaceLoader />}>
         {activeTab === 'ledger' && (
           <LedgerWorkspace
             journals={journals}
@@ -782,6 +843,7 @@ export default function App() {
             movements={movements}
             fifoLayers={fifoLayers}
             currencyUnit={userPrefs.currencyUnit}
+            costingMethod={company.inventoryCostingMethod ?? 'fifo'}
             permissions={userPrefs.permissions}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
@@ -806,7 +868,22 @@ export default function App() {
                 referenceDoc,
                 fifoLayers,
               });
-              const nextInv = inventory.map((i) => (i.id === itemId ? fifoRes.updatedItem : i));
+              const isWeightedAvg = (company.inventoryCostingMethod ?? 'fifo') === 'weighted_avg';
+              let finalUpdatedItem = fifoRes.updatedItem;
+              if (type === 'ورود' && isWeightedAvg) {
+                const avgUnitCost = computeWeightedAverageUnitCost({
+                  existingQty: target.qtyOnHand,
+                  existingUnitCost: target.fifoUnitCost,
+                  incomingQty: qty,
+                  incomingUnitCost: unitCost,
+                });
+                finalUpdatedItem = {
+                  ...fifoRes.updatedItem,
+                  fifoUnitCost: avgUnitCost,
+                  totalValue: Math.round(fifoRes.updatedItem.qtyOnHand * avgUnitCost),
+                };
+              }
+              const nextInv = inventory.map((i) => (i.id === itemId ? finalUpdatedItem : i));
               setInventory(nextInv);
               setFifoLayers(fifoRes.nextFifoLayers);
               setMovements((prev) => [fifoRes.movement, ...prev]);
@@ -889,21 +966,65 @@ export default function App() {
             initialSubTab={activeTab === 'currencies' ? 'currencies' : 'cheques'}
             cheques={cheques}
             invoices={invoices}
+            journals={journals}
             bankTxs={bankTxs}
             assets={assets}
             currencies={currencies}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
+            onNotify={showToast}
+            onEndorseCheque={(cheque, recipientParty, recipientCode, endorsedJournal) => {
+              const undoSnap: UndoPayload = {
+                label: `خرج کردن چک ${cheque.chequeNumber} به ${recipientParty}`,
+                journals,
+                invoices,
+                cheques,
+              };
+              setCheques((prev) =>
+                prev.map((c) =>
+                  c.id === cheque.id
+                    ? {
+                        ...c,
+                        status: 'خرج شده',
+                        endorsedToParty: recipientParty,
+                        endorsedToPartyCode: recipientCode,
+                      }
+                    : c
+                )
+              );
+              if (endorsedJournal) {
+                setJournals((prev) => [
+                  { ...endorsedJournal, docNumber: generateNextDocNumber(journals) },
+                  ...prev,
+                ]);
+              }
+              appendAudit(
+                'خرج / واگذاری چک به شخص ثالث',
+                'خزانه و چک‌ها',
+                `چک ${cheque.chequeNumber} (${cheque.party}) ← ${recipientParty}`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`چک ${cheque.chequeNumber} به «${recipientParty}» خرج شد و سند دوبل صحیح ثبت گردید.`, undoSnap);
+            }}
             onUpdateChequeStatus={(id, status) => {
               const target = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
               if (target && target.status !== status) {
-                const chkJournal = buildChequeLifecycleJournal({
-                  cheque: target,
-                  nextStatus: status,
-                  docNumber: generateNextDocNumber(journals),
-                });
+                const docNumber = generateNextDocNumber(journals);
+                const chkJournal =
+                  target.type === 'دریافتنی' && target.status === 'نزد صندوق' && status === 'در جریان'
+                    ? buildDepositChequeJournal({
+                        cheque: target,
+                        targetBankCode: '10201',
+                        targetBankTitle: target.depositBankName || target.bank || 'بانک عامل',
+                        docNumber,
+                      })
+                    : buildChequeLifecycleJournal({
+                        cheque: target,
+                        nextStatus: status,
+                        docNumber,
+                      });
                 if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
               }
               playAudioCue('click', audioEnabled);
@@ -1015,6 +1136,7 @@ export default function App() {
           <PartiesWorkspace
             parties={parties}
             invoices={invoices}
+            journals={journals}
             currencyUnit={userPrefs.currencyUnit}
             companyName={company.companyName}
             onNotify={showToast}
@@ -1599,6 +1721,7 @@ export default function App() {
             onNotify={showToast}
           />
         )}
+        </Suspense>
       </main>
       </div>
 
@@ -1626,6 +1749,8 @@ export default function App() {
       />
 
       {/* Modals & Drawers */}
+      <Suspense fallback={null}>
+      {aiAssistantOpen && (
       <AiAssistantModal
         open={aiAssistantOpen}
         onClose={() => setAiAssistantOpen(false)}
@@ -1695,7 +1820,9 @@ export default function App() {
         }}
         onNotify={showToast}
       />
+      )}
 
+      {quickSearchOpen && (
       <QuickSearchModal
         open={quickSearchOpen}
         onClose={() => setQuickSearchOpen(false)}
@@ -1709,14 +1836,18 @@ export default function App() {
           setPrintTarget({ invoice: inv });
         }}
       />
+      )}
 
+      {selectedAccount && (
       <AccountDrawer
         account={selectedAccount}
         journals={journals}
         currencyUnit={userPrefs.currencyUnit}
         onClose={() => setSelectedAccount(null)}
       />
+      )}
 
+      {newJournalModalOpen && (
       <NewJournalModal
         open={newJournalModalOpen}
         prefill={journalPrefill}
@@ -1748,7 +1879,9 @@ export default function App() {
         }}
         onUpdate={handleUpdateJournal}
       />
+      )}
 
+      {reconcileOpen && (
       <BankReconcileModal
         open={reconcileOpen}
         transactions={bankTxs}
@@ -1826,11 +1959,13 @@ export default function App() {
         }}
         onClose={() => setReconcileOpen(false)}
       />
+      )}
 
-      <AuditLogModal open={auditLogOpen} logs={auditLogs} onClose={() => setAuditLogOpen(false)} />
+      {auditLogOpen && <AuditLogModal open={auditLogOpen} logs={auditLogs} onClose={() => setAuditLogOpen(false)} />}
 
-      <CalculatorModal open={calculatorOpen} onClose={() => setCalculatorOpen(false)} />
+      {calculatorOpen && <CalculatorModal open={calculatorOpen} onClose={() => setCalculatorOpen(false)} />}
 
+      {timeMachineOpen && (
       <TimeMachineModal
         open={timeMachineOpen}
         snapshots={snapshots}
@@ -1842,25 +1977,33 @@ export default function App() {
         onDeleteSnapshot={handleDeleteSnapshot}
         onClose={() => setTimeMachineOpen(false)}
       />
+      )}
 
+      {systemHealthOpen && (
       <SystemHealthModal
         open={systemHealthOpen}
         onClose={() => setSystemHealthOpen(false)}
         onNotify={showToast}
       />
+      )}
 
+      {shortcutHelpOpen && (
       <ShortcutHelpModal
         open={shortcutHelpOpen}
         onClose={() => setShortcutHelpOpen(false)}
         onRunShortcutAction={handleRunShortcutAction}
       />
+      )}
 
+      {actionPaletteOpen && (
       <AccountingActionPaletteModal
         open={actionPaletteOpen}
         onClose={() => setActionPaletteOpen(false)}
         onExecuteAction={(entry) => handleRunShortcutAction(entry.actionId)}
       />
+      )}
 
+      {offlineGuideOpen && (
       <OfflineSmartGuideDrawer
         open={offlineGuideOpen}
         isOnline={isOnline}
@@ -1876,7 +2019,9 @@ export default function App() {
         onOpenHealthMonitor={() => setSystemHealthOpen(true)}
         onClose={() => setOfflineGuideOpen(false)}
       />
+      )}
 
+      {offlineQueueOpen && (
       <OfflineQueueMonitorDrawer
         open={offlineQueueOpen}
         items={offlineQueue}
@@ -1894,7 +2039,9 @@ export default function App() {
         onResolveConflict={(item) => setConflictItemTarget(item)}
         onClose={() => setOfflineQueueOpen(false)}
       />
+      )}
 
+      {conflictItemTarget && (
       <SyncConflictResolutionModal
         item={conflictItemTarget}
         onResolve={(id, resolution) => {
@@ -1906,13 +2053,17 @@ export default function App() {
         }}
         onClose={() => setConflictItemTarget(null)}
       />
+      )}
 
+      {onboardingOpen && (
       <OnboardingTourModal
         open={onboardingOpen}
         onNavigateTab={handleSelectTab}
         onClose={() => setOnboardingOpen(false)}
       />
+      )}
 
+      {mobileQuickEntryOpen && (
       <MobileQuickEntryModal
         open={mobileQuickEntryOpen}
         currencyUnit={userPrefs.currencyUnit}
@@ -1975,7 +2126,9 @@ export default function App() {
         onClose={() => setMobileQuickEntryOpen(false)}
         onNotify={showToast}
       />
+      )}
 
+      {settingsModalOpen && (
       <SettingsModal
         key={settingsInitialTab + String(settingsModalOpen)}
         open={settingsModalOpen}
@@ -2024,10 +2177,21 @@ export default function App() {
         compactHeaderNav={compactHeaderNav}
         onToggleCompactHeaderNav={() => setCompactHeaderNav((v) => !v)}
         onSyncRelayNow={runMeshRelaySyncRound}
+        parties={parties}
+        inventory={inventory}
+        onEmitOpeningJournal={(j) => {
+          const docNumber = generateNextDocNumber(journals);
+          const entry = { ...j, docNumber };
+          setJournals((prev) => [entry, ...prev]);
+          appendAudit('صدور سند افتتاحیه یکپارچه', 'حسابداری', `${docNumber} · ${entry.debit.toLocaleString('en-US')} ریال`);
+          playAudioCue('success', audioEnabled);
+        }}
         onClose={() => setSettingsModalOpen(false)}
         onNotify={showToast}
       />
+      )}
 
+      {printTarget && (
       <PrintPreviewModal
         invoice={printTarget?.invoice}
         journal={printTarget?.journal}
@@ -2041,7 +2205,9 @@ export default function App() {
         }}
         onNotify={showToast}
       />
+      )}
 
+      {sendCustomerInvoice && (
       <SendToCustomerModal
         invoice={sendCustomerInvoice}
         company={company}
@@ -2065,7 +2231,9 @@ export default function App() {
         }}
         onNotify={showToast}
       />
+      )}
 
+      {sessionLocked && (
       <SessionLockModal
         locked={sessionLocked}
         requiredPin={userPrefs.sessionPin}
@@ -2074,6 +2242,8 @@ export default function App() {
         onSwitchOperator={handleSwitchOperator}
         onUnlock={() => setSessionLocked(false)}
       />
+      )}
+      </Suspense>
 
       {toastMsg && (
         <div

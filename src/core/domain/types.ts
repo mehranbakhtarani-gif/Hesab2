@@ -181,6 +181,20 @@ export interface InvoiceRecord {
   notes?: string;
   sentAt?: string;
   sentVia?: string;
+  paymentAccountId?: string;
+  landedCosts?: {
+    freightIrr: number;
+    unloadingIrr: number;
+    otherIrr: number;
+    allocationMethod: 'value' | 'qty';
+    totalLandedIrr: number;
+  };
+  deliveryMeta?: {
+    waybillNumber?: string;
+    driverName?: string;
+    plateNumber?: string;
+    receiverName?: string;
+  };
   items: InvoiceItem[];
 }
 
@@ -217,11 +231,26 @@ export interface PartyRecord {
 export interface AccountNode {
   code: string;
   title: string;
-  level: 'group' | 'kol' | 'moein';
+  level: 'group' | 'kol' | 'moein' | 'tafsili';
   parentCode?: string;
   group: 'دارایی' | 'بدهی' | 'سرمایه' | 'درآمد' | 'هزینه';
   normalSide: 'بد' | 'بس';
   requiresParty?: boolean;
+}
+
+export type CashAccountKind = 'cashbox' | 'bank' | 'pos' | 'petty_cash';
+
+export interface CashAccountRecord {
+  id: string;
+  code: string;
+  title: string;
+  kind: CashAccountKind;
+  bankName?: string;
+  accountNumber?: string;
+  sheba?: string;
+  terminalId?: string;
+  openingBalanceIrr: number;
+  active: boolean;
 }
 
 export interface EmployeeRecord {
@@ -293,7 +322,12 @@ export interface ChequeItem {
   notes?: string;
   amount: number;
   type: 'دریافتنی' | 'پرداختنی';
-  status: 'سررسید نزدیک' | 'در جریان' | 'پاس شده' | 'خرج شده' | 'برگشتی';
+  status: 'نزد صندوق' | 'سررسید نزدیک' | 'در جریان' | 'پاس شده' | 'خرج شده' | 'برگشتی';
+  endorsedToParty?: string;
+  endorsedToPartyCode?: string;
+  depositBankAccountId?: string;
+  depositBankName?: string;
+  reminderDaysBefore?: number;
 }
 
 export interface FixedAsset {
@@ -347,6 +381,11 @@ export interface InventoryItem {
   lotNumber: string;
   cartonCount: number;
   bobbinCount?: number;
+  /** Per-warehouse quantity breakdown (e.g. { "انبار مرکزی": 400, "انبار شعبه ۲": 150 }) */
+  warehouseBalances?: Record<string, number>;
+  /** Optional secondary unit (e.g. کارتن) and conversion factor to primary unit (e.g. 24) */
+  secondaryUnitName?: string;
+  unitConversionFactor?: number;
 }
 
 export interface WarehouseMovement {
@@ -502,6 +541,8 @@ export interface CompanySettings {
   address: string;
   phone: string;
   bankInfo: string;
+  inventoryCostingMethod?: 'fifo' | 'weighted_avg';
+  lockedPeriodUntilShamsi?: string;
 }
 
 export type RenderQualityMode = 'max_quality' | 'max_performance';

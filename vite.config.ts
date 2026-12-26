@@ -7,19 +7,18 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const base = '/Hesab2/';
 
-export default defineConfig(() => ({
-  base,
+export default defineConfig({
+  base: '/',
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: [],
+      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
       manifest: {
-        id: base,
+        id: '/',
         name: 'بیلیون حساب — سامانه مالی و زنجیره تامین',
         short_name: 'بیلیون حساب',
         description:
@@ -29,27 +28,101 @@ export default defineConfig(() => ({
         theme_color: '#B50C08',
         background_color: '#F2F5FA',
         display: 'standalone',
-        start_url: base,
-        scope: base,
+        start_url: '/',
+        scope: '/',
         icons: [
-          { src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: `${base}pwa-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: `${base}pwa-maskable-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-          { src: `${base}pwa-maskable-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          {
+            src: '/pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-maskable-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: '/pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
         ],
       },
       workbox: {
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,json,woff,woff2}'],
-        navigateFallback: `${base}index.html`,
-        navigateFallbackDenylist: [/^\/Hesab2\/api\//, /^\/api\//],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // Precache ONLY the lightweight App Shell (HTML, core JS/CSS, WOFF2 fonts, essential icons)
+        globPatterns: [
+          'index.html',
+          'manifest.webmanifest',
+          'favicon.ico',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-*.png',
+          'fonts/*.woff2',
+          'assets/index-*.{js,css}',
+          'assets/vendor-react-*.js',
+          'assets/vendor-icons-*.js',
+          'assets/core-accounting-*.js',
+          'assets/rolldown-runtime-*.js',
+        ],
+        // Exclude heavy lazy feature chunks & large backgrounds from initial precache
+        globIgnores: [
+          '**/vendor-pdf-*',
+          '**/vendor-xlsx-*',
+          '**/vendor-qr-*',
+          '**/purify.es-*',
+          '**/index.es-*',
+          '**/assets/aistudio/**',
+        ],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/assets/') && /\.(js|css)$/i.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'bh-lazy-chunks-v1',
+              expiration: {
+                maxEntries: 64,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/assets/aistudio/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'bh-backgrounds-v1',
+              expiration: {
+                maxEntries: 8,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
       devOptions: {
-        enabled: true,
-        type: 'module',
+        // Disabled in dev preview to prevent redundant SW fetch amplification ("Rate exceeded")
+        enabled: false,
       },
     }),
   ],
@@ -59,17 +132,29 @@ export default defineConfig(() => ({
     },
   },
   build: {
+    cssCodeSplit: true,
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
+      treeshake: true,
       output: {
         manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+            return 'vendor-react';
+          }
           if (id.includes('node_modules/jspdf') || id.includes('node_modules/html2canvas')) {
             return 'vendor-pdf';
           }
           if (id.includes('node_modules/xlsx')) {
             return 'vendor-xlsx';
           }
+          if (id.includes('node_modules/qrcode')) {
+            return 'vendor-qr';
+          }
           if (id.includes('node_modules/lucide-react')) {
             return 'vendor-icons';
+          }
+          if (id.includes('/src/core/domain/') || id.includes('/src/core/services/')) {
+            return 'core-accounting';
           }
           return undefined;
         },
@@ -83,4 +168,4 @@ export default defineConfig(() => ({
     hmr: process.env.DISABLE_HMR !== 'true',
     ws: process.env.DISABLE_HMR === 'true' ? false : undefined,
   },
-}));
+});

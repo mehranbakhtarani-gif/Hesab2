@@ -1,0 +1,726 @@
+import {
+  getTodayShamsi,
+  normalizeDigitsToAscii,
+  toPersianDigits,
+} from '../domain/accountingData';
+import type {
+  CashAccountKind,
+  CashAccountRecord,
+  ChequeItem,
+  InventoryItem,
+  InvoiceItem,
+  InvoiceRecord,
+  JournalEntry,
+  PartyRecord,
+} from '../domain/types';
+
+/* ============================================================================
+ * 1. MULTI-BANK, CASHBOX, POS & PETTY CASH REGISTRY
+ * ============================================================================ */
+
+export const CASH_ACCOUNT_KIND_LABELS: Record<CashAccountKind, string> = {
+  cashbox: 'صندوق نقدی',
+  bank: 'حساب بانکی',
+  pos: 'دستگاه کارت‌خوان (POS)',
+  petty_cash: 'تنخواه‌گردان',
+};
+
+export const DEFAULT_CASH_ACCOUNTS: CashAccountRecord[] = [
+  {
+    id: 'ca-cash-main',
+    code: '10101',
+    title: 'صندوق مرکزی فروشگاه',
+    kind: 'cashbox',
+    openingBalanceIrr: 85_000_000,
+    active: true,
+  },
+  {
+    id: 'ca-bank-mellat',
+    code: '10201',
+    title: 'بانک ملت — جاری اصلی',
+    kind: 'bank',
+    bankName: 'ملت',
+    accountNumber: '1234567890',
+    sheba: 'IR120120000000001234567890',
+    openingBalanceIrr: 420_000_000,
+    active: true,
+  },
+  {
+    id: 'ca-pos-shop',
+    code: '10202',
+    title: 'کارت‌خوان پیشخوان (بانک صادرات)',
+    kind: 'pos',
+    bankName: 'صادرات',
+    terminalId: 'POS-904128',
+    openingBalanceIrr: 0,
+    active: true,
+  },
+  {
+    id: 'ca-petty-office',
+    code: '10102',
+    title: 'تنخواه‌گردان دفتر و انبار',
+    kind: 'petty_cash',
+    openingBalanceIrr: 25_000_000,
+    active: true,
+  },
+];
+
+export interface CashAccountLiveBalance {
+  account: CashAccountRecord;
+  turnoverDebit: number;
+  turnoverCredit: number;
+  balanceIrr: number;
+}
+
+export function computeCashAccountBalances(
+  accounts: CashAccountRecord[],
+  journals: JournalEntry[]
+): CashAccountLiveBalance[] {
+  return accounts.map((acc) => {
+    let debit = 0;
+    let credit = 0;
+    for (const j of journals) {
+      if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
+        for (const line of j.lineItems) {
+          if (line.accountCode === acc.code) {
+            debit += Math.round(Number(line.debit) || 0);
+            credit += Math.round(Number(line.credit) || 0);
+          }
+        }
+      } else if (j.accountCode === acc.code) {
+        debit += Math.round(Number(j.debit) || 0);
+        credit += Math.round(Number(j.credit) || 0);
+      }
+    }
+    return {
+      account: acc,
+      turnoverDebit: debit,
+      turnoverCredit: credit,
+      balanceIrr: Math.round(acc.openingBalanceIrr + debit - credit),
+    };
+  });
+}
+
+/* ============================================================================
+ * 2. CHEQUE ENDORSEMENT (خرج کردن چک برای شخص ثالث), DEPOSIT & REMINDERS
+ * ============================================================================ */
+
+export function buildEndorsedChequeJournal(params: {
+  cheque: ChequeItem;
+  recipientParty: string;
+  recipientPartyCode?: string;
+  docNumber: string;
+  date?: string;
+}): JournalEntry {
+  const { cheque, recipientParty, recipientPartyCode, docNumber, date } = params;
+  const cleanRecipient = recipientParty.trim();
+  if (!cleanRecipient) {
+    throw new Error('نام شخص ثالث / تأمین‌کننده گیرنده چک برای خرج کردن الزامی است.');
+  }
+  const amt = Math.max(0, Math.round(cheque.amount));
+  const title = `خرج / واگذاری چک دریافتنی ${cheque.chequeNumber} (از ${cheque.party}) به ${cleanRecipient}`;
+
+  return {
+    id: `j-end-${cheque.id}-${Date.now()}`,
+    docNumber,
+    date: date || getTodayShamsi(),
+    description: title,
+    accountCode: '30101',
+    accountName: 'حساب‌های پرداختنی تجاری',
+    partyName: cleanRecipient,
+    costCenter: 'خزانه‌داری',
+    voucherType: 'خزانه‌داری',
+    debit: amt,
+    credit: amt,
+    status: 'قطعی',
+    reference: cheque.chequeNumber,
+    lineItems: [
+      {
+        accountCode: '30101',
+        accountName: `حساب‌های پرداختنی تجاری${recipientPartyCode ? ` (${recipientPartyCode})` : ''}`,
+        description: title,
+        partyName: cleanRecipient,
+        debit: amt,
+        credit: 0,
+      },
+      {
+        accountCode: '10301',
+        accountName: 'اسناد دریافتنی (چک صیادی)',
+        description: `کاهش چک نزد صندوق واگذارشده به ${cleanRecipient}`,
+        partyName: cheque.party,
+        debit: 0,
+        credit: amt,
+      },
+    ],
+  };
+}
+
+export function buildDepositChequeJournal(params: {
+  cheque: ChequeItem;
+  targetBankCode: string;
+  targetBankTitle: string;
+  docNumber: string;
+  date?: string;
+}): JournalEntry {
+  const { cheque, targetBankCode, targetBankTitle, docNumber, date } = params;
+  const amt = Math.max(0, Math.round(cheque.amount));
+  const title = `واگذاری چک دریافتنی ${cheque.chequeNumber} جهت وصول به ${targetBankTitle}`;
+  return {
+    id: `j-dep-${cheque.id}-${Date.now()}`,
+    docNumber,
+    date: date || getTodayShamsi(),
+    description: title,
+    accountCode: '10302',
+    accountName: `اسناد در جریان وصول — ${targetBankTitle}`,
+    partyName: cheque.party,
+    costCenter: 'خزانه‌داری',
+    voucherType: 'خزانه‌داری',
+    debit: amt,
+    credit: amt,
+    status: 'قطعی',
+    reference: cheque.chequeNumber,
+    lineItems: [
+      {
+        accountCode: '10302',
+        accountName: `اسناد در جریان وصول (${targetBankCode})`,
+        description: title,
+        partyName: cheque.party,
+        debit: amt,
+        credit: 0,
+      },
+      {
+        accountCode: '10301',
+        accountName: 'اسناد دریافتنی نزد صندوق',
+        description: title,
+        partyName: cheque.party,
+        debit: 0,
+        credit: amt,
+      },
+    ],
+  };
+}
+
+function parseSimpleShamsiDayIndex(dateStr: string): number | null {
+  const ascii = normalizeDigitsToAscii(dateStr || '').trim();
+  const m = ascii.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const monthOffset = mo <= 6 ? (mo - 1) * 31 : 6 * 31 + (mo - 7) * 30;
+  return y * 365 + monthOffset + d;
+}
+
+export interface ChequeDueAlert {
+  cheque: ChequeItem;
+  daysUntilDue: number;
+  severity: 'overdue' | 'today' | 'urgent_1d' | 'soon_3d';
+  messageFa: string;
+}
+
+export function getChequeDueAlerts(
+  cheques: ChequeItem[],
+  todayShamsi = getTodayShamsi(),
+  maxDaysAhead = 3
+): ChequeDueAlert[] {
+  const todayIdx = parseSimpleShamsiDayIndex(todayShamsi);
+  if (todayIdx === null) return [];
+
+  const alerts: ChequeDueAlert[] = [];
+  for (const ch of cheques) {
+    if (ch.status === 'پاس شده' || ch.status === 'خرج شده') continue;
+    const dueIdx = parseSimpleShamsiDayIndex(ch.dueDate);
+    if (dueIdx === null) continue;
+    const diff = dueIdx - todayIdx;
+
+    if (ch.status === 'برگشتی' || diff < 0) {
+      alerts.push({
+        cheque: ch,
+        daysUntilDue: diff,
+        severity: 'overdue',
+        messageFa: `چک ${ch.type} ${ch.chequeNumber} (${ch.party}) — ${ch.status === 'برگشتی' ? 'برگشتی' : `${toPersianDigits(Math.abs(diff))} روز گذشته از سررسید`}`,
+      });
+    } else if (diff === 0) {
+      alerts.push({
+        cheque: ch,
+        daysUntilDue: 0,
+        severity: 'today',
+        messageFa: `امروز سررسید چک ${ch.type} ${ch.chequeNumber} (${ch.party}) است`,
+      });
+    } else if (diff <= 1) {
+      alerts.push({
+        cheque: ch,
+        daysUntilDue: diff,
+        severity: 'urgent_1d',
+        messageFa: `فردا سررسید چک ${ch.type} ${ch.chequeNumber} (${ch.party}) است`,
+      });
+    } else if (diff <= maxDaysAhead) {
+      alerts.push({
+        cheque: ch,
+        daysUntilDue: diff,
+        severity: 'soon_3d',
+        messageFa: `${toPersianDigits(diff)} روز مانده تا سررسید چک ${ch.type} ${ch.chequeNumber} (${ch.party})`,
+      });
+    }
+  }
+  return alerts.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+}
+
+/* ============================================================================
+ * 3. PER-WAREHOUSE STOCK BALANCES, TRANSFERS, DUAL UNITS & WEIGHTED AVERAGE
+ * ============================================================================ */
+
+export function getStockByWarehouse(item: InventoryItem): Record<string, number> {
+  if (item.warehouseBalances && Object.keys(item.warehouseBalances).length > 0) {
+    return { ...item.warehouseBalances };
+  }
+  return { [item.warehouse || 'انبار مرکزی']: Math.max(0, Number(item.qtyOnHand) || 0) };
+}
+
+export function transferInventoryBetweenWarehouses(params: {
+  inventory: InventoryItem[];
+  sku: string;
+  fromWarehouse: string;
+  toWarehouse: string;
+  qty: number;
+}): { nextInventory: InventoryItem[]; transferredQty: number } {
+  const { inventory, sku, fromWarehouse, toWarehouse, qty } = params;
+  const cleanQty = Math.round(Number(qty) || 0);
+  if (cleanQty <= 0) throw new Error('مقدار انتقال بین انبارها باید بزرگ‌تر از صفر باشد.');
+  if (fromWarehouse.trim() === toWarehouse.trim()) {
+    throw new Error('انبار مبدا و انبار مقصد نمی‌توانند یکسان باشند.');
+  }
+
+  let found = false;
+  const nextInventory = inventory.map((item) => {
+    if (item.sku !== sku) return item;
+    found = true;
+    const balances = getStockByWarehouse(item);
+    const available = balances[fromWarehouse] ?? 0;
+    if (available < cleanQty) {
+      throw new Error(
+        `موجودی «${item.name}» در «${fromWarehouse}» کافی نیست (موجود: ${toPersianDigits(available)}).`
+      );
+    }
+    balances[fromWarehouse] = Math.round(available - cleanQty);
+    balances[toWarehouse] = Math.round((balances[toWarehouse] ?? 0) + cleanQty);
+    const totalQty = Object.values(balances).reduce((sum, n) => sum + Math.max(0, n), 0);
+
+    return {
+      ...item,
+      warehouseBalances: balances,
+      qtyOnHand: totalQty,
+      totalValue: Math.round(totalQty * (item.fifoUnitCost || 0)),
+    };
+  });
+
+  if (!found) {
+    throw new Error('کالای انتخاب‌شده برای انتقال یافت نشد.');
+  }
+  return { nextInventory, transferredQty: cleanQty };
+}
+
+export function convertSecondaryToPrimaryQty(
+  secondaryQty: number,
+  conversionFactor?: number
+): number {
+  const factor = Number(conversionFactor) || 0;
+  if (factor <= 0) return Math.round(secondaryQty);
+  return Math.round(secondaryQty * factor);
+}
+
+export function convertPrimaryToSecondaryQty(
+  primaryQty: number,
+  conversionFactor?: number
+): number {
+  const factor = Number(conversionFactor) || 0;
+  if (factor <= 0) return 0;
+  return Number((primaryQty / factor).toFixed(2));
+}
+
+export function computeWeightedAverageUnitCost(params: {
+  existingQty: number;
+  existingUnitCost: number;
+  incomingQty: number;
+  incomingUnitCost: number;
+}): number {
+  const eq = Math.max(0, Number(params.existingQty) || 0);
+  const iq = Math.max(0, Number(params.incomingQty) || 0);
+  const totalQty = eq + iq;
+  if (totalQty <= 0) return Math.round(Math.max(0, Number(params.incomingUnitCost) || 0));
+  const totalVal = eq * Math.max(0, Number(params.existingUnitCost) || 0) + iq * Math.max(0, Number(params.incomingUnitCost) || 0);
+  return Math.round(totalVal / totalQty);
+}
+
+/* ============================================================================
+ * 4. DOMESTIC PURCHASE LANDED COST ALLOCATION (سرشکن هزینه‌های جانبی خرید)
+ * ============================================================================ */
+
+export interface LandedCostAllocationResult {
+  totalAdditionalCostIrr: number;
+  lines: Array<{
+    sku: string;
+    productName: string;
+    allocatedCostIrr: number;
+    effectiveUnitCostIrr: number;
+  }>;
+}
+
+export function allocatePurchaseLandedCost(params: {
+  items: Pick<InvoiceItem, 'sku' | 'productName' | 'quantity' | 'unitPrice'>[];
+  freightIrr: number;
+  unloadingIrr: number;
+  otherIrr: number;
+  method: 'value' | 'qty';
+}): LandedCostAllocationResult {
+  const totalAdditional =
+    Math.max(0, Math.round(params.freightIrr || 0)) +
+    Math.max(0, Math.round(params.unloadingIrr || 0)) +
+    Math.max(0, Math.round(params.otherIrr || 0));
+
+  const valid = params.items.filter((i) => (Number(i.quantity) || 0) > 0);
+  if (valid.length === 0 || totalAdditional === 0) {
+    return {
+      totalAdditionalCostIrr: totalAdditional,
+      lines: valid.map((i) => ({
+        sku: i.sku,
+        productName: i.productName,
+        allocatedCostIrr: 0,
+        effectiveUnitCostIrr: Math.round(Number(i.unitPrice) || 0),
+      })),
+    };
+  }
+
+  const weights = valid.map((i) =>
+    params.method === 'qty'
+      ? Math.max(0, Number(i.quantity) || 0)
+      : Math.max(0, Math.round((Number(i.quantity) || 0) * (Number(i.unitPrice) || 0)))
+  );
+  const weightSum = weights.reduce((s, w) => s + w, 0);
+  if (weightSum <= 0) {
+    return {
+      totalAdditionalCostIrr: totalAdditional,
+      lines: valid.map((i) => ({
+        sku: i.sku,
+        productName: i.productName,
+        allocatedCostIrr: 0,
+        effectiveUnitCostIrr: Math.round(Number(i.unitPrice) || 0),
+      })),
+    };
+  }
+
+  let assigned = 0;
+  let largestIdx = 0;
+  const rawShares = weights.map((w, idx) => {
+    if (w > weights[largestIdx]) largestIdx = idx;
+    const share = Math.round((totalAdditional * w) / weightSum);
+    assigned += share;
+    return share;
+  });
+
+  // Exact Rial remainder reconciliation on largest line
+  rawShares[largestIdx] += totalAdditional - assigned;
+
+  return {
+    totalAdditionalCostIrr: totalAdditional,
+    lines: valid.map((item, idx) => {
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      const alloc = rawShares[idx];
+      const baseUnit = Math.round(Number(item.unitPrice) || 0);
+      return {
+        sku: item.sku,
+        productName: item.productName,
+        allocatedCostIrr: alloc,
+        effectiveUnitCostIrr: Math.round(baseUnit + alloc / qty),
+      };
+    }),
+  };
+}
+
+/* ============================================================================
+ * 5. CREDIT LIMIT GUARD & PERIOD LOCK GUARD
+ * ============================================================================ */
+
+export interface CreditLimitCheckResult {
+  hasLimit: boolean;
+  exceeded: boolean;
+  creditLimitIrr: number;
+  currentBalanceIrr: number;
+  projectedBalanceIrr: number;
+  overageIrr: number;
+  messageFa: string | null;
+}
+
+export function evaluateInvoiceCreditLimit(params: {
+  party?: PartyRecord | null;
+  currentNetBalanceIrr: number;
+  newInvoiceCreditIrr: number;
+}): CreditLimitCheckResult {
+  const { party, currentNetBalanceIrr, newInvoiceCreditIrr } = params;
+  const limit = Math.max(0, Math.round(party?.creditLimit ?? 0));
+  const current = Math.round(currentNetBalanceIrr || 0);
+  const added = Math.max(0, Math.round(newInvoiceCreditIrr || 0));
+  const projected = current + added;
+
+  if (!party || limit <= 0 || added <= 0) {
+    return {
+      hasLimit: limit > 0,
+      exceeded: false,
+      creditLimitIrr: limit,
+      currentBalanceIrr: current,
+      projectedBalanceIrr: projected,
+      overageIrr: 0,
+      messageFa: null,
+    };
+  }
+
+  const exceeded = projected > limit;
+  const overageIrr = exceeded ? projected - limit : 0;
+  return {
+    hasLimit: true,
+    exceeded,
+    creditLimitIrr: limit,
+    currentBalanceIrr: current,
+    projectedBalanceIrr: projected,
+    overageIrr,
+    messageFa: exceeded
+      ? `هشدار سقف اعتبار: مانده جدید «${party.name}» (${toPersianDigits(projected.toLocaleString('en-US'))} ریال) به میزان ${toPersianDigits(overageIrr.toLocaleString('en-US'))} ریال از سقف اعتبار مجاز عبور می‌کند.`
+      : null,
+  };
+}
+
+export function isDateInLockedPeriod(
+  dateShamsi: string,
+  lockedUntilShamsi?: string
+): boolean {
+  if (!lockedUntilShamsi || !lockedUntilShamsi.trim()) return false;
+  const d = normalizeDigitsToAscii(dateShamsi || '').trim();
+  const lock = normalizeDigitsToAscii(lockedUntilShamsi).trim();
+  if (!/^\d{4}\/\d{2}\/\d{2}$/.test(d) || !/^\d{4}\/\d{2}\/\d{2}$/.test(lock)) {
+    return false;
+  }
+  return d <= lock;
+}
+
+/* ============================================================================
+ * 6. UNIFIED OPENING BALANCE JOURNAL BUILDER (سند افتتاحیه تراز یکپارچه)
+ * ============================================================================ */
+
+export function buildOpeningBalanceJournal(params: {
+  parties: Array<{ name: string; code?: string; openingBalanceIrr: number }>;
+  inventory: Array<{ name: string; sku: string; totalValueIrr: number }>;
+  cashAccounts: Array<{ title: string; code: string; openingBalanceIrr: number }>;
+  docNumber: string;
+  date?: string;
+}): JournalEntry {
+  const lines: NonNullable<JournalEntry['lineItems']> = [];
+
+  for (const ca of params.cashAccounts) {
+    const val = Math.round(ca.openingBalanceIrr || 0);
+    if (val === 0) continue;
+    lines.push({
+      accountCode: ca.code,
+      accountName: ca.title,
+      description: `مانده اول دوره ${ca.title}`,
+      debit: val > 0 ? val : 0,
+      credit: val < 0 ? Math.abs(val) : 0,
+    });
+  }
+
+  for (const item of params.inventory) {
+    const val = Math.round(item.totalValueIrr || 0);
+    if (val <= 0) continue;
+    lines.push({
+      accountCode: '10501',
+      accountName: 'موجودی کالا',
+      description: `موجودی اول دوره ${item.name} (${item.sku})`,
+      debit: val,
+      credit: 0,
+    });
+  }
+
+  for (const p of params.parties) {
+    const val = Math.round(p.openingBalanceIrr || 0);
+    if (val === 0) continue;
+    lines.push({
+      accountCode: val > 0 ? '10401' : '30101',
+      accountName: val > 0 ? 'حساب‌های دریافتنی تجاری' : 'حساب‌های پرداختنی تجاری',
+      description: `مانده اول دوره طرف‌حساب ${p.name}${p.code ? ` (${p.code})` : ''}`,
+      partyName: p.name,
+      debit: val > 0 ? val : 0,
+      credit: val < 0 ? Math.abs(val) : 0,
+    });
+  }
+
+  const totalDebit = lines.reduce((s, l) => s + l.debit, 0);
+  const totalCredit = lines.reduce((s, l) => s + l.credit, 0);
+  const diff = totalDebit - totalCredit;
+
+  if (diff !== 0) {
+    lines.push({
+      accountCode: '50101',
+      accountName: 'سرمایه اول دوره',
+      description: 'تراز حساب سرمایه برای سند افتتاحیه',
+      debit: diff < 0 ? Math.abs(diff) : 0,
+      credit: diff > 0 ? diff : 0,
+    });
+  }
+
+  const finalTotal = lines.reduce((s, l) => s + l.debit, 0);
+
+  return {
+    id: `j-open-${Date.now()}`,
+    docNumber: params.docNumber,
+    date: params.date || getTodayShamsi(),
+    description: 'سند افتتاحیه یکپارچه (مانده اول دوره صندوق، بانک، موجودی کالا و اشخاص)',
+    accountCode: '50101',
+    accountName: 'سرمایه اول دوره',
+    costCenter: 'افتتاحیه',
+    voucherType: 'عمومی',
+    debit: finalTotal,
+    credit: finalTotal,
+    status: 'قطعی',
+    lineItems: lines,
+  };
+}
+
+/* ============================================================================
+ * 7. PARTY RUNNING STATEMENT (صورت‌حساب ریز گردش مانده‌دار)
+ * ============================================================================ */
+
+export interface PartyStatementRow {
+  date: string;
+  docNumber: string;
+  source: 'opening' | 'invoice' | 'journal';
+  description: string;
+  debit: number;
+  credit: number;
+  runningBalance: number; // positive = بدهکار, negative = بستانکار
+}
+
+export interface PartyStatementResult {
+  partyName: string;
+  openingBalance: number;
+  totalDebit: number;
+  totalCredit: number;
+  closingBalance: number;
+  rows: PartyStatementRow[];
+}
+
+export function buildPartyStatement(params: {
+  party: PartyRecord;
+  invoices: InvoiceRecord[];
+  journals: JournalEntry[];
+  fromDate?: string;
+  toDate?: string;
+}): PartyStatementResult {
+  const { party, invoices, journals, fromDate, toDate } = params;
+  const fromNorm = fromDate ? normalizeDigitsToAscii(fromDate).trim() : '';
+  const toNorm = toDate ? normalizeDigitsToAscii(toDate).trim() : '';
+
+  const rawEvents: Array<{ date: string; docNumber: string; source: 'invoice' | 'journal'; description: string; debit: number; credit: number }> = [];
+
+  for (const inv of invoices) {
+    if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
+    if (inv.partyName.trim() !== party.name.trim()) continue;
+    const isSale = inv.invoiceType === 'sale';
+    const isSaleReturn = inv.invoiceType === 'sale_return';
+    const isPurchase = inv.invoiceType === 'purchase';
+    const isPurchaseReturn = inv.invoiceType === 'purchase_return';
+
+    rawEvents.push({
+      date: inv.date,
+      docNumber: inv.invoiceNumber,
+      source: 'invoice',
+      description:
+        isSale
+          ? `فاکتور فروش ${inv.invoiceNumber}`
+          : isSaleReturn
+          ? `برگشت از فروش ${inv.invoiceNumber}`
+          : isPurchase
+          ? `فاکتور خرید ${inv.invoiceNumber}`
+          : isPurchaseReturn
+          ? `برگشت از خرید ${inv.invoiceNumber}`
+          : `فاکتور ${inv.invoiceNumber}`,
+      debit: isSale || isPurchaseReturn ? Math.round(inv.amount) : 0,
+      credit: isPurchase || isSaleReturn ? Math.round(inv.amount) : 0,
+    });
+  }
+
+  for (const j of journals) {
+    if (j.voucherType === 'فروش' || j.voucherType === 'خرید') continue; // invoices already listed
+    if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
+      for (const line of j.lineItems) {
+        if ((line.partyName ?? '').trim() !== party.name.trim()) continue;
+        if (line.accountCode === '10401' || line.accountCode === '30101') {
+          rawEvents.push({
+            date: j.date,
+            docNumber: j.docNumber,
+            source: 'journal',
+            description: line.description || j.description,
+            debit: Math.round(line.debit || 0),
+            credit: Math.round(line.credit || 0),
+          });
+        }
+      }
+    }
+  }
+
+  rawEvents.sort((a, b) =>
+    normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en')
+  );
+
+  let opening = Math.round(party.openingBalance || 0);
+  const inRange: typeof rawEvents = [];
+
+  for (const ev of rawEvents) {
+    const d = normalizeDigitsToAscii(ev.date).trim();
+    if (fromNorm && d < fromNorm) {
+      opening += ev.debit - ev.credit;
+      continue;
+    }
+    if (toNorm && d > toNorm) continue;
+    inRange.push(ev);
+  }
+
+  let running = opening;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const rows: PartyStatementRow[] = [];
+
+  if (opening !== 0) {
+    rows.push({
+      date: fromDate || 'اول دوره',
+      docNumber: '—',
+      source: 'opening',
+      description: 'مانده نقل از قبل / اول دوره',
+      debit: opening > 0 ? opening : 0,
+      credit: opening < 0 ? Math.abs(opening) : 0,
+      runningBalance: opening,
+    });
+  }
+
+  for (const ev of inRange) {
+    running += ev.debit - ev.credit;
+    totalDebit += ev.debit;
+    totalCredit += ev.credit;
+    rows.push({
+      date: ev.date,
+      docNumber: ev.docNumber,
+      source: ev.source,
+      description: ev.description,
+      debit: ev.debit,
+      credit: ev.credit,
+      runningBalance: running,
+    });
+  }
+
+  return {
+    partyName: party.name,
+    openingBalance: opening,
+    totalDebit,
+    totalCredit,
+    closingBalance: running,
+    rows,
+  };
+}

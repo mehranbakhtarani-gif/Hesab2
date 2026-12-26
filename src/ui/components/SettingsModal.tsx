@@ -1,5 +1,6 @@
 import { Icon } from './Icon';
 import { DiagnosticsPanel, SettingsStatusBar } from './DiagnosticsPanel';
+import { OpeningBalanceWizardModal } from './HolooCorporatePanels';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SyncDevicePanel } from './SyncDevicePanel';
 import React, { useEffect, useState } from 'react';
@@ -40,14 +41,17 @@ import {
   ConflictPolicy,
   CustomThemeColors,
   ForeignCurrencyCode,
+  InventoryItem,
   InvoiceAccentColor,
   InvoiceFontFamily,
   InvoicePaperSize,
   InvoicePrintSettings,
   InvoiceTemplateStyle,
   InvoiceUnitMode,
+  JournalEntry,
   LocalSnapshotRecord,
   PairedPeerRecord,
+  PartyRecord,
   RbacOperatorRecord,
   RbacPermissions,
   RenderQualityMode,
@@ -90,6 +94,9 @@ interface SettingsModalProps {
   compactHeaderNav?: boolean;
   onToggleCompactHeaderNav?: () => void;
   onSyncRelayNow?: () => Promise<void> | void;
+  parties?: PartyRecord[];
+  inventory?: InventoryItem[];
+  onEmitOpeningJournal?: (journal: JournalEntry) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -155,10 +162,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   compactHeaderNav = false,
   onToggleCompactHeaderNav,
   onSyncRelayNow,
+  parties = [],
+  inventory = [],
+  onEmitOpeningJournal,
   onClose,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
+  const [openingWizardOpen, setOpeningWizardOpen] = useState(false);
   const [settingsSearch, setSettingsSearch] = useState('');
   const [operatorSearch, setOperatorSearch] = useState('');
   const [currentPinInput, setCurrentPinInput] = useState('');
@@ -1212,6 +1223,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="font-semibold">پیشوند شماره‌گذاری فاکتور فروشگاه</span>
               <input type="text" dir="ltr" value={company.invoicePrefix} onChange={(e) => onUpdateCompany({ ...company, invoicePrefix: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">روش ارزش‌گذاری موجودی انبار</span>
+              <select
+                value={company.inventoryCostingMethod ?? 'fifo'}
+                onChange={(e) =>
+                  onUpdateCompany({
+                    ...company,
+                    inventoryCostingMethod: e.target.value as 'fifo' | 'weighted_avg',
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              >
+                <option value="fifo">FIFO (اولین صادره از اولین وارده)</option>
+                <option value="weighted_avg">میانگین موزون (Weighted Average)</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">قفل دوره مالی تا تاریخ شمسی</span>
+              <input
+                type="text"
+                dir="ltr"
+                value={company.lockedPeriodUntilShamsi ?? ''}
+                onChange={(e) =>
+                  onUpdateCompany({
+                    ...company,
+                    lockedPeriodUntilShamsi: e.target.value.trim() || undefined,
+                  })
+                }
+                placeholder="مثلاً 1404/06/31"
+                className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              />
+            </label>
+            {onEmitOpeningJournal && (
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                <div className="text-[11.5px]">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-200">ویزارد یکپارچه مانده اول دوره (سند افتتاحیه)</div>
+                  <div className="text-[10.5px] text-light-on-surface-variant">تلفیق صندوق/بانک/POS، موجودی کالا و مانده اشخاص با تراز خودکار به حساب ۵۰۱۰۱</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpeningWizardOpen(true)}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11.5px] font-bold cursor-pointer"
+                >
+                  باز کردن ویزارد افتتاحیه
+                </button>
+              </div>
+            )}
             <div className="sm:col-span-2 p-2.5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant/60 text-[11px] text-light-on-surface-variant">
               برای جلوگیری از تداخل شماره فاکتور و سند هنگام کار آفلاین روی ۳ دستگاه، کد دستگاه (لپ‌تاپ مغازه: <strong className="font-mono">LP</strong> · موبایل احسان: <strong className="font-mono">EH</strong> · موبایل مهران: <strong className="font-mono">MH</strong>) به‌صورت خودکار در شماره اسناد درج می‌شود. واحد پول (ریال/تومان) از نوار بالایی یا ابزارهای سریع قابل تغییر است و لوگو از تب «فاکتور و چاپ» بارگذاری می‌شود.
             </div>
@@ -2168,6 +2226,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {activeTab === 'diagnostics' && <DiagnosticsPanel onNotify={onNotify} />}
         </div>
       </div>
+      {onEmitOpeningJournal && (
+        <OpeningBalanceWizardModal
+          open={openingWizardOpen}
+          parties={parties}
+          inventory={inventory}
+          currencyUnit={userPrefs.currencyUnit}
+          onEmitOpeningJournal={(j) => {
+            onEmitOpeningJournal(j);
+            onNotify(`سند افتتاحیه یکپارچه (${j.docNumber}) در دفتر روزنامه ثبت شد.`);
+          }}
+          onClose={() => setOpeningWizardOpen(false)}
+        />
+      )}
     </div>
   );
 };

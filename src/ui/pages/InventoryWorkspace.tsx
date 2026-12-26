@@ -10,15 +10,24 @@ import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../../core/services/ent
 import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../../core/services/exportUtils';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { useHardwareBarcodeScanner } from '../../hooks/useAccountingShortcuts';
+import { useDebouncedValue } from '../hooks/usePerf';
 import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, RbacPermissions, WarehouseMovement } from '../../core/domain/types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
+import {
+  computeWeightedAverageUnitCost,
+  convertPrimaryToSecondaryQty,
+  convertSecondaryToPrimaryQty,
+  getStockByWarehouse,
+  transferInventoryBetweenWarehouses,
+} from '../../core/services/holooCorporateEngine';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
   fifoLayers?: FifoCostLayer[];
   currencyUnit: CurrencyUnit;
+  costingMethod?: 'fifo' | 'weighted_avg';
   permissions: RbacPermissions;
   onAddMovement: (payload: {
     itemId: string;
@@ -41,6 +50,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   movements,
   fifoLayers = [],
   currencyUnit,
+  costingMethod = 'fifo',
   permissions,
   onAddMovement,
   onUpsertItem,
@@ -127,14 +137,15 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     [items]
   );
 
+  const debouncedSearch = useDebouncedValue(search, 200);
   const filteredItems = useMemo(() => {
     const list = items.filter((item) => {
       if (categoryFilter !== 'همه' && item.category !== categoryFilter) return false;
       if (warehouseFilter !== 'همه' && item.warehouse !== warehouseFilter) return false;
       if (onlyLowStock && item.qtyOnHand > item.reorderPoint) return false;
-      if (search.trim()) {
+      if (debouncedSearch.trim()) {
         const blob = `${item.sku} ${item.barcode ?? ''} ${item.name} ${item.category} ${item.warehouse} ${item.lotNumber}`;
-        if (!matchesSearchQuery(blob, search)) return false;
+        if (!matchesSearchQuery(blob, debouncedSearch)) return false;
       }
       return true;
     });
@@ -143,10 +154,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       if (sortBy === 'qty') return b.qtyOnHand - a.qtyOnHand;
       return b.totalValue - a.totalValue;
     });
-  }, [items, categoryFilter, warehouseFilter, onlyLowStock, search, sortBy]);
+  }, [items, categoryFilter, warehouseFilter, onlyLowStock, debouncedSearch, sortBy]);
 
-  const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
-  const lowStockCount = items.filter((i) => i.qtyOnHand <= i.reorderPoint).length;
+  const totalInventoryValue = useMemo(
+    () => filteredItems.reduce((s, i) => s + i.totalValue, 0),
+    [filteredItems]
+  );
+  const lowStockCount = useMemo(
+    () => items.filter((i) => i.qtyOnHand <= i.reorderPoint).length,
+    [items]
+  );
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -174,6 +191,24 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       setFormErr('موجودی انبار برای خروج این مقدار کافی نیست.');
       return;
     }
+    if (moveType === 'انتقال') {
+      try {
+        const res = transferInventoryBetweenWarehouses({
+          inventory: items,
+          sku: item.sku,
+          fromWarehouse: item.warehouse,
+          toWarehouse: targetWarehouse,
+          qty,
+        });
+        const updatedItem = res.nextInventory.find((i) => i.id === item.id);
+        if (updatedItem) {
+          onUpsertItem(updatedItem);
+        }
+      } catch (err) {
+        setFormErr(err instanceof Error ? err.message : 'خطا در انتقال بین انبارها.');
+        return;
+      }
+    }
     onAddMovement({
       itemId: item.id,
       type: moveType,
@@ -195,7 +230,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-title text-[16px] font-bold">مدیریت انبار مرکزی و بهای تمام‌شده FIFO</h1>
+            <h1 className="font-title text-[16px] font-bold flex flex-wrap items-center gap-2">
+              <span>مدیریت انبار مرکزی و بهای تمام‌شده</span>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25">
+                {costingMethod === 'weighted_avg' ? 'روش فعال: میانگین موزون' : 'روش فعال: FIFO'}
+              </span>
+            </h1>
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
               ارزش موجودی فیلترشده:{' '}
               <span className="font-bold sensitive-money">{formatMoney(totalInventoryValue, currencyUnit)}</span> ·{' '}
@@ -833,16 +873,37 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">تعداد کارتن</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={moveCartons}
-                  onChange={(e) => setMoveCartons(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
+              {(() => {
+                const selectedItem = items.find((i) => i.id === selectedItemId);
+                const hasSec = Boolean(selectedItem?.secondaryUnitName && selectedItem.unitConversionFactor && selectedItem.unitConversionFactor > 0);
+                return (
+                  <label className="flex flex-col gap-1">
+                    <span className="font-semibold">
+                      {hasSec
+                        ? `تعداد ${selectedItem!.secondaryUnitName} (×${toPersianDigits(selectedItem!.unitConversionFactor!)})`
+                        : 'تعداد کارتن'}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={moveCartons}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setMoveCartons(raw);
+                        if (hasSec) {
+                          const secQty = Number(raw);
+                          if (Number.isFinite(secQty) && secQty > 0) {
+                            setMoveQty(String(convertSecondaryToPrimaryQty(secQty, selectedItem!.unitConversionFactor)));
+                          }
+                        }
+                      }}
+                      className={`px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border font-mono ${
+                        hasSec ? 'border-indigo-500/50' : 'border-light-outline-variant'
+                      }`}
+                    />
+                  </label>
+                );
+              })()}
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">تعداد بوبین / رول</span>
                 <input
@@ -887,6 +948,24 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 />
               </label>
             </div>
+            {moveType === 'ورود' && costingMethod === 'weighted_avg' && (() => {
+              const selectedItem = items.find((i) => i.id === selectedItemId);
+              const q = Number(moveQty);
+              const c = Number(moveCost);
+              if (!selectedItem || !Number.isFinite(q) || q <= 0 || !Number.isFinite(c) || c <= 0) return null;
+              const projectedAvg = computeWeightedAverageUnitCost({
+                existingQty: selectedItem.qtyOnHand,
+                existingUnitCost: selectedItem.fifoUnitCost,
+                incomingQty: q,
+                incomingUnitCost: c,
+              });
+              return (
+                <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/25 px-3 py-2 text-[11.5px] text-indigo-800 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>بهای تمام‌شده واحد جدید پس از این رسید (میانگین موزون):</span>
+                  <strong className="font-mono sensitive-money">{formatMoney(projectedAvg, currencyUnit)}</strong>
+                </div>
+              );
+            })()}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -940,6 +1019,15 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 lotNumber: editingProduct.lotNumber || 'LOT-1404',
                 cartonCount: Number(editingProduct.cartonCount) || 0,
                 bobbinCount: Number(editingProduct.bobbinCount) || 0,
+                secondaryUnitName: editingProduct.secondaryUnitName?.trim() || undefined,
+                unitConversionFactor:
+                  editingProduct.unitConversionFactor && Number(editingProduct.unitConversionFactor) > 0
+                    ? Number(editingProduct.unitConversionFactor)
+                    : undefined,
+                warehouseBalances:
+                  editingProduct.warehouseBalances && Object.keys(editingProduct.warehouseBalances).length > 0
+                    ? editingProduct.warehouseBalances
+                    : { [editingProduct.warehouse || 'انبار مرکزی FIFO']: qty },
               });
               setProductModalOpen(false);
             }}
@@ -1017,6 +1105,20 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               <label className="flex flex-col gap-1">
                 <span>قیمت VIP</span>
                 <input type="number" min={0} value={editingProduct.salePriceVip ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, salePriceVip: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant/60">
+              <label className="flex flex-col gap-1">
+                <span>واحد اصلی کالا</span>
+                <input type="text" value={editingProduct.unit ?? 'کیلوگرم'} onChange={(e) => setEditingProduct((p) => ({ ...p, unit: e.target.value }))} className="px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span>واحد فرعی (مثلاً کارتن)</span>
+                <input type="text" value={editingProduct.secondaryUnitName ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, secondaryUnitName: e.target.value }))} placeholder="اختیاری (مثلاً کارتن)" className="px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span>ضریب تبدیل (اصلی در هر فرعی)</span>
+                <input type="number" min={0} step="any" value={editingProduct.unitConversionFactor ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, unitConversionFactor: Number(e.target.value) || undefined }))} placeholder="مثلاً 25" className="px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1114,10 +1216,28 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
                   <div className="text-[10.5px] text-light-on-surface-variant">موجودی فعلی</div>
                   <div className="font-bold text-[14px] tabular-nums">{toPersianDigits(target.qtyOnHand)} {target.unit}</div>
+                  {target.secondaryUnitName && target.unitConversionFactor && target.unitConversionFactor > 0 && (
+                    <div className="text-[10.5px] text-indigo-600 dark:text-indigo-300 font-semibold mt-0.5">
+                      معادل {toPersianDigits(convertPrimaryToSecondaryQty(target.qtyOnHand, target.unitConversionFactor))} {target.secondaryUnitName}
+                    </div>
+                  )}
                 </div>
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                  <div className="text-[10.5px] text-light-on-surface-variant">ارزش موجودی FIFO</div>
+                  <div className="text-[10.5px] text-light-on-surface-variant">ارزش موجودی</div>
                   <div className="font-bold text-[14px] sensitive-money tabular-nums">{formatMoney(target.totalValue, currencyUnit)}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="font-bold text-[12px]">تفکیک موجودی به تفکیک انبارها</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(getStockByWarehouse(target)).map(([whName, whQty]) => (
+                    <span
+                      key={whName}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold"
+                    >
+                      {whName}: <strong className="font-mono">{toPersianDigits(whQty)}</strong> {target.unit}
+                    </span>
+                  ))}
                 </div>
               </div>
               <div className="space-y-2">
@@ -1310,9 +1430,14 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <div>کشور سازنده: {kardexTarget.originCountry || 'ایران'} · دنیه: {kardexTarget.denier || '-'}</div>
               </div>
               <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
-                <div className="font-bold mb-1">۲. ارزش‌گذاری FIFO و نرخ فروش</div>
+                <div className="font-bold mb-1">
+                  ۲. ارزش‌گذاری ({costingMethod === 'weighted_avg' ? 'میانگین موزون' : 'FIFO'}) و نرخ فروش
+                </div>
                 <div>موجودی: <strong>{toPersianDigits(kardexTarget.qtyOnHand)} {kardexTarget.unit}</strong></div>
-                <div>بهای واحد FIFO: <strong className="sensitive-money">{formatMoney(kardexTarget.fifoUnitCost, currencyUnit)}</strong></div>
+                <div>
+                  بهای واحد {costingMethod === 'weighted_avg' ? 'میانگین موزون' : 'FIFO'}:{' '}
+                  <strong className="sensitive-money">{formatMoney(kardexTarget.fifoUnitCost, currencyUnit)}</strong>
+                </div>
                 <div>ارزش کل: <strong className="sensitive-money">{formatMoney(kardexTarget.totalValue, currencyUnit)}</strong></div>
               </div>
             </div>

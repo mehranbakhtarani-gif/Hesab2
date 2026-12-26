@@ -7,6 +7,7 @@ import {
   type UndoPayload,
 } from '../core/services/appHelpers';
 import { getActiveDeviceShortCode } from '../core/sync/types';
+import { isDateInLockedPeriod } from '../core/services/holooCorporateEngine';
 import { INITIAL_OFFLINE_QUEUE } from '../core/services/parityEngines';
 import { isEditableTarget } from './useAccountingShortcuts';
 import {
@@ -645,15 +646,22 @@ export function useAccountingApp() {
 
   useEffect(() => {
     if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
-    void runMeshRelaySyncRound();
+    const bootTimer = window.setTimeout(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void runMeshRelaySyncRound();
+      }
+    }, 6_000);
     const tick = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (relayFailCountRef.current > 0 && Math.random() > 1 / Math.pow(2, relayFailCountRef.current)) {
         return;
       }
       void runMeshRelaySyncRound();
-    }, 30_000);
-    return () => window.clearInterval(tick);
+    }, 60_000);
+    return () => {
+      window.clearTimeout(bootTimer);
+      window.clearInterval(tick);
+    };
   }, [userPrefs.meshRelayEnabled, isOnline, idbReady, runMeshRelaySyncRound]);
 
   useEffect(() => {
@@ -1185,11 +1193,16 @@ export function useAccountingApp() {
       showToast('شما مجوز صدور فاکتور جدید را ندارید.');
       return;
     }
+    if (inv.invoiceType !== 'proforma' && isDateInLockedPeriod(inv.date, company.lockedPeriodUntilShamsi)) {
+      showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است. تاریخ فاکتور را اصلاح کنید.`);
+      return;
+    }
     const nextInvoices = [inv, ...invoices];
     const fifoRes = applyInvoiceInventoryAndFifo({
       invoice: inv,
       inventory,
       fifoLayers,
+      costingMethod: company.inventoryCostingMethod ?? 'fifo',
     });
     const docNum = generateNextDocNumber(journals, 0, getActiveDeviceShortCode());
     const autoJournal = buildInvoiceAutoJournal({

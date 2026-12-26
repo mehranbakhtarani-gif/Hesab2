@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 
 interface QrCodeSvgProps {
   value: string;
@@ -8,8 +7,8 @@ interface QrCodeSvgProps {
 }
 
 /**
- * 100% offline SVG QR code renderer backed by locally bundled `qrcode`.
- * Zero external requests, zero CDN dependencies.
+ * 100% offline SVG QR code renderer backed by lazily-loaded `qrcode`.
+ * Zero external requests, zero CDN dependencies, zero boot-bundle impact.
  */
 export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 216, className = '' }) => {
   const [svgMarkup, setSvgMarkup] = useState<string>('');
@@ -27,16 +26,20 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 216, classNa
       return;
     }
 
-    QRCode.toString(value, {
-      type: 'svg',
-      width: size,
-      margin: 2,
-      errorCorrectionLevel: 'L',
-      color: {
-        dark: '#0f172a',
-        light: '#ffffff',
-      },
-    })
+    import('qrcode')
+      .then((mod) => {
+        const QRCode = mod.default ?? mod;
+        return QRCode.toString(value, {
+          type: 'svg',
+          width: size,
+          margin: 2,
+          errorCorrectionLevel: 'L',
+          color: {
+            dark: '#0f172a',
+            light: '#ffffff',
+          },
+        });
+      })
       .then((svg) => {
         if (active) setSvgMarkup(svg);
       })

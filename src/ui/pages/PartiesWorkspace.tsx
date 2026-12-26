@@ -12,6 +12,7 @@ import { PartySortField, sortPartiesByField } from '../../core/services/parityEn
 import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } from '../../core/services/exportUtils';
 import { loadStored, saveStored } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
+import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
 import { CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../../core/domain/types';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar } from '../components/ParityOverlays';
@@ -20,10 +21,13 @@ import {
   BrokerCommissionSettlementPanel,
   ReceivablesFollowupDrawer,
 } from '../components/PartiesAndReportsExtras';
+import { PartyStatementModal } from '../components/HolooCorporatePanels';
+import type { JournalEntry } from '../../core/domain/types';
 
 interface PartiesWorkspaceProps {
   parties: PartyRecord[];
   invoices: InvoiceRecord[];
+  journals?: JournalEntry[];
   currencyUnit: CurrencyUnit;
   companyName?: string;
   onNotify?: (msg: string) => void;
@@ -44,6 +48,7 @@ const PARTY_TYPE_LABELS: Record<PartyRecord['partyType'], string> = {
 export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   parties,
   invoices,
+  journals = [],
   currencyUnit,
   companyName = 'بیلیون حساب',
   onNotify = () => undefined,
@@ -54,6 +59,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   onSettleBroker,
 }) => {
   const [search, setSearch] = useState('');
+  const [statementParty, setStatementParty] = useState<PartyRecord | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | PartyRecord['partyType']>('all');
   const [onlyOverLimit, setOnlyOverLimit] = useState(false);
   const [sortField, setSortField] = useState<PartySortField | null>('netBalanceIrr');
@@ -172,15 +178,16 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
 
   const summaries = useMemo(() => computePartySummaries(parties, invoices), [parties, invoices]);
 
+  const debouncedSearch = useDebouncedValue(search, 200);
   const filtered = useMemo(() => {
     const base = summaries.filter((row) => {
       if (typeFilter !== 'all' && row.party.partyType !== typeFilter) return false;
       if (onlyOverLimit && !row.overCreditLimit) return false;
       if (
-        search.trim() &&
+        debouncedSearch.trim() &&
         !matchesSearchQuery(
           `${row.party.name} ${row.party.code} ${row.party.city} ${row.party.phone} ${row.party.nationalId}`,
-          search
+          debouncedSearch
         )
       ) {
         return false;
@@ -188,7 +195,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       return true;
     });
     return sortPartiesByField(base, sortField, sortDir);
-  }, [summaries, typeFilter, onlyOverLimit, search, sortField, sortDir]);
+  }, [summaries, typeFilter, onlyOverLimit, debouncedSearch, sortField, sortDir]);
+  const partyWindow = useWindowedRows(filtered, { rowHeight: 54, viewportHeight: 620, threshold: 100 });
 
   const toggleSort = (field: PartySortField) => {
     if (sortField === field) {
@@ -636,7 +644,10 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </div>
 
           {/* Tablet & Desktop Table View (md+) */}
-          <div className="hidden md:block overflow-x-auto max-h-[68vh] bh-table-sticky-head">
+          <div
+            className="hidden md:block overflow-x-auto overflow-y-auto max-h-[68vh] bh-table-sticky-head"
+            onScroll={(e) => partyWindow.onScroll(e.currentTarget.scrollTop)}
+          >
           <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -670,7 +681,12 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {filtered.map((row, idx) => (
+              {partyWindow.paddingTop > 0 && (
+                <tr aria-hidden="true"><td colSpan={7} style={{ height: partyWindow.paddingTop }} /></tr>
+              )}
+              {partyWindow.visibleRows.map((row, rawIdx) => {
+                const idx = partyWindow.startIndex + rawIdx;
+                return (
                 <React.Fragment key={row.party.id}>
                 <tr
                   data-party-row={idx}
@@ -730,6 +746,14 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                         className="px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] cursor-pointer"
                       >
                         گردش
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatementParty(row.party)}
+                        title="صورت‌حساب ریز گردش مانده‌دار قابل چاپ و ارسال"
+                        className="px-2 py-1 rounded-lg bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 text-[11px] font-semibold cursor-pointer"
+                      >
+                        صورت‌حساب
                       </button>
                       <button
                         type="button"
@@ -803,7 +827,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                   </tr>
                 )}
                 </React.Fragment>
-              ))}
+                );
+              })}
+              {partyWindow.paddingBottom > 0 && (
+                <tr aria-hidden="true"><td colSpan={7} style={{ height: partyWindow.paddingBottom }} /></tr>
+              )}
             </tbody>
           </table>
           </div>
@@ -1214,6 +1242,15 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         fullLabel="مشاهده پرونده طرف‌حساب"
       />
       <MobileTableStatusBar count={filtered.length} label="طرف‌حساب" />
+      <PartyStatementModal
+        party={statementParty}
+        invoices={invoices}
+        journals={journals}
+        currencyUnit={currencyUnit}
+        companyName={companyName}
+        onClose={() => setStatementParty(null)}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

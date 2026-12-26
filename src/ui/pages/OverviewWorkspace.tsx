@@ -714,13 +714,17 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             aria-hidden="true"
           >
             <img
-              src={`${import.meta.env.BASE_URL}assets/aistudio/1797466795619_6cc6a7fd.jpg`}
+              src="/assets/aistudio/warehouse-day.webp"
               alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار در روز"
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover object-center warehouse-day-img"
             />
             <img
-              src={`${import.meta.env.BASE_URL}assets/aistudio/1797466797718_e0211563.jpg`}
+              src="/assets/aistudio/warehouse-night.webp"
               alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار در شب"
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover object-center warehouse-night-img"
             />
             <div className="absolute inset-0 bg-gradient-to-b from-light-surface/20 via-transparent to-light-surface/30 dark:from-dark-surface/35 dark:via-transparent dark:to-dark-surface/45 warehouse-bg-scrim" />

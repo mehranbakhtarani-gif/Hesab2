@@ -13,6 +13,7 @@ import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } fr
 import { parseBatchJournalsRows } from '../../core/services/enterpriseEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
+import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
 import { ColumnPreferenceMap, CurrencyUnit, JournalEntry, RbacPermissions, VoucherTemplateRecord, VoucherType } from '../../core/domain/types';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
@@ -153,15 +154,16 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
     setSortDir('desc');
   };
 
+  const debouncedSearch = useDebouncedValue(search, 200);
   const filtered = useMemo(() => {
     const list = journals.filter((j) => {
       if (statusFilter !== 'همه' && j.status !== statusFilter) return false;
       if (typeFilter !== 'همه' && (j.voucherType ?? 'عمومی') !== typeFilter) return false;
       if (costCenterFilter !== 'همه' && j.costCenter !== costCenterFilter) return false;
       if (!isDateInShamsiRange(j.date, dateFrom, dateTo)) return false;
-      if (search.trim()) {
+      if (debouncedSearch.trim()) {
         const blob = `${j.docNumber} ${j.description} ${j.accountCode} ${j.accountName} ${j.reference ?? ''} ${j.costCenter ?? ''}`;
-        if (!matchesSearchQuery(blob, search)) return false;
+        if (!matchesSearchQuery(blob, debouncedSearch)) return false;
       }
       return true;
     });
@@ -176,10 +178,17 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       }
       return normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en') * dir;
     });
-  }, [journals, statusFilter, typeFilter, costCenterFilter, dateFrom, dateTo, search, sortBy, sortDir]);
+  }, [journals, statusFilter, typeFilter, costCenterFilter, dateFrom, dateTo, debouncedSearch, sortBy, sortDir]);
 
-  const totalDebit = filtered.reduce((s, j) => s + j.debit, 0);
-  const totalCredit = filtered.reduce((s, j) => s + j.credit, 0);
+  const { totalDebit, totalCredit } = useMemo(
+    () =>
+      filtered.reduce(
+        (acc, j) => ({ totalDebit: acc.totalDebit + j.debit, totalCredit: acc.totalCredit + j.credit }),
+        { totalDebit: 0, totalCredit: 0 }
+      ),
+    [filtered]
+  );
+  const ledgerWindow = useWindowedRows(filtered, { rowHeight: 54, viewportHeight: 620, threshold: 100 });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -699,7 +708,10 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
             })}
           </div>
 
-          <div className="hidden md:block overflow-x-auto max-h-[68vh] bh-table-sticky-head">
+          <div
+            className="hidden md:block overflow-x-auto overflow-y-auto max-h-[68vh] bh-table-sticky-head"
+            onScroll={(e) => ledgerWindow.onScroll(e.currentTarget.scrollTop)}
+          >
           <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -715,7 +727,11 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {filtered.map((j, idx) => {
+              {ledgerWindow.paddingTop > 0 && (
+                <tr aria-hidden="true"><td colSpan={9} style={{ height: ledgerWindow.paddingTop }} /></tr>
+              )}
+              {ledgerWindow.visibleRows.map((j, rawIdx) => {
+                const idx = ledgerWindow.startIndex + rawIdx;
                 const isExpanded = expandedId === j.id;
                 return (
                   <React.Fragment key={j.id}>
@@ -887,6 +903,9 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                   </React.Fragment>
                 );
               })}
+              {ledgerWindow.paddingBottom > 0 && (
+                <tr aria-hidden="true"><td colSpan={9} style={{ height: ledgerWindow.paddingBottom }} /></tr>
+              )}
             </tbody>
           </table>
           </div>

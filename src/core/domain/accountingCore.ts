@@ -30,6 +30,21 @@ import {
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
 } from './accountingData';
+import { normalizeBalancedLines, parseShamsiParts } from './accountingPrimitives';
+
+export { normalizeBalancedLines, parseShamsiParts } from './accountingPrimitives';
+export {
+  type MoadianValidationResult,
+  validateMoadianInvoice,
+  buildMoadianBatchJson,
+} from './accountingMoadian';
+export {
+  type BankMatchCandidate,
+  type BankTxMatchResult,
+  matchBankTransactionsToLedger,
+  parseBankStatementRows,
+  buildBankReconciliationAdjustmentJournal,
+} from './accountingBankReconcile';
 
 /* ============================================================================
  * 1. FIFO INVENTORY LOT & COGS ENGINE
@@ -63,8 +78,9 @@ export function applyInvoiceInventoryAndFifo(params: {
   invoice: InvoiceRecord;
   inventory: InventoryItem[];
   fifoLayers: FifoCostLayer[];
+  costingMethod?: 'fifo' | 'weighted_avg';
 }): FifoInvoiceResult {
-  const { invoice, inventory, fifoLayers } = params;
+  const { invoice, inventory, fifoLayers, costingMethod = 'fifo' } = params;
 
   // Proforma invoices do not alter physical stock or FIFO cost layers until converted
   if (invoice.invoiceType === 'proforma' || invoice.status === 'ابطال‌شده') {
@@ -198,11 +214,24 @@ export function applyInvoiceInventoryAndFifo(params: {
         const remainingSkuLayers = nextLayers.filter(
           (l) => l.sku === targetSku && l.remainingQty > 0
         );
-        const nextValue = Math.round(
-          remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0)
-        );
+        const weightedAvgUnitCost =
+          nextQty > 0
+            ? Math.round(
+                (Math.max(0, invItem.qtyOnHand) * Math.max(0, invItem.fifoUnitCost) +
+                  Math.max(0, line.quantity) * Math.max(0, unitCost)) /
+                  nextQty
+              )
+            : unitCost;
+        const nextValue =
+          costingMethod === 'weighted_avg'
+            ? Math.round(nextQty * weightedAvgUnitCost)
+            : Math.round(remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0));
         const nextUnitCost =
-          remainingSkuLayers.length > 0 ? remainingSkuLayers[0].unitCost : unitCost;
+          costingMethod === 'weighted_avg'
+            ? weightedAvgUnitCost
+            : remainingSkuLayers.length > 0
+            ? remainingSkuLayers[0].unitCost
+            : unitCost;
 
         nextInventory[invIdx] = {
           ...invItem,
@@ -241,34 +270,6 @@ export function applyInvoiceInventoryAndFifo(params: {
 /* ============================================================================
  * 2. AUTOMATED DOUBLE-ENTRY VOUCHER BUILDERS (100% BALANCED DEBIT == CREDIT)
  * ============================================================================ */
-
-function normalizeBalancedLines(
-  lines: NonNullable<JournalEntry['lineItems']>
-): { lines: NonNullable<JournalEntry['lineItems']>; total: number } {
-  const clean = lines.filter((l) => l.debit > 0 || l.credit > 0);
-  const sumDr = clean.reduce((s, l) => s + Math.round(l.debit), 0);
-  const sumCr = clean.reduce((s, l) => s + Math.round(l.credit), 0);
-  if (sumDr !== sumCr && clean.length > 0) {
-    const diff = sumDr - sumCr;
-    // Correct 1-rial rounding differences cleanly on the final opposing line
-    if (Math.abs(diff) <= 10) {
-      const targetIdx = clean.findIndex((l) => (diff > 0 ? l.credit > 0 : l.debit > 0));
-      if (targetIdx >= 0) {
-        if (diff > 0) clean[targetIdx].credit += diff;
-        else clean[targetIdx].debit += Math.abs(diff);
-      }
-    }
-  }
-  const finalTotal = clean.reduce((s, l) => s + Math.round(l.debit), 0);
-  return {
-    lines: clean.map((l) => ({
-      ...l,
-      debit: Math.round(l.debit),
-      credit: Math.round(l.credit),
-    })),
-    total: finalTotal,
-  };
-}
 
 export function buildInvoiceAutoJournal(params: {
   invoice: InvoiceRecord;
@@ -690,26 +691,34 @@ export function buildChequeLifecycleJournal(params: {
   cheque: ChequeItem;
   nextStatus: ChequeItem['status'];
   docNumber: string;
+  endorsedToParty?: string;
+  bankAccountCode?: string;
+  bankAccountTitle?: string;
 }): JournalEntry | null {
   const { cheque, nextStatus, docNumber } = params;
   const amt = Math.max(0, cheque.amount);
   if (amt <= 0) return null;
 
+  const targetBankCode = params.bankAccountCode?.trim() || '10201';
+  const targetBankTitle = params.bankAccountTitle?.trim() || 'بانک‌ها و خزانه';
+  const endorsedParty = (params.endorsedToParty ?? cheque.endorsedToParty ?? '').trim();
+
   let lines: NonNullable<JournalEntry['lineItems']> = [];
   let title = '';
+  let headerParty = cheque.party;
 
   if (nextStatus === 'پاس شده') {
     if (cheque.type === 'دریافتنی') {
       title = `وصول و پاس شدن چک دریافتنی ${cheque.chequeNumber} — ${cheque.party}`;
       lines = [
-        { accountCode: '10201', accountName: 'بانک‌ها و خزانه', description: title, partyName: cheque.party, debit: amt, credit: 0 },
+        { accountCode: targetBankCode, accountName: targetBankTitle, description: title, partyName: cheque.party, debit: amt, credit: 0 },
         { accountCode: '10301', accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
       ];
     } else {
       title = `پاس شدن چک پرداختنی ${cheque.chequeNumber} — ${cheque.party}`;
       lines = [
         { accountCode: '30201', accountName: 'اسناد پرداختنی (چک‌ها)', description: title, partyName: cheque.party, debit: amt, credit: 0 },
-        { accountCode: '10201', accountName: 'بانک‌ها و خزانه', description: title, partyName: cheque.party, debit: 0, credit: amt },
+        { accountCode: targetBankCode, accountName: targetBankTitle, description: title, partyName: cheque.party, debit: 0, credit: amt },
       ];
     }
   } else if (nextStatus === 'برگشتی') {
@@ -727,10 +736,18 @@ export function buildChequeLifecycleJournal(params: {
       ];
     }
   } else if (nextStatus === 'خرج شده' && cheque.type === 'دریافتنی') {
-    title = `خرج / واگذاری چک دریافتنی ${cheque.chequeNumber} به بستانکاران — ${cheque.party}`;
+    const recipient = endorsedParty || 'بستانکار / شخص ثالث';
+    headerParty = recipient;
+    title = `خرج / واگذاری چک دریافتنی ${cheque.chequeNumber} (از ${cheque.party}) به ${recipient}`;
     lines = [
-      { accountCode: '30101', accountName: 'حساب‌های پرداختنی تجاری', description: title, partyName: cheque.party, debit: amt, credit: 0 },
+      { accountCode: '30101', accountName: 'حساب‌های پرداختنی تجاری', description: title, partyName: recipient, debit: amt, credit: 0 },
       { accountCode: '10301', accountName: 'اسناد دریافتنی (چک صیادی)', description: title, partyName: cheque.party, debit: 0, credit: amt },
+    ];
+  } else if (nextStatus === 'در جریان' && cheque.type === 'دریافتنی' && cheque.status === 'نزد صندوق') {
+    title = `واگذاری چک دریافتنی ${cheque.chequeNumber} به حساب وصول (${targetBankTitle})`;
+    lines = [
+      { accountCode: '10302', accountName: `اسناد در جریان وصول — ${targetBankTitle}`, description: title, partyName: cheque.party, debit: amt, credit: 0 },
+      { accountCode: '10301', accountName: 'اسناد دریافتنی نزد صندوق', description: title, partyName: cheque.party, debit: 0, credit: amt },
     ];
   } else {
     return null;
@@ -743,7 +760,7 @@ export function buildChequeLifecycleJournal(params: {
     description: title,
     accountCode: lines[0].accountCode,
     accountName: lines[0].accountName,
-    partyName: cheque.party,
+    partyName: headerParty,
     costCenter: 'خزانه‌داری',
     voucherType: 'خزانه‌داری',
     debit: amt,
@@ -947,163 +964,8 @@ export function buildPayrollRunJournal(params: {
 
 /* ============================================================================
  * 3. MOADIAN VALIDATION & BATCH TPIS-V2 PAYLOAD GENERATOR
+ * Extracted to ./accountingMoadian.ts and re-exported at top of this file.
  * ============================================================================ */
-
-export interface MoadianValidationResult {
-  valid: boolean;
-  errors: string[];
-  warnings: string[];
-  normalizedBuyerId: string;
-}
-
-export function validateMoadianInvoice(
-  inv: InvoiceRecord,
-  company: CompanySettings,
-  party?: PartyRecord
-): MoadianValidationResult {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
-  const sellerMemory = normalizeDigitsToAscii(company.moadianMemoryId || '').trim();
-  const sellerEco = normalizeDigitsToAscii(company.economicCode || '').replace(/[^0-9]/g, '');
-  if (!sellerMemory || sellerMemory.length < 4) {
-    errors.push('شناسه یکتای حافظه مالیاتی فروشنده در تنظیمات شرکت ثبت نشده است.');
-  }
-  if (sellerEco.length < 10) {
-    errors.push('کد اقتصادی / شناسه ملی فروشنده ناقص است.');
-  }
-
-  if (inv.invoiceType === 'proforma') {
-    warnings.push('پیش‌فاکتور قابلیت ارسال مستقیم به سامانه مودیان ندارد و ابتدا باید به فاکتور فروش تبدیل شود.');
-  }
-  if (inv.amount <= 0) {
-    errors.push('مبلغ کل صورتحساب باید بزرگ‌تر از صفر باشد.');
-  }
-  if (inv.items.length === 0) {
-    errors.push('صورتحساب فاقد ردیف کالا/خدمات است.');
-  }
-
-  const buyerRawId = normalizeDigitsToAscii(
-    inv.partyNationalId || party?.economicCode || party?.nationalId || ''
-  ).replace(/[^0-9]/g, '');
-  const mType = inv.moadianType ?? 'type1';
-
-  if (mType === 'type1' && inv.moadianPattern !== '7_export') {
-    if (buyerRawId.length !== 10 && buyerRawId.length !== 11 && buyerRawId.length !== 12 && buyerRawId.length !== 14) {
-      errors.push('در صورتحساب نوع اول (B2B)، شناسه ملی ۱۰/۱۱ رقمی یا کد اقتصادی خریدار الزامی است.');
-    }
-  } else if (mType === 'type2' && buyerRawId.length === 0) {
-    warnings.push('صورتحساب نوع دوم بدون کد ملی خریدار (فروش به مصرف‌کننده نهایی) ارسال می‌شود.');
-  }
-
-  if (inv.isCorrective && !inv.referenceTaxId) {
-    errors.push('در صورتحساب اصلاحی یا ابطالی، شماره منحصر‌به‌فرد مالیاتی مرجع (irtaxid) الزامی است.');
-  }
-
-  return {
-    valid: errors.length === 0 && inv.invoiceType !== 'proforma',
-    errors,
-    warnings,
-    normalizedBuyerId: buyerRawId,
-  };
-}
-
-export function buildMoadianBatchJson(
-  invoices: InvoiceRecord[],
-  company: CompanySettings,
-  parties: PartyRecord[]
-): {
-  jsonText: string;
-  validInvoices: InvoiceRecord[];
-  rejected: { invoiceNumber: string; errors: string[] }[];
-  taxIdByInvoiceId: Record<string, string>;
-} {
-  const validInvoices: InvoiceRecord[] = [];
-  const rejected: { invoiceNumber: string; errors: string[] }[] = [];
-  const taxIdByInvoiceId: Record<string, string> = {};
-
-  const packets = [];
-  for (let idx = 0; idx < invoices.length; idx += 1) {
-    const inv = invoices[idx];
-    const party = parties.find(
-      (p) => p.code === inv.partyCode || p.name === inv.partyName
-    );
-    const check = validateMoadianInvoice(inv, company, party);
-    if (!check.valid) {
-      rejected.push({ invoiceNumber: inv.invoiceNumber, errors: check.errors });
-      continue;
-    }
-
-    const memory = normalizeDigitsToAscii(company.moadianMemoryId || 'A14049').slice(0, 6).toUpperCase();
-    const assignedTaxId =
-      inv.moadianTaxId || `${memory}0409${String(100000 + idx).slice(-6)}${String(inv.id).slice(-4).toUpperCase()}`;
-    taxIdByInvoiceId[inv.id] = assignedTaxId;
-    validInvoices.push(inv);
-
-    const netBeforeVat = Math.max(0, inv.subtotal - inv.discountAmount);
-    const inty = inv.moadianType === 'type2' ? 2 : 1;
-    const inp = Number((inv.moadianPattern ?? '1_sale').split('_')[0]) || 1;
-    const ins = inv.status === 'ابطال‌شده' ? 3 : inv.isCorrective ? 2 : 1;
-
-    packets.push({
-      header: {
-        taxid: assignedTaxId,
-        indatim: Date.now() - idx * 60_000,
-        indati2m: Date.now(),
-        inty,
-        inno: normalizeDigitsToAscii(inv.invoiceNumber).replace(/[^a-zA-Z0-9-]/g, ''),
-        irtaxid: inv.referenceTaxId ?? null,
-        inp,
-        ins,
-        tins: normalizeDigitsToAscii(company.economicCode).replace(/[^0-9]/g, ''),
-        tinb: inty === 1 ? check.normalizedBuyerId : null,
-        tprdis: inv.subtotal,
-        tdis: inv.discountAmount,
-        tadis: netBeforeVat,
-        tvam: inv.vatAmount,
-        todam: 0,
-        tbill: inv.amount,
-        setm: inv.creditAmount === 0 ? 1 : inv.paidAmount > 0 ? 3 : 2,
-        cap: inv.paidAmount,
-        insp: inv.creditAmount,
-      },
-      body: inv.items.map((it) => {
-        const lineSub = Math.round(it.quantity * it.unitPrice);
-        const lineDis = Math.round((lineSub * (it.discountPct || 0)) / 100);
-        const lineNet = lineSub - lineDis;
-        const lineVat = Math.round((lineNet * (it.vatPct ?? company.taxRate)) / 100);
-        return {
-          sstid: normalizeDigitsToAscii(it.sku).replace(/[^a-zA-Z0-9]/g, '').padEnd(13, '0').slice(0, 13),
-          sstt: it.productName,
-          am: it.quantity,
-          mu: '164',
-          fee: it.unitPrice,
-          prdis: lineSub,
-          dis: lineDis,
-          adis: lineNet,
-          vra: it.vatPct ?? company.taxRate,
-          vam: lineVat,
-          tsstam: it.lineTotal || lineNet + lineVat,
-        };
-      }),
-    });
-  }
-
-  const envelope = {
-    protocol: 'TPIS-V2-BATCH',
-    generatedAt: new Date().toISOString(),
-    taxpayerMemoryId: company.moadianMemoryId,
-    count: packets.length,
-    packets,
-  };
-
-  return {
-    jsonText: JSON.stringify(envelope, null, 2),
-    validInvoices,
-    rejected,
-    taxIdByInvoiceId,
-  };
-}
 
 /* ============================================================================
  * 4. LIVE TRIAL BALANCE & REAL FISCAL YEAR CLOSING ENGINE
@@ -1765,15 +1627,6 @@ const SHAMSI_MONTH_NAMES: Record<number, string> = {
   12: 'اسفند',
 };
 
-function parseShamsiParts(dateStr: string): { year: number; month: number; day: number } {
-  const norm = normalizeDigitsToAscii(dateStr).trim();
-  const [y, m, d] = norm.split('/').map((n) => parseInt(n, 10));
-  return {
-    year: Number.isFinite(y) && y > 1300 ? y : 1404,
-    month: Number.isFinite(m) && m >= 1 && m <= 12 ? m : 9,
-    day: Number.isFinite(d) && d >= 1 && d <= 31 ? d : 1,
-  };
-}
 
 export function computeOverviewMetrics(params: {
   journals: JournalEntry[];
@@ -2233,250 +2086,8 @@ export function computeOverviewMetrics(params: {
 
 /* ============================================================================
  * 7. SMART BANK RECONCILIATION MATCHER & BANK STATEMENT PARSER
+ * Extracted to ./accountingBankReconcile.ts and re-exported at top of this file.
  * ============================================================================ */
-
-export interface BankMatchCandidate {
-  refCode: string;
-  sourceKind: 'journal' | 'cheque';
-  title: string;
-  date: string;
-  amountIrr: number;
-  score: number;
-  reason: string;
-}
-
-export interface BankTxMatchResult {
-  bankTxId: string;
-  candidates: BankMatchCandidate[];
-  bestMatch: BankMatchCandidate | null;
-}
-
-function shamsiSerialDay(dateStr: string): number {
-  const p = parseShamsiParts(dateStr);
-  return p.year * 372 + p.month * 31 + p.day;
-}
-
-export function matchBankTransactionsToLedger(params: {
-  bankTxs: BankTransaction[];
-  journals: JournalEntry[];
-  cheques: ChequeItem[];
-}): Record<string, BankTxMatchResult> {
-  const { bankTxs, journals, cheques } = params;
-  const results: Record<string, BankTxMatchResult> = {};
-
-  for (const tx of bankTxs) {
-    const candidates: BankMatchCandidate[] = [];
-    const txDescNorm = normalizeFuzzyText(`${tx.description} ${tx.bankName}`);
-    const txDay = shamsiSerialDay(tx.date);
-
-    for (const j of journals) {
-      const amtDiff = Math.abs(j.debit - tx.amount);
-      const lineBankMatch = (j.lineItems ?? []).some((l) =>
-        normalizeDigitsToAscii(l.accountCode).startsWith('102')
-      );
-      const amtExact = amtDiff === 0;
-      const amtClose = !amtExact && tx.amount > 0 && amtDiff / tx.amount <= 0.025;
-      if (!amtExact && !amtClose) continue;
-
-      let score = amtExact ? 65 : 42;
-      const reasons: string[] = [amtExact ? 'تطابق دقیق مبلغ' : 'مبلغ نزدیک (±۲.۵٪)'];
-
-      if (lineBankMatch || normalizeDigitsToAscii(j.accountCode).startsWith('102')) {
-        score += 12;
-        reasons.push('درگیر با حساب بانکی');
-      }
-
-      const dayDiff = Math.abs(shamsiSerialDay(j.date) - txDay);
-      if (dayDiff === 0) {
-        score += 15;
-        reasons.push('هم‌تاریخ دقیق');
-      } else if (dayDiff <= 4) {
-        score += 9;
-        reasons.push('بازه زمانی نزدیک');
-      }
-
-      const jWords = normalizeFuzzyText(`${j.description} ${j.partyName ?? ''} ${j.docNumber}`)
-        .split(/\s+/)
-        .filter((w) => w.length >= 3);
-      if (jWords.some((w) => txDescNorm.includes(w))) {
-        score += 8;
-        reasons.push('هم‌پوشانی شرح/طرف‌حساب');
-      }
-
-      candidates.push({
-        refCode: j.docNumber,
-        sourceKind: 'journal',
-        title: `${j.docNumber} — ${j.description}`,
-        date: j.date,
-        amountIrr: j.debit,
-        score: Math.min(100, score),
-        reason: reasons.join(' · '),
-      });
-    }
-
-    for (const ch of cheques) {
-      const amtDiff = Math.abs(ch.amount - tx.amount);
-      if (amtDiff !== 0) continue;
-      const dirMatches =
-        (tx.type === 'واریز' && ch.type === 'دریافتنی') ||
-        (tx.type === 'برداشت' && ch.type === 'پرداختنی');
-      let score = dirMatches ? 74 : 52;
-      const reasons: string[] = ['تطابق مبلغ چک'];
-      if (dirMatches) reasons.push(tx.type === 'واریز' ? 'چک دریافتنی' : 'چک پرداختنی');
-      const dayDiff = Math.abs(shamsiSerialDay(ch.dueDate) - txDay);
-      if (dayDiff <= 4) {
-        score += 16;
-        reasons.push('سررسید نزدیک');
-      }
-      if (txDescNorm.includes(normalizeFuzzyText(ch.party)) || txDescNorm.includes(normalizeFuzzyText(ch.chequeNumber))) {
-        score += 10;
-        reasons.push('تطابق طرف‌حساب/شماره چک');
-      }
-      candidates.push({
-        refCode: ch.chequeNumber,
-        sourceKind: 'cheque',
-        title: `چک ${ch.chequeNumber} — ${ch.party}`,
-        date: ch.dueDate,
-        amountIrr: ch.amount,
-        score: Math.min(100, score),
-        reason: reasons.join(' · '),
-      });
-    }
-
-    candidates.sort((a, b) => b.score - a.score);
-    results[tx.id] = {
-      bankTxId: tx.id,
-      candidates: candidates.slice(0, 4),
-      bestMatch: candidates[0] ?? null,
-    };
-  }
-
-  return results;
-}
-
-export function parseBankStatementRows(rows: string[][]): BankTransaction[] {
-  const result: BankTransaction[] = [];
-  for (let i = 0; i < rows.length; i += 1) {
-    const row = rows[i].map((c) => c.trim());
-    if (row.length < 3) continue;
-    const joinedHeader = normalizeFuzzyText(row.join(' '));
-    if (
-      i === 0 &&
-      (joinedHeader.includes('تاریخ') || joinedHeader.includes('date') || joinedHeader.includes('مبلغ'))
-    ) {
-      continue;
-    }
-
-    // Supported column layouts:
-    // 1) [date, bankName, description, type(واریز/برداشت), amount]
-    // 2) [date, description, deposit, withdrawal] or [bankName, date, description, type, amount]
-    const looksLikeDateFirst = /\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(normalizeDigitsToAscii(row[0]));
-    const dateRaw = looksLikeDateFirst ? row[0] : row[1] || getTodayShamsi();
-    const dateNorm = normalizeDigitsToAscii(dateRaw).replace(/-/g, '/');
-
-    let bankName = looksLikeDateFirst ? row[1] || 'بانک ملت — جاری' : row[0] || 'بانک ملت — جاری';
-    let description = row[2] || 'تراکنش صورتحساب بانکی';
-    let type: 'واریز' | 'برداشت' = 'واریز';
-    let amount = 0;
-
-    if (row.length >= 5) {
-      const typeNorm = normalizeFuzzyText(row[3]);
-      type = typeNorm.includes('برداشت') || typeNorm.includes('debit') || typeNorm.includes('out') ? 'برداشت' : 'واریز';
-      amount = Math.abs(Number(normalizeDigitsToAscii(row[4]).replace(/[^0-9.-]/g, '')) || 0);
-    } else if (row.length === 4) {
-      const maybeDeposit = Math.abs(Number(normalizeDigitsToAscii(row[2]).replace(/[^0-9.-]/g, '')) || 0);
-      const maybeWithdraw = Math.abs(Number(normalizeDigitsToAscii(row[3]).replace(/[^0-9.-]/g, '')) || 0);
-      if (maybeDeposit > 0 || maybeWithdraw > 0) {
-        description = row[1] || description;
-        bankName = 'بانک وارداتی (CSV/Excel)';
-        if (maybeWithdraw > maybeDeposit) {
-          type = 'برداشت';
-          amount = maybeWithdraw;
-        } else {
-          type = 'واریز';
-          amount = maybeDeposit;
-        }
-      } else {
-        const typeNorm = normalizeFuzzyText(row[2]);
-        type = typeNorm.includes('برداشت') ? 'برداشت' : 'واریز';
-        amount = Math.abs(Number(normalizeDigitsToAscii(row[3]).replace(/[^0-9.-]/g, '')) || 0);
-      }
-    } else {
-      amount = Math.abs(Number(normalizeDigitsToAscii(row[row.length - 1]).replace(/[^0-9.-]/g, '')) || 0);
-    }
-
-    if (amount <= 0) continue;
-    result.push({
-      id: `bt-imp-${Date.now()}-${i}`,
-      bankName,
-      date: /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(dateNorm) ? dateNorm : getTodayShamsi(),
-      description,
-      amount,
-      type,
-      reconciled: false,
-    });
-  }
-  return result;
-}
-
-export function buildBankReconciliationAdjustmentJournal(params: {
-  tx: BankTransaction;
-  adjustmentKind: 'bank_fee' | 'unmatched_clearing';
-  docNumber: string;
-  counterAccountCode?: string;
-  counterAccountName?: string;
-}): JournalEntry {
-  const { tx, adjustmentKind, docNumber, counterAccountCode, counterAccountName } = params;
-  const amt = Math.max(0, Math.round(tx.amount));
-  const isWithdrawal = tx.type === 'برداشت';
-
-  const acctCode =
-    counterAccountCode ||
-    (adjustmentKind === 'bank_fee'
-      ? '70405'
-      : isWithdrawal
-      ? '30101'
-      : '10401');
-  const acctName =
-    counterAccountName ||
-    (adjustmentKind === 'bank_fee'
-      ? 'هزینه کارمزد و خدمات بانکی'
-      : isWithdrawal
-      ? 'حساب‌های پرداختنی تجاری'
-      : 'حساب‌های دریافتنی تجاری');
-
-  const desc =
-    adjustmentKind === 'bank_fee'
-      ? `ثبت کارمزد / هزینه بانکی تطبیق مغایرت (${tx.bankName}) — ${tx.description}`
-      : `تسویه مغایرت صورتحساب بانکی (${tx.bankName}) — ${tx.description}`;
-
-  const rawLines = isWithdrawal
-    ? [
-        { accountCode: acctCode, accountName: acctName, description: desc, debit: amt, credit: 0 },
-        { accountCode: '10201', accountName: tx.bankName, description: desc, debit: 0, credit: amt },
-      ]
-    : [
-        { accountCode: '10201', accountName: tx.bankName, description: desc, debit: amt, credit: 0 },
-        { accountCode: acctCode, accountName: acctName, description: desc, debit: 0, credit: amt },
-      ];
-
-  const { lines, total } = normalizeBalancedLines(rawLines);
-  return {
-    id: `j-brec-${tx.id}-${Date.now()}`,
-    docNumber,
-    date: tx.date || getTodayShamsi(),
-    description: desc,
-    accountCode: lines[0].accountCode,
-    accountName: lines[0].accountName,
-    costCenter: 'خزانه‌داری',
-    voucherType: 'خزانه‌داری',
-    debit: total,
-    credit: total,
-    status: 'قطعی',
-    reference: `BREC-${tx.id}`,
-    lineItems: lines,
-  };
-}
 
 /* ============================================================================
  * 8. CUSTOMS CLEARANCE LANDED COST & BOM PRODUCTION & INSTALLMENT ENGINES

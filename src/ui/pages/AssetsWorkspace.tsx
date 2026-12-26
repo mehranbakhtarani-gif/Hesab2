@@ -17,6 +17,11 @@ import {
   ChequeMaturityTimeline,
 } from '../components/TreasuryParityPanels';
 import {
+  CashAccountsRegistryPanel,
+  EndorseChequeModal,
+} from '../components/HolooCorporatePanels';
+import { getChequeDueAlerts } from '../../core/services/holooCorporateEngine';
+import {
   BankTransaction,
   ChequeItem,
   CurrencyRate,
@@ -24,6 +29,7 @@ import {
   FixedAsset,
   ForeignCurrencyCode,
   InvoiceRecord,
+  JournalEntry,
   RbacPermissions,
 } from '../../core/domain/types';
 
@@ -31,12 +37,19 @@ interface AssetsWorkspaceProps {
   initialSubTab?: 'cheques' | 'currencies' | 'assets';
   cheques: ChequeItem[];
   invoices?: InvoiceRecord[];
+  journals?: JournalEntry[];
   bankTxs: BankTransaction[];
   assets: FixedAsset[];
   currencies: CurrencyRate[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   onUpdateChequeStatus: (id: string, status: ChequeItem['status']) => void;
+  onEndorseCheque?: (
+    cheque: ChequeItem,
+    recipientParty: string,
+    recipientCode?: string,
+    endorsedJournal?: JournalEntry
+  ) => void;
   onUpdateCheque?: (cheque: ChequeItem) => void;
   onAddCheque: (cheque: ChequeItem) => void;
   onBatchAddCheques: (cheques: ChequeItem[]) => void;
@@ -46,6 +59,7 @@ interface AssetsWorkspaceProps {
   onUpdateCurrencyRate: (code: ForeignCurrencyCode, newRate: number) => void;
   onOpenReconcile: () => void;
   companyName?: string;
+  onNotify?: (msg: string) => void;
   onDisposeAsset?: (payload: { assetId: string; disposalKind: 'sale' | 'scrap'; proceedsIrr: number }) => void;
 }
 
@@ -53,12 +67,14 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   initialSubTab = 'cheques',
   cheques,
   invoices = [],
+  journals = [],
   bankTxs,
   assets,
   currencies,
   currencyUnit,
   permissions,
   onUpdateChequeStatus,
+  onEndorseCheque,
   onUpdateCheque,
   onAddCheque,
   onBatchAddCheques,
@@ -68,9 +84,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onUpdateCurrencyRate,
   onOpenReconcile,
   companyName = 'بیلیون حساب',
+  onNotify,
   onDisposeAsset,
 }) => {
   const [subTab, setSubTab] = useState<'cheques' | 'currencies' | 'assets'>(initialSubTab);
+  const [endorseTarget, setEndorseTarget] = useState<ChequeItem | null>(null);
+  const chequeDueAlerts = useMemo(() => getChequeDueAlerts(cheques), [cheques]);
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -241,6 +260,39 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
 
       {subTab === 'cheques' && (
         <>
+          {chequeDueAlerts.length > 0 && (
+            <article className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-[11.5px] flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 font-bold text-amber-800 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon name="notifications_active" className="w-[16px] h-[16px]" />
+                  یادآور سررسید چک‌ها ({toPersianDigits(chequeDueAlerts.length)} فقره نیازمند پیگیری)
+                </span>
+                <span className="text-[10.5px] font-normal">معوق · امروز · فردا · ۳ روز آینده</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {chequeDueAlerts.slice(0, 6).map((alert) => (
+                  <span
+                    key={alert.cheque.id}
+                    className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold ${
+                      alert.severity === 'overdue'
+                        ? 'bg-rose-500/15 border-rose-500/35 text-rose-800 dark:text-rose-200'
+                        : alert.severity === 'today'
+                        ? 'bg-orange-500/15 border-orange-500/35 text-orange-800 dark:text-orange-200'
+                        : 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    {alert.messageFa}
+                  </span>
+                ))}
+              </div>
+            </article>
+          )}
+          <CashAccountsRegistryPanel
+            journals={journals}
+            currencyUnit={currencyUnit}
+            canManage={permissions.canManageTreasury}
+            onNotify={onNotify}
+          />
           <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
             {/* Treasury Tools Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
@@ -349,6 +401,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[12px]"
                 >
                   <option value="همه">همه وضعیت‌ها</option>
+                  <option value="نزد صندوق">نزد صندوق</option>
                   <option value="سررسید نزدیک">سررسید نزدیک</option>
                   <option value="در جریان">در جریان</option>
                   <option value="پاس شده">پاس شده</option>
@@ -626,7 +679,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                                 {c.status !== 'خرج شده' && c.type === 'دریافتنی' && (
                                   <button
                                     type="button"
-                                    onClick={() => onUpdateChequeStatus(c.id, 'خرج شده')}
+                                    onClick={() => setEndorseTarget(c)}
                                     className="px-2 py-1 rounded bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-semibold cursor-pointer"
                                   >
                                     خرج‌کرد
@@ -1186,11 +1239,17 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                 <div className="space-y-1.5">
                   <div className="font-bold text-[11.5px]">تغییر سریع وضعیت چرخه حیات چک</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {(['در جریان', 'سررسید نزدیک', 'پاس شده', 'خرج شده', 'برگشتی'] as ChequeItem['status'][]).map((st) => (
+                    {(['نزد صندوق', 'در جریان', 'سررسید نزدیک', 'پاس شده', 'خرج شده', 'برگشتی'] as ChequeItem['status'][]).map((st) => (
                       <button
                         key={st}
                         type="button"
-                        onClick={() => onUpdateChequeStatus(chk.id, st)}
+                        onClick={() => {
+                          if (st === 'خرج شده' && chk.type === 'دریافتنی') {
+                            setEndorseTarget(chk);
+                            return;
+                          }
+                          onUpdateChequeStatus(chk.id, st);
+                        }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
                           chk.status === st
                             ? 'bg-light-primary text-white border-light-primary'
@@ -1510,6 +1569,24 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           </div>
         );
       })()}
+      <EndorseChequeModal
+        cheque={endorseTarget}
+        currencyUnit={currencyUnit}
+        onConfirm={(cheque, recipientParty, recipientCode, endorsedJournal) => {
+          if (onEndorseCheque) {
+            onEndorseCheque(cheque, recipientParty, recipientCode, endorsedJournal);
+          } else {
+            onUpdateCheque?.({
+              ...cheque,
+              status: 'خرج شده',
+              endorsedToParty: recipientParty,
+              endorsedToPartyCode: recipientCode,
+            });
+            onUpdateChequeStatus(cheque.id, 'خرج شده');
+          }
+        }}
+        onClose={() => setEndorseTarget(null)}
+      />
     </div>
   );
 };

@@ -783,7 +783,7 @@ export function computePartySummaries(
 export interface MoroorRow {
   code: string;
   title: string;
-  level: 'group' | 'kol' | 'moein';
+  level: 'group' | 'kol' | 'moein' | 'tafsili';
   group: string;
   turnoverDebit: number;
   turnoverCredit: number;
@@ -794,7 +794,7 @@ export interface MoroorRow {
 export function computeAccountReview(
   accounts: AccountNode[],
   trialRows: TrialBalanceRow[],
-  level: 'group' | 'kol' | 'moein',
+  level: 'group' | 'kol' | 'moein' | 'tafsili',
   parentCode?: string
 ): MoroorRow[] {
   const rowMap = new Map<string, TrialBalanceRow>();

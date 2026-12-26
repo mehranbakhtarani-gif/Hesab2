@@ -19,8 +19,16 @@ import {
 import { getActiveDeviceShortCode } from '../../core/sync/types';
 import { downloadCsvFile } from '../../core/services/exportUtils';
 import { MOADIAN_PATTERN_LABELS, PRICE_TIER_LABELS } from '../../core/services/enterpriseEngines';
+import {
+  allocatePurchaseLandedCost,
+  convertPrimaryToSecondaryQty,
+  convertSecondaryToPrimaryQty,
+  evaluateInvoiceCreditLimit,
+  isDateInLockedPeriod,
+} from '../../core/services/holooCorporateEngine';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { isEditableTarget, useHardwareBarcodeScanner } from '../../hooks/useAccountingShortcuts';
+import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
 import { QuickPeekCard } from '../components/QuickPeekCard';
@@ -241,6 +249,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newPaymentTerms, setNewPaymentTerms] = useState(invoiceSettings.defaultPaymentTerms);
   const [instantCashSettle, setInstantCashSettle] = useState(false);
   const [formError, setFormError] = useState('');
+  const [landedOpen, setLandedOpen] = useState(false);
+  const [freightCost, setFreightCost] = useState('0');
+  const [unloadingCost, setUnloadingCost] = useState('0');
+  const [otherLandedCost, setOtherLandedCost] = useState('0');
+  const [landedMethod, setLandedMethod] = useState<'value' | 'qty'>('value');
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [waybillNumber, setWaybillNumber] = useState('');
+  const [driverName, setDriverName] = useState('');
+  const [plateNumber, setPlateNumber] = useState('');
+  const [receiverName, setReceiverName] = useState('');
 
   const resolveTierPrice = (item: InventoryItem, tier: PriceTierKey): number => {
     if (tier === 'vip') return item.salePriceVip ?? Math.round(item.fifoUnitCost * 1.18);
@@ -251,10 +269,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
 
+  const debouncedFilter = useDebouncedValue(tableQuickFilter, 200);
   const filteredInvoices = useMemo(() => {
-    const q = tableQuickFilter.trim().toLowerCase();
+    const q = debouncedFilter.trim().toLowerCase();
     const base = filterAndSortInvoices(invoices, {
-      search: searchScope === 'all' ? tableQuickFilter : '',
+      search: searchScope === 'all' ? debouncedFilter : '',
       filterType,
       statusFilter,
       onlyNeedsAction,
@@ -278,23 +297,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     });
     const pinSet = new Set(pinnedIds);
     return [...scoped].sort((a, b) => Number(pinSet.has(b.id)) - Number(pinSet.has(a.id)));
-  }, [
-    invoices,
-    tableQuickFilter,
-    searchScope,
-    filterType,
-    statusFilter,
-    onlyNeedsAction,
-    onlyCreditOpen,
-    onlyFx,
-    onlyReserved,
-    agingBucket,
-    dateFrom,
-    dateTo,
-    sortField,
-    sortDir,
-    pinnedIds,
-  ]);
+  }, [invoices, debouncedFilter, searchScope, filterType, statusFilter, onlyNeedsAction, onlyCreditOpen, onlyFx, onlyReserved, agingBucket, dateFrom, dateTo, sortField, sortDir, pinnedIds]);
+  const invoiceWindow = useWindowedRows(filteredInvoices, { rowHeight: 56, viewportHeight: 620, threshold: 100 });
 
   const hasActiveFilters =
     filterType !== 'all' ||
@@ -656,6 +660,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds, focusedRowIdx]);
 
   const submitInvoiceRecord = (asReserve: boolean, keepOpen = false) => {
+    const effectiveDate = newDate.trim() || getTodayShamsi();
+    if (!asReserve && isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
+      setFormError(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان صدور فاکتور در این تاریخ وجود ندارد.`);
+      return;
+    }
     if (!newPartyName.trim()) {
       setFormError('نام طرف‌حساب الزامی است.');
       return;
@@ -744,6 +753,29 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           ? 'تسویه شده'
           : 'در انتظار تایید',
       paymentTerms: newPaymentTerms,
+      landedCosts:
+        newType === 'purchase' &&
+        (Number(freightCost) > 0 || Number(unloadingCost) > 0 || Number(otherLandedCost) > 0)
+          ? {
+              freightIrr: Math.max(0, Math.round(Number(freightCost) || 0)),
+              unloadingIrr: Math.max(0, Math.round(Number(unloadingCost) || 0)),
+              otherIrr: Math.max(0, Math.round(Number(otherLandedCost) || 0)),
+              allocationMethod: landedMethod,
+              totalLandedIrr:
+                Math.max(0, Math.round(Number(freightCost) || 0)) +
+                Math.max(0, Math.round(Number(unloadingCost) || 0)) +
+                Math.max(0, Math.round(Number(otherLandedCost) || 0)),
+            }
+          : undefined,
+      deliveryMeta:
+        waybillNumber.trim() || driverName.trim() || plateNumber.trim() || receiverName.trim()
+          ? {
+              waybillNumber: waybillNumber.trim() || undefined,
+              driverName: driverName.trim() || undefined,
+              plateNumber: plateNumber.trim() || undefined,
+              receiverName: receiverName.trim() || undefined,
+            }
+          : undefined,
       items: invoiceItems,
     };
 
@@ -760,6 +792,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     ]);
     setBarcodeInput('');
     setInstantCashSettle(false);
+    setFreightCost('0');
+    setUnloadingCost('0');
+    setOtherLandedCost('0');
+    setLandedOpen(false);
+    setWaybillNumber('');
+    setDriverName('');
+    setPlateNumber('');
+    setReceiverName('');
+    setDeliveryOpen(false);
     setConfirmDiscardComposer(false);
     if (keepOpen) {
       window.setTimeout(() => partyInputRef.current?.focus(), 40);
@@ -1359,7 +1400,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             </div>
 
             {/* Tablet & Desktop Table View (md+) */}
-            <div className="hidden md:block overflow-x-auto max-h-[68vh] bh-table-sticky-head">
+            <div
+              className="hidden md:block overflow-x-auto overflow-y-auto max-h-[68vh] bh-table-sticky-head"
+              onScroll={(e) => invoiceWindow.onScroll(e.currentTarget.scrollTop)}
+            >
             <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -1405,7 +1449,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {filteredInvoices.map((inv, idx) => (
+                {invoiceWindow.paddingTop > 0 && (
+                  <tr aria-hidden="true"><td colSpan={12} style={{ height: invoiceWindow.paddingTop }} /></tr>
+                )}
+                {invoiceWindow.visibleRows.map((inv, rawIdx) => {
+                  const idx = invoiceWindow.startIndex + rawIdx;
+                  return (
                   <tr
                     key={inv.id}
                     data-inv-row={idx}
@@ -1545,7 +1594,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
+                {invoiceWindow.paddingBottom > 0 && (
+                  <tr aria-hidden="true"><td colSpan={12} style={{ height: invoiceWindow.paddingBottom }} /></tr>
+                )}
               </tbody>
             </table>
             </div>
@@ -2128,16 +2181,49 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
                         />
                       </label>
-                      <label className="flex flex-col gap-0.5">
-                        <span className="text-[10px] text-light-on-surface-variant">کارتن / عدل</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={line.cartons}
-                          onChange={(e) => updateDraftLine(line.id, { cartons: e.target.value })}
-                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                        />
-                      </label>
+                      {(() => {
+                        const matchedInv = inventory.find((it) => (line.sku && it.sku === line.sku) || it.name === line.productName);
+                        const hasSecUnit = Boolean(matchedInv?.secondaryUnitName && matchedInv.unitConversionFactor && matchedInv.unitConversionFactor > 0);
+                        return (
+                          <label className="flex flex-col gap-0.5">
+                            <span className="text-[10px] text-light-on-surface-variant">
+                              {hasSecUnit
+                                ? `${matchedInv!.secondaryUnitName} (×${toPersianDigits(matchedInv!.unitConversionFactor!)})`
+                                : 'کارتن / عدل'}
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={line.cartons}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (hasSecUnit) {
+                                  const secQty = Number(raw);
+                                  if (Number.isFinite(secQty) && secQty > 0) {
+                                    const primaryQty = convertSecondaryToPrimaryQty(secQty, matchedInv!.unitConversionFactor);
+                                    updateDraftLine(line.id, { cartons: raw, qty: String(primaryQty) });
+                                    return;
+                                  }
+                                }
+                                updateDraftLine(line.id, { cartons: raw });
+                              }}
+                              title={
+                                hasSecUnit
+                                  ? `با وارد کردن ${matchedInv!.secondaryUnitName}، مقدار اصلی (${line.unit}) خودکار محاسبه می‌شود`
+                                  : undefined
+                              }
+                              className={`px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border font-mono ${
+                                hasSecUnit ? 'border-indigo-500/50' : 'border-light-outline-variant'
+                              }`}
+                            />
+                            {hasSecUnit && Number(line.qty) > 0 && (
+                              <span className="text-[9.5px] text-indigo-600 dark:text-indigo-300 font-semibold">
+                                ≈ {toPersianDigits(convertPrimaryToSecondaryQty(Number(line.qty), matchedInv!.unitConversionFactor))} {matchedInv!.secondaryUnitName}
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })()}
                       <label className="flex flex-col gap-0.5">
                         <span className="text-[10px] text-light-on-surface-variant">بوبین / رول</span>
                         <input
@@ -2265,6 +2351,116 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     : composerMoadianPreview.errors[0] || composerMoadianPreview.warnings[0] || 'نیازمند تکمیل مودیان'}
                 </span>
               </div>
+              {(() => {
+                if (newType !== 'sale' || instantCashSettle || !newPartyName.trim()) return null;
+                const matched = parties.find((p) => p.name === newPartyName.trim());
+                if (!matched || matched.creditLimit <= 0) return null;
+                const partyOpenBal =
+                  (matched.openingBalance || 0) +
+                  invoices
+                    .filter((i) => i.partyName === matched.name && i.status !== 'ابطال‌شده' && i.invoiceType === 'sale')
+                    .reduce((s, i) => s + (i.creditAmount || 0), 0);
+                const check = evaluateInvoiceCreditLimit({
+                  party: matched,
+                  currentNetBalanceIrr: partyOpenBal,
+                  newInvoiceCreditIrr: composerTotals.grandTotal,
+                });
+                if (!check.exceeded) return null;
+                return (
+                  <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200 px-3 py-2 text-[11px] font-semibold flex items-center gap-2">
+                    <Icon name="warning" className="w-[16px] h-[16px] shrink-0" />
+                    <span>{check.messageFa}</span>
+                  </div>
+                );
+              })()}
+            </div>
+
+            {newType === 'purchase' && (
+              <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 p-2.5 text-[11.5px] flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLandedOpen((v) => !v)}
+                  className="flex items-center justify-between font-bold cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name="local_shipping" className="w-[15px] h-[15px] text-indigo-600" />
+                    سرشکن هزینه‌های جانبی خرید (کرایه حمل، تخلیه، سایر)
+                  </span>
+                  <span className="text-[11px] text-light-on-surface-variant">{landedOpen ? 'بستن' : 'باز کردن'}</span>
+                </button>
+                {landedOpen && (() => {
+                  const preview = allocatePurchaseLandedCost({
+                    items: computedDraftLines
+                      .filter((l) => l.productName.trim() && l.numQty > 0)
+                      .map((l) => ({
+                        sku: l.sku || l.productName,
+                        productName: l.productName,
+                        quantity: l.numQty,
+                        unitPrice: l.numUnitPrice,
+                      })),
+                    freightIrr: Number(freightCost) || 0,
+                    unloadingIrr: Number(unloadingCost) || 0,
+                    otherIrr: Number(otherLandedCost) || 0,
+                    method: landedMethod,
+                  });
+                  return (
+                    <div className="flex flex-col gap-2 pt-1.5 border-t border-light-outline-variant/60">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span>کرایه حمل (ریال)</span>
+                          <input type="number" min={0} dir="ltr" value={freightCost} onChange={(e) => setFreightCost(e.target.value)} className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span>هزینه تخلیه (ریال)</span>
+                          <input type="number" min={0} dir="ltr" value={unloadingCost} onChange={(e) => setUnloadingCost(e.target.value)} className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span>سایر هزینه‌ها (ریال)</span>
+                          <input type="number" min={0} dir="ltr" value={otherLandedCost} onChange={(e) => setOtherLandedCost(e.target.value)} className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span>مبنای سرشکن</span>
+                          <select value={landedMethod} onChange={(e) => setLandedMethod(e.target.value as 'value' | 'qty')} className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                            <option value="value">بر اساس ارزش ریالی</option>
+                            <option value="qty">بر اساس مقدار / تعداد</option>
+                          </select>
+                        </label>
+                      </div>
+                      {preview.totalAdditionalCostIrr > 0 && preview.lines.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+                          {preview.lines.map((ln, idx) => (
+                            <span key={`${ln.sku}-${idx}`} className="px-2 py-0.5 rounded-lg bg-indigo-500/10 text-indigo-800 dark:text-indigo-200 border border-indigo-500/20 font-semibold">
+                              {ln.productName}: سهم {formatMoney(ln.allocatedCostIrr, currencyUnit)} · فی تمام‌شده {formatMoney(ln.effectiveUnitCostIrr, currencyUnit)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 p-2.5 text-[11.5px] flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setDeliveryOpen((v) => !v)}
+                className="flex items-center justify-between font-bold cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon name="inventory" className="w-[15px] h-[15px] text-emerald-600" />
+                  مشخصات بارنامه، راننده و تحویل‌گیرنده (اختیاری)
+                </span>
+                <span className="text-[11px] text-light-on-surface-variant">{deliveryOpen ? 'بستن' : 'باز کردن'}</span>
+              </button>
+              {deliveryOpen && (
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1.5 border-t border-light-outline-variant/60">
+                  <input type="text" value={waybillNumber} onChange={(e) => setWaybillNumber(e.target.value)} placeholder="شماره بارنامه" className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                  <input type="text" value={driverName} onChange={(e) => setDriverName(e.target.value)} placeholder="نام راننده / شرکت حمل" className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                  <input type="text" value={plateNumber} onChange={(e) => setPlateNumber(e.target.value)} placeholder="شماره پلاک" className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                  <input type="text" value={receiverName} onChange={(e) => setReceiverName(e.target.value)} placeholder="نام تحویل‌گیرنده" className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 pt-2">
