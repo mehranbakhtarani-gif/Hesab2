@@ -8,7 +8,13 @@ import {
   toPersianDigits,
 } from '../../core/domain/accountingData';
 import { findDefaultActiveShamsiMonth, shiftShamsiYearMonth } from '../../core/services/parityEngines';
-import { loadStored, saveStored } from '../../core/storage/localStorage';
+import {
+  EncryptedBackupMeta,
+  getLastEncryptedBackupMeta,
+  hasRealStoreStarted,
+  loadStored,
+  saveStored,
+} from '../../core/storage/localStorage';
 import {
   BankTransaction,
   ChequeItem,
@@ -19,9 +25,12 @@ import {
   JournalEntry,
   NavTab,
   PartyRecord,
+  SimpleCashflowKind,
   UserRole,
 } from '../../core/domain/types';
 import { ViewportPopover } from '../components/ViewportPopover';
+import { useSyncEngine } from '../../hooks/useSyncEngine';
+import { getSyncDeviceInfo, SYNC_DEVICES } from '../../core/sync/types';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -37,6 +46,10 @@ interface OverviewWorkspaceProps {
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
+  onOpenSyncSettings?: () => void;
+  onOpenEncryptedBackup?: () => void;
+  onOpenQuickCashflow?: (kind?: SimpleCashflowKind) => void;
+  onOpenFreshStoreWizard?: () => void;
 }
 
 function useAnimatedNumber(target: number, durationMs = 380): number {
@@ -89,7 +102,22 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   onSelectAccount,
   onOpenNewJournal,
   onOpenReconcile,
+  onOpenSyncSettings,
+  onOpenEncryptedBackup,
+  onOpenQuickCashflow,
+  onOpenFreshStoreWizard,
 }) => {
+  const {
+    snapshot: syncSnapshot,
+    selectDevice,
+    checkAndSyncLive,
+    syncWithSupabase,
+  } = useSyncEngine();
+  const [syncChecking, setSyncChecking] = useState(false);
+  const [encryptedBackupMeta, setEncryptedBackupMeta] = useState<EncryptedBackupMeta | null>(() =>
+    getLastEncryptedBackupMeta()
+  );
+  const [realStoreStarted, setRealStoreStarted] = useState<boolean>(() => hasRealStoreStarted());
   const [cashflowId, setCashflowId] = useState<'inflow' | 'outflow' | 'net'>('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
   const [selectedDayIdx, setSelectedDayIdx] = useState(4);
@@ -114,6 +142,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   };
   const DEFAULT_CARD_VISIBILITY = {
+    liveSync: true,
     riskAlerts: true,
     kpis: true,
     ledgers: true,
@@ -132,6 +161,26 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       return next;
     });
   };
+
+  useEffect(() => {
+    const onOverviewPrefsChanged = () => {
+      setExecutiveMode(loadStored<boolean>('bh_overview_exec_mode', false));
+      setCardVisibility({
+        ...DEFAULT_CARD_VISIBILITY,
+        ...loadStored<Partial<typeof DEFAULT_CARD_VISIBILITY>>('bh_overview_cards', {}),
+      });
+    };
+    const onEncryptedUpdated = () => setEncryptedBackupMeta(getLastEncryptedBackupMeta());
+    const onRealStoreStarted = () => setRealStoreStarted(hasRealStoreStarted());
+    window.addEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
+    window.addEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
+    window.addEventListener('bh-real-store-started', onRealStoreStarted);
+    return () => {
+      window.removeEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
+      window.removeEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
+      window.removeEventListener('bh-real-store-started', onRealStoreStarted);
+    };
+  }, []);
 
   const metrics = useMemo(
     () =>
@@ -259,13 +308,297 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     metrics.dueDateHeatmap.days.find((d) => d.items.length > 0) ??
     null;
 
+  const activeSyncDevice = syncSnapshot.deviceId ? getSyncDeviceInfo(syncSnapshot.deviceId) : null;
+  const supaActive = syncSnapshot.modes.supabaseEnabled && syncSnapshot.supabase.configured;
+  const supaOnline = supaActive && syncSnapshot.supabase.status === 'online';
+  const supaSyncing = supaActive && syncSnapshot.supabase.status === 'syncing';
+  const supaError = supaActive && syncSnapshot.supabase.status === 'error';
+  const p2pOnline = syncSnapshot.modes.p2pEnabled && syncSnapshot.p2p.status === 'online';
+  const formatLiveTimeFa = (iso: string | null) => {
+    if (!iso) return 'هم‌اکنون';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'هم‌اکنون';
+    return toPersianDigits(
+      d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    );
+  };
+
   return (
     <div className="flex flex-col gap-3">
+      {/* Live Database & Cloud Sync Telemetry Bar */}
+      {cardVisibility.liveSync && (
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 sm:p-3.5 glass-bento flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  supaSyncing || syncChecking
+                    ? 'bg-sky-500 animate-pulse'
+                    : supaOnline || p2pOnline || syncSnapshot.indexedDbReady
+                    ? 'bg-emerald-500 live-dot-success'
+                    : supaError
+                    ? 'bg-rose-500'
+                    : 'bg-amber-500'
+                }`}
+                aria-hidden="true"
+              />
+              <h2 className="font-title text-[13px] sm:text-[13.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
+                وضعیت زنده پایگاه داده و همگام‌سازی (Live Telemetry)
+              </h2>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <Icon
+                  name={syncSnapshot.deviceId === 'shop-laptop' ? 'laptop_mac' : 'smartphone'}
+                  className="w-[13px] h-[13px]"
+                  aria-hidden="true"
+                />
+                {activeSyncDevice ? activeSyncDevice.labelFa : 'انتخاب دستگاه'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SYNC_DEVICES.map((dev) => {
+                const isSelected = syncSnapshot.deviceId === dev.id;
+                return (
+                  <button
+                    key={dev.id}
+                    type="button"
+                    onClick={() => void selectDevice(dev.id)}
+                    className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
+                      isSelected
+                        ? 'bg-emerald-500/18 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-light-surface-container-low/40 dark:bg-dark-surface-container/40 border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary/40'
+                    }`}
+                  >
+                    <Icon name={dev.id === 'shop-laptop' ? 'laptop_mac' : 'smartphone'} className="w-[13px] h-[13px]" />
+                    <span>{dev.labelFa}</span>
+                  </button>
+                );
+              })}
+
+              {onOpenEncryptedBackup && (
+                <button
+                  type="button"
+                  onClick={onOpenEncryptedBackup}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-sm cursor-pointer"
+                >
+                  <Icon name="enhanced_encryption" className="w-[14px] h-[14px]" aria-hidden="true" />
+                  <span>بکاپ رمزگذاری‌شده سریع</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={syncChecking || supaSyncing}
+                onClick={() => {
+                  setSyncChecking(true);
+                  const run =
+                    syncSnapshot.supabase.configured && syncSnapshot.modes.supabaseEnabled
+                      ? syncWithSupabase()
+                      : checkAndSyncLive();
+                  void Promise.resolve(run).finally(() => setSyncChecking(false));
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                <Icon name="sync" className={`w-[14px] h-[14px] ${syncChecking || supaSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{syncChecking || supaSyncing ? 'در حال پایش...' : 'همگام‌سازی و تست زنده'}</span>
+              </button>
+
+              {onOpenSyncSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSyncSettings}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
+                >
+                  <Icon name="tune" className="w-[14px] h-[14px]" aria-hidden="true" />
+                  <span>تنظیمات ابری</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {/* 1. IndexedDB Live Engine */}
+            <div className="rounded-xl p-2.5 glass-bento-inner bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/32 border border-emerald-500/30 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <Icon name="storage" className="w-[18px] h-[18px]" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
+                    پایگاه محلی (IndexedDB)
+                  </div>
+                  <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+                    {toPersianDigits(syncSnapshot.totalRecords)} رکورد · {toPersianDigits(syncSnapshot.totalOperations)} رویداد HLC
+                  </div>
+                </div>
+              </div>
+              <div className="text-left shrink-0">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  {syncSnapshot.indexedDbReady ? 'زنده و آماده' : 'در حال لود'}
+                </span>
+                <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums" dir="ltr">
+                  {syncSnapshot.lastMutationAt ? `ذخیره ${formatLiveTimeFa(syncSnapshot.lastMutationAt)}` : 'ذخیره‌سازی آنی'}
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Supabase Cloud Live Probe */}
+            <div
+              className={`rounded-xl p-2.5 glass-bento-inner bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/32 border flex items-center justify-between gap-2 ${
+                supaOnline
+                  ? 'border-emerald-500/35'
+                  : supaError
+                  ? 'border-rose-500/35'
+                  : 'border-amber-500/30'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    supaOnline
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : supaError
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  <Icon name="cloud_sync" className="w-[18px] h-[18px]" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
+                    ابر Supabase ({syncSnapshot.isNavigatorOnline ? 'شبکه متصل' : 'بدون اینترنت'})
+                  </div>
+                  <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+                    {supaError
+                      ? syncSnapshot.supabase.lastError
+                      : !syncSnapshot.supabase.configured
+                      ? 'نیازمند ثبت کلید ابری (حالت محلی فعال است)'
+                      : `صف ارسال: ${toPersianDigits(syncSnapshot.pendingSupabaseOps)} تغییر`}
+                  </div>
+                </div>
+              </div>
+              <div className="text-left shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums ${
+                    supaSyncing
+                      ? 'bg-sky-500/18 text-sky-800 dark:text-sky-200'
+                      : supaOnline
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                      : supaError
+                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-200'
+                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  {supaSyncing
+                    ? 'همگام‌سازی...'
+                    : supaOnline
+                    ? `متصل${typeof syncSnapshot.supabase.latencyMs === 'number' ? ` · ${toPersianDigits(syncSnapshot.supabase.latencyMs)}ms` : ''}`
+                    : supaError
+                    ? 'خطای اتصال'
+                    : !syncSnapshot.supabase.configured
+                    ? 'آماده تنظیم'
+                    : !syncSnapshot.isNavigatorOnline
+                    ? 'آفلاین'
+                    : 'آماده اتصال'}
+                </span>
+                <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
+                  {syncSnapshot.supabase.lastCheckedAt
+                    ? `بررسی ${formatLiveTimeFa(syncSnapshot.supabase.lastCheckedAt)}`
+                    : 'پایش خودکار ۳۵ث'}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Priority Encrypted Backup & Cross-Device Vault */}
+            <button
+              type="button"
+              onClick={() => onOpenEncryptedBackup?.()}
+              className={`rounded-xl p-2.5 glass-bento-inner bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/32 border text-right flex items-center justify-between gap-2 transition-colors ${
+                encryptedBackupMeta
+                  ? 'border-indigo-500/35 hover:border-indigo-500/60'
+                  : 'border-amber-500/35 hover:border-amber-500/60'
+              } ${onOpenEncryptedBackup ? 'cursor-pointer' : ''}`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                  <Icon name="enhanced_encryption" className="w-[18px] h-[18px]" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
+                    پشتیبان رمزگذاری‌شده مطمئن (AES-256)
+                  </div>
+                  <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
+                    {encryptedBackupMeta
+                      ? `آخرین بکاپ: ${encryptedBackupMeta.exportedAtShamsi} · ${toPersianDigits(encryptedBackupMeta.invoicesCount)} فاکتور`
+                      : 'انتقال امن بین لپ‌تاپ و موبایل بدون سرور'}
+                  </div>
+                </div>
+              </div>
+              <div className="text-left shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                    encryptedBackupMeta
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  {encryptedBackupMeta ? 'پشتیبان امن ثبت‌شده' : 'تهیه بکاپ امن'}
+                </span>
+                <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
+                  {encryptedBackupMeta
+                    ? formatLiveTimeFa(encryptedBackupMeta.exportedAtIso)
+                    : p2pOnline
+                    ? 'P2P متصل'
+                    : '.bhesab.enc.json'}
+                </div>
+              </div>
+            </button>
+          </div>
+        </article>
+      )}
+
+      {!realStoreStarted && onOpenFreshStoreWizard && (
+        <div className="rounded-2xl p-3 sm:px-4 bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <Icon name="storefront" className="w-[20px] h-[20px]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                آماده شروع حسابداری واقعی مغازه هستید؟
+              </div>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                اسناد و فاکتورهای نمونه را پاک کنید، کدینگ حساب‌ها را نگه دارید و موجودی اول دوره صندوق و بانک را ثبت نمایید.
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenQuickCashflow && (
+              <button
+                type="button"
+                onClick={() => onOpenQuickCashflow('receipt_from_party')}
+                className="min-h-[38px] md:min-h-[34px] px-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-[11.5px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                + دریافت / پرداخت و هزینه
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenFreshStoreWizard}
+              className="min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shadow-sm"
+            >
+              شروع تمیز مغازه واقعی
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
         {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
         <section className={`${executiveMode ? 'lg:col-span-5' : 'lg:col-span-4'} min-w-0 order-2 lg:order-1 flex flex-col gap-3`}>
         {/* Role-Adaptive Priority Focus Card */}
-        <article className="relative bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5">
+        <article className="relative bg-light-surface-container-lowest/35 dark:bg-dark-surface-container-lowest/35 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-light-primary dark:text-dark-primary">
               {baseRoleFocus.badge}
@@ -281,7 +614,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 type="button"
                 onClick={toggleExecutiveMode}
                 title={executiveMode ? 'بازگشت به نمای کامل داشبورد' : 'نمایش خلاصه مدیریتی (بدون شلوغی)'}
-                className={`inline-flex items-center gap-1 px-2.5 md:px-2 min-h-[36px] md:min-h-0 md:py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-2.5 md:px-2 min-h-[36px] md:min-h-0 md:py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
                   executiveMode
                     ? 'bg-light-primary/12 border-light-primary/40 text-light-primary dark:text-dark-primary'
                     : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
@@ -321,6 +654,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </div>
                   {(
                     [
+                      ['liveSync', 'وضعیت زنده پایگاه داده و همگام‌سازی'],
                       ['riskAlerts', 'هشدارهای هوشمند ریسک'],
                       ['kpis', 'شاخص‌های کلیدی حسابداری'],
                       ['ledgers', 'گزارش دفاتر کل و معین'],
@@ -349,27 +683,36 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
             {baseRoleFocus.summary}
           </p>
-          <div className="flex items-center gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="button"
               onClick={() => onNavigateTab(baseRoleFocus.targetTab)}
-              className="px-3.5 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer whitespace-nowrap"
             >
               {baseRoleFocus.ctaLabel}
             </button>
+            {onOpenQuickCashflow && (
+              <button
+                type="button"
+                onClick={() => onOpenQuickCashflow('receipt_from_party')}
+                className="min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                + دریافت / هزینه ساده
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenNewJournal}
-              className="px-3.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer whitespace-nowrap"
             >
-              + سند سریع
+              + سند دستی
             </button>
           </div>
         </article>
 
         {/* Smart Risk & Alert Center */}
         {cardVisibility.riskAlerts && riskAlerts.length > 0 && (
-          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2">
+          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <span className="font-title text-[12.5px] font-bold flex items-center gap-1.5">
                 <Icon name="notifications_active" className="w-[16px] h-[16px] text-amber-600 dark:text-amber-400" />
@@ -424,7 +767,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Card 1: Core Accounting & Journal Entries KPIs */}
         {cardVisibility.kpis && (
-        <article className={`bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${executiveMode ? 'flex-1 justify-between' : ''}`}>
+        <article className={`bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${executiveMode ? 'flex-1 justify-between' : ''}`}>
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
               شاخص‌های حسابداری و اسناد روزنامه
@@ -458,10 +801,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <span className="font-headline text-[24px] font-bold text-light-primary dark:text-dark-primary tabular-nums">
                   {toPersianDigits(animatedJournalsCount)}
                 </span>
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">
                   {toPersianDigits(kpiDeltas.postedPct)}٪ قطعی
                 </span>
-                <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   ({toPersianDigits(metrics.draftJournalsCount)} پیش‌نویس)
                 </span>
               </div>
@@ -476,17 +819,17 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   {toPersianDigits(animatedReconcilePct)}٪
                 </span>
                 {kpiDeltas.unreconciledCount > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 tabular-nums">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 tabular-nums">
                     {toPersianDigits(kpiDeltas.unreconciledCount)} باز
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
                     کامل
                   </span>
                 )}
                 {kpiDeltas.salesDeltaPct !== null && (
                   <span
-                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold tabular-nums ${
+                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
                       kpiDeltas.salesDeltaPct >= 0
                         ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                         : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
@@ -519,50 +862,50 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   aria-pressed={selected}
                   onClick={() => setCashflowId(mode.id)}
                   onMouseEnter={() => setCashflowId(mode.id)}
-                  className={`text-right rounded-lg p-1.5 transition-all cursor-pointer flex flex-col gap-1 border ${
-                    selected
-                      ? 'bg-light-surface-container-lowest/85 dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant shadow-sm'
-                      : 'bg-light-surface-container-low/45 dark:bg-dark-surface-container-low/45 border-transparent hover:bg-light-surface-container-lowest/70'
-                  }`}
-                >
-                  <span className="text-[11px] font-medium text-light-on-surface dark:text-dark-on-surface">
-                    {mode.label}
+                      className={`text-right rounded-lg p-1.5 transition-all cursor-pointer flex flex-col gap-1 border ${
+                        selected
+                          ? 'bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/45 border-light-outline-variant dark:border-dark-outline-variant shadow-sm'
+                          : 'bg-light-surface-container-low/22 dark:bg-dark-surface-container-low/24 border-transparent hover:bg-light-surface-container-lowest/35'
+                      }`}
+                    >
+                      <span className="text-[11px] font-medium text-light-on-surface dark:text-dark-on-surface">
+                        {mode.label}
+                      </span>
+                      <div className="flex items-center justify-between gap-1 w-full">
+                        <span className={`text-[11.5px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
+                          {formatCompactRial(mode.valueIrr, currencyUnit)}
+                        </span>
+                        <svg className={`w-10 h-5 shrink-0 ${mode.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
+                          <path d={mode.area} fill="currentColor" fillOpacity="0.16" />
+                          <path d={mode.path} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                          <circle cx={mode.cx} cy={mode.cy} r="2.2" fill="currentColor" />
+                        </svg>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                key={cashflowId}
+                className="animate-kpi-swap flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/35 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
+                  <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
+                  <span className="sensitive-money">
+                    {activeCashflow.label}: {formatCompactRial(activeCashflow.valueIrr, currencyUnit)}
                   </span>
-                  <div className="flex items-center justify-between gap-1 w-full">
-                    <span className={`text-[11.5px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
-                      {formatCompactRial(mode.valueIrr, currencyUnit)}
-                    </span>
-                    <svg className={`w-10 h-5 shrink-0 ${mode.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
-                      <path d={mode.area} fill="currentColor" fillOpacity="0.16" />
-                      <path d={mode.path} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                      <circle cx={mode.cx} cy={mode.cy} r="2.2" fill="currentColor" />
-                    </svg>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                </span>
+                <span className="text-[11px] font-medium text-on-success-container dark:text-emerald-300">
+                  {activeCashflow.delta}
+                </span>
+              </div>
+            </article>
+            )}
 
-          <div
-            key={cashflowId}
-            className="animate-kpi-swap flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/70 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
-          >
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
-              <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
-              <span className="sensitive-money">
-                {activeCashflow.label}: {formatCompactRial(activeCashflow.valueIrr, currencyUnit)}
-              </span>
-            </span>
-            <span className="text-[11px] font-medium text-on-success-container dark:text-emerald-300">
-              {activeCashflow.delta}
-            </span>
-          </div>
-        </article>
-        )}
-
-        {/* Card 2: Ledgers & General Accounts Status */}
-        {!executiveMode && cardVisibility.ledgers && (
-        <article className="flex-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+            {/* Card 2: Ledgers & General Accounts Status */}
+            {!executiveMode && cardVisibility.ledgers && (
+            <article className="flex-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
               گزارش دفاتر کل و معین
@@ -625,7 +968,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             {filteredLedgers.map((item) => (
               <div
                 key={item.id}
-                className="bg-light-surface-container-low/55 dark:bg-dark-surface-container-low/65 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-2.5 glass-bento-inner flex flex-col gap-2"
+                className="bg-light-surface-container-low/28 dark:bg-dark-surface-container-low/32 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-2.5 glass-bento-inner flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <button
@@ -633,7 +976,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     onClick={() => onSelectAccount(item.codeRange, item.title)}
                     className="flex items-center gap-2 text-right cursor-pointer group"
                   >
-                    <span className="w-8 h-8 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary">
+                    <span className="w-8 h-8 rounded-lg bg-light-surface-container-lowest/45 dark:bg-dark-surface-container/45 border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary">
                       <Icon name={item.icon} className="w-[17px] h-[17px]" aria-hidden="true" />
                     </span>
                     <div className="flex flex-col">
@@ -649,14 +992,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     {toPersianDigits(item.percent)}٪
                   </span>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container overflow-hidden">
+                <div className="w-full h-1.5 rounded-full bg-light-surface-container/50 dark:bg-dark-surface-container/50 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-light-primary/85 dark:bg-dark-primary-container transition-all duration-300"
                     style={{ width: `${item.percent}%` }}
                   />
                 </div>
                 {item.subRows && (
-                  <div className="bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-x-auto">
+                  <div className="bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-x-auto">
                     <table className="w-full text-right text-[11px]">
                       <tbody>
                         {item.subRows.map((sub) => (
@@ -676,12 +1019,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                             <td className="px-2 py-1 font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
                               {sub.code}
                             </td>
-                            <td className="px-2 py-1 font-mono text-end tabular-nums sensitive-money" dir="ltr">
+                            <td className="px-2 py-1 bh-money text-end sensitive-money" dir="ltr">
                               {sub.balance}
                             </td>
                             <td className="px-2 py-1 text-end">
                               <span
-                                className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                className={`inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                                   sub.statusTone === 'success'
                                     ? 'bg-success-container text-on-success-container'
                                     : 'bg-light-error-container text-light-on-error-container'
@@ -734,7 +1077,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('ledger')}
-            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
+            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
           >
             <Icon name="receipt_long" className="w-[18px] h-[18px] text-light-primary dark:text-dark-primary" aria-hidden="true" />
             <div className="flex flex-col text-right">
@@ -751,7 +1094,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <button
             type="button"
             onClick={onOpenReconcile}
-            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute bottom-3 start-3 z-10 cursor-pointer hover:border-success"
+            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute bottom-3 start-3 z-10 cursor-pointer hover:border-success"
           >
             <Icon name="account_balance_wallet" className="w-[18px] h-[18px] text-on-success-container dark:text-emerald-300" aria-hidden="true" />
             <div className="flex flex-col text-right">
@@ -778,12 +1121,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveHotspotId(isOpen ? null : spot.id)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-lowest/90 border border-light-outline-variant dark:border-dark-outline-variant shadow-md glass-bento-callout text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant shadow-md glass-bento-callout text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
                 >
                   <span className="w-2 h-2 rounded-full bg-light-primary live-dot-primary" />
                   <Icon name={spot.icon} className="w-[15px] h-[15px] text-light-primary dark:text-dark-primary" aria-hidden="true" />
                   <span>{spot.label}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {spot.badge}
                   </span>
                 </button>
@@ -831,7 +1174,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         {cardVisibility.liquidity && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {/* Card 3: Financial Summary & Trial Balance */}
-          <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article className="bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 نمای کلی مالی و تراز
@@ -890,7 +1233,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                           active ? 'bg-light-primary dark:bg-dark-primary' : d.tone
                         }`}
                       />
-                      <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         {d.short}
                       </span>
                     </button>
@@ -902,13 +1245,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2 flex flex-col gap-1 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بدهکار کل</span>
-                <span className="font-bold tabular-nums sensitive-money">
+                <span className="font-bold bh-money sensitive-money">
                   {formatMoney(metrics.totalTrialDebitIrr, currencyUnit)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بستانکار کل</span>
-                <span className="font-bold tabular-nums sensitive-money">
+                <span className="font-bold bh-money sensitive-money">
                   {formatMoney(metrics.totalTrialCreditIrr, currencyUnit)}
                 </span>
               </div>
@@ -916,7 +1259,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </article>
 
           {/* Card 4: Chart of Accounts Matrix */}
-          <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article className="bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 ماتریس کدینگ حساب‌ها
@@ -949,12 +1292,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     {grp.cells.map((val, idx) => (
                       <span
                         key={idx}
-                        className={`py-0.5 rounded-sm text-[10px] font-semibold tabular-nums ${
+                        className={`py-0.5 rounded-sm text-[11px] font-semibold tabular-nums ${
                           val >= 12
                             ? 'bg-warning text-white'
                             : val >= 3
                             ? 'bg-warning-container text-on-warning-container'
-                            : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                            : 'bg-light-surface-container/60 dark:bg-dark-surface-container/60 text-light-on-surface-variant dark:text-dark-on-surface-variant'
                         }`}
                       >
                         {toPersianDigits(val)}
@@ -967,7 +1310,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </article>
 
           {/* Card 5: Journal & Ledger Debit/Credit Chart */}
-          <article className="md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article className="md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 گردش اسناد و دفاتر (۶ ماهه)
@@ -1002,7 +1345,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                         title={`بستانکار: ${toPersianDigits(pt.creditM)}M`}
                       />
                     </div>
-                    <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                    <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
                       {pt.month}
                     </span>
                   </div>
@@ -1015,7 +1358,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Interactive Jalali Receivable / Payable Due-Date Heatmap */}
         {!executiveMode && cardVisibility.calendar && (
-        <article className="bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -1100,7 +1443,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     }`}
                   >
                     <span className="text-[11px] tabular-nums">{toPersianDigits(d.day)}</span>
-                    <span className="text-[9px] leading-none">
+                    <span className="text-[10.5px] leading-none">
                       {filteredItems.length > 0 ? `${toPersianDigits(filteredItems.length)} مورد` : '·'}
                     </span>
                   </button>
@@ -1108,7 +1451,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               })}
             </div>
 
-            <div className="lg:col-span-5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/75 border border-light-outline-variant p-2.5 flex flex-col gap-2 text-[11px]">
+            <div className="lg:col-span-5 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/34 border border-light-outline-variant p-2.5 flex flex-col gap-2 text-[11px]">
               <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
                 <span className="font-bold">
                   {defaultSelectedDayObj
@@ -1116,7 +1459,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     : 'سررسیدی در این ماه ثبت نشده است'}
                 </span>
                 {defaultSelectedDayObj && (
-                  <span className="text-[10px] font-mono tabular-nums sensitive-money">
+                  <span className="text-[11px] bh-money sensitive-money">
                     خالص: {defaultSelectedDayObj.netIrr >= 0 ? '+' : ''}
                     {formatCompactRial(defaultSelectedDayObj.netIrr, currencyUnit)}
                   </span>
@@ -1139,11 +1482,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                         key={it.id}
                         type="button"
                         onClick={() => onNavigateTab(it.targetTab)}
-                        className="w-full text-right p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 hover:border-light-primary cursor-pointer flex items-center justify-between gap-2"
+                        className="w-full text-right p-2 rounded-lg bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-low/38 border border-light-outline-variant/60 hover:border-light-primary cursor-pointer flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <div className="font-semibold truncate">{it.partyName}</div>
-                          <div className="text-[10px] text-light-on-surface-variant truncate">
+                          <div className="text-[11px] text-light-on-surface-variant truncate">
                             {it.title} · {it.status}
                           </div>
                         </div>

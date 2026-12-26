@@ -9,14 +9,20 @@ import {
   normalizeDigitsToAscii,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } from '../../core/services/exportUtils';
-import { parseBatchJournalsRows } from '../../core/services/enterpriseEngines';
+import {
+  downloadCsvFile,
+  exportBulkImportTemplateXlsx,
+  parseDelimitedTextRows,
+  parseSpreadsheetOrCsvRows,
+} from '../../core/services/exportUtils';
+import { parseHolooJournalRows } from '../../core/services/holooExcelImport';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
 import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
 import { ColumnPreferenceMap, CurrencyUnit, JournalEntry, RbacPermissions, VoucherTemplateRecord, VoucherType } from '../../core/domain/types';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
+import { AmountInput, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
 import { QuickPeekCard } from '../components/QuickPeekCard';
 
 interface LedgerWorkspaceProps {
@@ -77,6 +83,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   const [batchJournalText, setBatchJournalText] = useState(
     '1404/10/01,70401,هزینه اجاره و شارژ,اجاره انبار مرکزی دی‌ماه,45000000,10201,مالک انبار'
   );
+  const [uploadedJournalRows, setUploadedJournalRows] = useState<string[][] | null>(null);
   const journalFileRef = useRef<HTMLInputElement>(null);
 
   const [compareOpen, setCompareOpen] = useState(false);
@@ -188,6 +195,22 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       ),
     [filtered]
   );
+  const journalSeqBase = useMemo(
+    () =>
+      journals.reduce((max, j) => {
+        const ascii = (j.docNumber || '')
+          .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+          .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+        const m = ascii.match(/(\d+)\s*$/);
+        const n = m ? Number(m[1]) : 0;
+        return Number.isFinite(n) && n > max ? n : max;
+      }, 530),
+    [journals]
+  );
+  const parsedBatchJournals = useMemo(
+    () => parseHolooJournalRows(uploadedJournalRows ?? parseDelimitedTextRows(batchJournalText), journalSeqBase),
+    [uploadedJournalRows, batchJournalText, journalSeqBase]
+  );
   const ledgerWindow = useWindowedRows(filtered, { rowHeight: 54, viewportHeight: 620, threshold: 100 });
 
   useEffect(() => {
@@ -264,7 +287,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Quick Voucher Templates */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -387,7 +410,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         </div>
 
         {/* Mobile Sticky Search & Filter Bar */}
-        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
           <div className="relative flex-1 min-w-0">
             <Icon name="search" className="w-[16px] h-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
             <input
@@ -614,7 +637,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               ذخیره فیلتر
             </button>
           </div>
-          <div className="hidden md:flex items-center gap-2 text-[10.5px] text-light-on-surface-variant">
+          <div className="hidden md:flex items-center gap-2 text-[11px] text-light-on-surface-variant">
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">/</kbd> جستجو</span>
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Esc</kbd> پاک‌سازی فیلتر</span>
           </div>
@@ -622,19 +645,15 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       </article>
 
       {/* Journals Table */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
         {filtered.length === 0 ? (
-          <div className="py-10 text-center flex flex-col items-center gap-2">
-            <Icon name="search_off" className="w-[32px] h-[32px] text-light-on-surface-variant" />
-            <p className="text-[13px] font-semibold">هیچ سندی با فیلترهای انتخاب‌شده یافت نشد.</p>
-            <button
-              type="button"
-              onClick={resetAllLedgerFilters}
-              className="px-3 py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
-            >
-              نمایش همه اسناد
-            </button>
-          </div>
+          <EmptyState
+            icon="search_off"
+            title="هیچ سندی با فیلترهای انتخاب‌شده یافت نشد"
+            description="بازه تاریخ، حساب معین یا عبارت جستجو را تغییر دهید."
+            actionLabel="نمایش همه اسناد"
+            onAction={resetAllLedgerFilters}
+          />
         ) : (
           <>
           {/* Mobile Card View (<md) */}
@@ -658,7 +677,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                       </div>
                     </button>
                     <span
-                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                         j.status === 'قطعی'
                           ? 'bg-success-container text-on-success-container'
                           : 'bg-warning-container text-on-warning-container'
@@ -670,7 +689,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                   <div className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface line-clamp-2">
                     {j.description}
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[11.5px] bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 rounded-lg px-2.5 py-1.5 tabular-nums sensitive-money">
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] bg-light-surface-container-low/28 dark:bg-dark-surface-container/28 rounded-lg px-2.5 py-1.5 tabular-nums sensitive-money">
                     <span>بدهکار: <strong>{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</strong></span>
                     <span>بستانکار: <strong>{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</strong></span>
                   </div>
@@ -753,7 +772,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                           <Icon name={isExpanded ? 'expand_less' : 'expand_more'} className="w-[14px] h-[14px]" aria-hidden="true" />
                           {j.docNumber}
                           {j.lineItems && j.lineItems.length > 2 && (
-                            <span className="ms-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[9.5px] font-bold">
+                            <span className="ms-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">
                               {toPersianDigits(j.lineItems.length)} آرتیکل
                             </span>
                           )}
@@ -787,10 +806,10 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                       <td className="py-2.5 px-2 max-w-xs truncate" title={j.description}>
                         {j.description}
                       </td>
-                      <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
+                      <td className="py-2.5 px-2 text-end bh-money font-semibold sensitive-money bh-debit">
                         {j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}
                       </td>
-                      <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
+                      <td className="py-2.5 px-2 text-end bh-money font-semibold sensitive-money bh-credit">
                         {j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}
                       </td>
                       {colPrefs.status !== false && (
@@ -935,6 +954,8 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           onClick={() => setTplModalOpen(false)}
         >
           <form
+            data-enter-nav
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
               if (!tplLabel.trim()) return;
@@ -961,11 +982,18 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               <input type="text" value={tplAccCode} onChange={(e) => setTplAccCode(e.target.value)} placeholder="کد معین (10201)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={tplAccName} onChange={(e) => setTplAccName(e.target.value)} placeholder="نام حساب" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </div>
-            <input type="number" value={tplAmount} onChange={(e) => setTplAmount(e.target.value)} placeholder="مبلغ پیش‌فرض (ریال)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            <AmountInput
+              value={tplAmount}
+              onValueChange={setTplAmount}
+              showWords
+              placeholder="مبلغ پیش‌فرض (ریال)"
+              ariaLabel="مبلغ پیش‌فرض قالب سند به ریال"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            />
             <input type="text" value={tplDesc} onChange={(e) => setTplDesc(e.target.value)} placeholder="شرح پیش‌فرض سند..." className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setTplModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">ذخیره قالب</button>
+              <button type="button" onClick={() => setTplModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+              <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">ذخیره قالب</button>
             </div>
           </form>
         </div>
@@ -1027,10 +1055,23 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           aria-modal="true"
           onClick={() => setBatchModalOpen(false)}
         >
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-title text-[15px] font-bold">ورود گروهی اسناد روزنامه از اکسل / CSV</h2>
               <div>
+                <h2 className="font-title text-[15px] font-bold">ورود گروهی اسناد روزنامه از اکسل / CSV</h2>
+                <p className="text-[11px] text-light-on-surface-variant">
+                  پشتیبانی خودکار از فایل‌های دوطرفه (بدهکار/بستانکار هم‌شماره) و تک‌خطی با حساب متقابل
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void exportBulkImportTemplateXlsx('journals')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer"
+                >
+                  <Icon name="download" className="w-[15px] h-[15px]" />
+                  نمونه اکسل (.xlsx)
+                </button>
                 <input
                   ref={journalFileRef}
                   type="file"
@@ -1042,7 +1083,10 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                     if (!file) return;
                     try {
                       const rows = await parseSpreadsheetOrCsvRows(file);
-                      if (rows.length > 0) setBatchJournalText(rows.map((r) => r.join(',')).join('\n'));
+                      if (rows.length > 0) {
+                        setUploadedJournalRows(rows);
+                        setBatchJournalText(rows.slice(0, 80).map((r) => r.join(',')).join('\n'));
+                      }
                     } catch {
                       // ignore malformed file
                     }
@@ -1059,32 +1103,69 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-light-on-surface-variant">
-              ستون‌ها: تاریخ، کد حساب بدهکار، نام حساب، شرح، مبلغ ریال، کد حساب متقابل بستانکار، طرف‌حساب (اختیاری)
+              ستون‌ها: شماره سند، تاریخ، کد حساب، نام حساب، شرح، بدهکار، بستانکار (یا مبلغ و کد حساب متقابل)
             </p>
-            <textarea rows={5} dir="ltr" value={batchJournalText} onChange={(e) => setBatchJournalText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            <textarea
+              rows={4}
+              dir="ltr"
+              value={batchJournalText}
+              onChange={(e) => {
+                setUploadedJournalRows(null);
+                setBatchJournalText(e.target.value);
+              }}
+              className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
+            />
+            <div className="rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant p-2.5 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                  {parsedBatchJournals.usedHeaderMapping
+                    ? `تشخیص هوشمند ستون‌ها (${parsedBatchJournals.matchedColumns.join(' · ')})`
+                    : 'ترتیب استاندارد ستون‌ها'}
+                </span>
+                <span className="tabular-nums font-semibold">
+                  آماده ثبت: <strong>{toPersianDigits(parsedBatchJournals.items.length)}</strong> سند پیش‌نویس
+                </span>
+              </div>
+              {parsedBatchJournals.items.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-light-outline-variant/60">
+                  <table className="w-full text-right text-[11px]">
+                    <thead className="bg-light-surface-container dark:bg-dark-surface-container-high font-bold">
+                      <tr>
+                        <th className="px-2 py-1">شماره سند</th>
+                        <th className="px-2 py-1">تاریخ</th>
+                        <th className="px-2 py-1">شرح</th>
+                        <th className="px-2 py-1">جمع سند</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant/40">
+                      {parsedBatchJournals.items.slice(0, 5).map((j, idx) => (
+                        <tr key={`${j.docNumber}-${idx}`}>
+                          <td className="px-2 py-1 font-mono font-bold">{j.docNumber}</td>
+                          <td className="px-2 py-1 font-mono">{j.date}</td>
+                          <td className="px-2 py-1 font-semibold">{j.description}</td>
+                          <td className="px-2 py-1 tabular-nums">{formatMoney(j.debit, currencyUnit)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setBatchModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
+                disabled={parsedBatchJournals.items.length === 0}
                 onClick={() => {
-                  const seqBase = journals.reduce((max, j) => {
-                    const ascii = (j.docNumber || '')
-                      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
-                      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
-                    const m = ascii.match(/(\d+)\s*$/);
-                    const n = m ? Number(m[1]) : 0;
-                    return Number.isFinite(n) && n > max ? n : max;
-                  }, 530);
-                  const parsed = parseBatchJournalsRows(
-                    parseDelimitedTextRows(batchJournalText),
-                    seqBase
-                  );
-                  if (parsed.length > 0) onBulkImportJournals(parsed);
+                  if (parsedBatchJournals.items.length > 0) {
+                    onBulkImportJournals(parsedBatchJournals.items);
+                  }
+                  setUploadedJournalRows(null);
                   setBatchModalOpen(false);
                 }}
-                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
-                ثبت {toPersianDigits(parseBatchJournalsRows(parseDelimitedTextRows(batchJournalText), 530).length)} سند پیش‌نویس
+                ثبت {toPersianDigits(parsedBatchJournals.items.length)} سند پیش‌نویس
               </button>
             </div>
           </div>
@@ -1121,12 +1202,12 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                  <div className="text-[10.5px] text-light-on-surface-variant">جمع بدهکار</div>
-                  <div className="font-bold tabular-nums sensitive-money">{formatMoney(doc.debit, currencyUnit)}</div>
+                  <div className="text-[11px] text-light-on-surface-variant">جمع بدهکار</div>
+                  <div className="font-bold bh-money sensitive-money">{formatMoney(doc.debit, currencyUnit)}</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                  <div className="text-[10.5px] text-light-on-surface-variant">جمع بستانکار</div>
-                  <div className="font-bold tabular-nums sensitive-money">{formatMoney(doc.credit, currencyUnit)}</div>
+                  <div className="text-[11px] text-light-on-surface-variant">جمع بستانکار</div>
+                  <div className="font-bold bh-money sensitive-money">{formatMoney(doc.credit, currencyUnit)}</div>
                 </div>
               </div>
               <div className="space-y-1.5">

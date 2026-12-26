@@ -1,3 +1,4 @@
+import { runSupabaseConnectionTest } from '../diagnostics/checks';
 import { createHlc, generateUuidV4, receiveHlc, tickHlc } from './hlc';
 import {
   buildSyncBackupFile,
@@ -91,6 +92,8 @@ class UnifiedSyncManager {
     autoSync: true,
   };
   private supabaseLastSyncedAt: string | null = null;
+  private supabaseLastCheckedAt: string | null = null;
+  private supabaseLatencyMs: number | null = null;
   private supabaseLastError: string | null = null;
   private supabaseStatus: SyncBadgeStatus = 'offline';
   private supabaseRetryCount = 0;
@@ -103,11 +106,15 @@ class UnifiedSyncManager {
   private p2pLastError: string | null = null;
   private activeP2pSession: P2pOfflineSession | null = null;
 
+  private indexedDbReady = false;
   private totalRecords = 0;
   private totalOperations = 0;
   private pendingSupabaseOps = 0;
+  private lastMutationAt: string | null = null;
   private isNavigatorOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   private networkListenersBound = false;
+  private liveHeartbeatTimer: number | null = null;
+  private probingLive = false;
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -136,12 +143,14 @@ class UnifiedSyncManager {
 
     return {
       initialized: this.initialized,
+      indexedDbReady: this.indexedDbReady,
       deviceId: this.deviceId,
       deviceSelected: Boolean(this.deviceId),
       hlc: this.hlc,
       totalRecords: this.totalRecords,
       totalOperations: this.totalOperations,
       pendingSupabaseOps: this.pendingSupabaseOps,
+      lastMutationAt: this.lastMutationAt,
       modes: { ...this.modes },
       isNavigatorOnline: this.isNavigatorOnline,
       localBackup: {
@@ -160,6 +169,8 @@ class UnifiedSyncManager {
         tableName: this.supabaseConfig.tableName,
         autoSync: this.supabaseConfig.autoSync,
         lastSyncedAt: this.supabaseLastSyncedAt,
+        lastCheckedAt: this.supabaseLastCheckedAt,
+        latencyMs: this.supabaseLatencyMs,
         lastError: this.supabaseLastError,
         retryCount: this.supabaseRetryCount,
       },
@@ -206,6 +217,10 @@ class UnifiedSyncManager {
         url: boot.supabaseConfig.url || envDefaults.url,
         anonKey: boot.supabaseConfig.anonKey || envDefaults.anonKey,
       };
+      // If valid credentials exist (e.g. from build env vars) and user didn't save an explicit off toggle, reflect active status
+      if (isSupabaseConfigured(this.supabaseConfig) && !this.modes.supabaseEnabled && !boot.supabaseConfig.url) {
+        this.modes = { ...this.modes, supabaseEnabled: true };
+      }
       this.supabaseLastSyncedAt = boot.supabaseLastSyncedAt;
       this.p2pLastSyncedAt = boot.p2pLastSyncedAt;
       this.p2pLastPeerDeviceId = boot.p2pLastPeerDeviceId;
@@ -214,10 +229,18 @@ class UnifiedSyncManager {
       this.folderHandle = handle ?? null;
 
       await this.refreshCounts();
+      this.indexedDbReady = true;
       this.bindNetworkListeners();
       this.configureAutoBackupTimer();
+      this.startLiveHeartbeat();
       this.initialized = true;
       this.emit();
+
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          void this.runHealthCheckAndSync({ syncIfConfigured: true });
+        }, 80);
+      }
     })();
 
     return this.initPromise;
@@ -230,14 +253,77 @@ class UnifiedSyncManager {
       this.isNavigatorOnline = true;
       this.supabaseRetryCount = 0;
       this.emit();
-      if (this.modes.supabaseEnabled && this.supabaseConfig.autoSync && isSupabaseConfigured(this.supabaseConfig)) {
-        void this.syncWithSupabase();
-      }
+      void this.runHealthCheckAndSync({ syncIfConfigured: true });
     });
     window.addEventListener('offline', () => {
       this.isNavigatorOnline = false;
       this.emit();
     });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.isNavigatorOnline) {
+          void this.runHealthCheckAndSync({ syncIfConfigured: true });
+        }
+      });
+    }
+  }
+
+  private startLiveHeartbeat(): void {
+    if (typeof window === 'undefined' || this.liveHeartbeatTimer !== null) return;
+    this.liveHeartbeatTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!this.isNavigatorOnline) return;
+      if (!isSupabaseConfigured(this.supabaseConfig)) return;
+      void this.runHealthCheckAndSync({ syncIfConfigured: true });
+    }, 35_000);
+  }
+
+  async runHealthCheckAndSync(options?: { syncIfConfigured?: boolean }): Promise<void> {
+    if (!this.initialized) return;
+    if (this.probingLive) return;
+    if (typeof navigator !== 'undefined') {
+      this.isNavigatorOnline = navigator.onLine;
+    }
+    if (!this.isNavigatorOnline) {
+      this.emit();
+      return;
+    }
+    if (!isSupabaseConfigured(this.supabaseConfig)) {
+      this.emit();
+      return;
+    }
+    this.probingLive = true;
+    try {
+      const check = await runSupabaseConnectionTest({
+        config: this.supabaseConfig,
+        timeoutMs: 6000,
+      });
+      this.supabaseLastCheckedAt = check.checkedAtIso;
+      this.supabaseLatencyMs = check.latencyMs ?? null;
+      if (check.status === 'pass') {
+        this.supabaseStatus = 'online';
+        this.supabaseLastError = null;
+        this.supabaseRetryCount = 0;
+        if (!this.modes.supabaseEnabled) {
+          this.modes = { ...this.modes, supabaseEnabled: true };
+          await setSyncMeta('modes', this.modes);
+        }
+        this.emit();
+        if (options?.syncIfConfigured && this.supabaseConfig.autoSync && this.deviceId) {
+          try {
+            await this.syncWithSupabase();
+          } catch {
+            // error state is updated by syncWithSupabase
+          }
+        }
+      } else {
+        this.supabaseStatus = 'error';
+        this.supabaseLastError = [check.summaryFa, check.explanationFa].filter(Boolean).join(' — ');
+        this.emit();
+      }
+    } finally {
+      this.probingLive = false;
+    }
   }
 
   private async refreshCounts(): Promise<void> {
@@ -245,6 +331,10 @@ class UnifiedSyncManager {
     this.totalRecords = records.length;
     this.totalOperations = ops.length;
     this.pendingSupabaseOps = ops.filter((o) => !o.syncedToSupabase).length;
+    if (ops.length > 0 && !this.lastMutationAt) {
+      const newest = ops[ops.length - 1];
+      this.lastMutationAt = newest?.createdAtIso ?? this.lastMutationAt;
+    }
   }
 
   async selectDevice(deviceId: SyncDeviceId): Promise<void> {
@@ -310,6 +400,7 @@ class UnifiedSyncManager {
       putSyncOperations([op]),
       setSyncMeta('hlc', nextHlc),
     ]);
+    this.lastMutationAt = new Date().toISOString();
     await this.refreshCounts();
     this.emit();
     return { record: merged.record, operation: op };
@@ -401,6 +492,7 @@ class UnifiedSyncManager {
 
     if (newOps.length > 0 && currentHlc) {
       this.hlc = currentHlc;
+      this.lastMutationAt = new Date().toISOString();
       await Promise.all([
         putSyncRecords(updatedRecords),
         putSyncOperations(newOps),
@@ -555,7 +647,11 @@ class UnifiedSyncManager {
     this.emit();
   }
 
-  setSupabaseConnectionStatus(ok: boolean, errorMsg?: string | null): void {
+  setSupabaseConnectionStatus(ok: boolean, errorMsg?: string | null, latencyMs?: number | null): void {
+    this.supabaseLastCheckedAt = new Date().toISOString();
+    if (latencyMs !== undefined) {
+      this.supabaseLatencyMs = latencyMs;
+    }
     if (ok) {
       this.supabaseStatus = 'online';
       this.supabaseLastError = null;
@@ -584,6 +680,7 @@ class UnifiedSyncManager {
       throw new Error(this.supabaseLastError);
     }
 
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.supabaseStatus = 'syncing';
     this.supabaseLastError = null;
     this.emit();
@@ -597,6 +694,7 @@ class UnifiedSyncManager {
         localRecords,
       });
 
+      const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
       let nextHlc = this.hlc;
       for (const op of res.mergedOps) {
         if (!nextHlc || op.updatedAt > `${String(nextHlc.physical).padStart(15, '0')}-${String(nextHlc.counter).padStart(6, '0')}-${nextHlc.deviceId}`) {
@@ -605,6 +703,8 @@ class UnifiedSyncManager {
       }
       this.hlc = nextHlc;
       this.supabaseLastSyncedAt = res.nextCursor;
+      this.supabaseLastCheckedAt = new Date().toISOString();
+      this.supabaseLatencyMs = elapsed;
       this.supabaseRetryCount = 0;
       this.supabaseStatus = 'online';
 
@@ -622,6 +722,7 @@ class UnifiedSyncManager {
         conflictsResolved: res.conflictsResolved,
       };
     } catch (err) {
+      this.supabaseLastCheckedAt = new Date().toISOString();
       this.supabaseRetryCount += 1;
       this.supabaseStatus = 'error';
       this.supabaseLastError = err instanceof Error ? err.message : 'خطا در همگام‌سازی با Supabase';

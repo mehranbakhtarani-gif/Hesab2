@@ -24,6 +24,7 @@ import {
   RbacOperatorRecord,
   RecurringVoucherRule,
   SubcontractJob,
+  ThemeMode,
   TrialBalanceRow,
   UserRole,
   VoucherTemplateRecord,
@@ -1324,10 +1325,257 @@ export function parseVoiceAccountingCommand(
   };
 }
 
+export type AiAppCommand =
+  | { type: 'set_theme'; mode: ThemeMode; label: string }
+  | { type: 'set_accent_preset'; presetId: string; label: string }
+  | { type: 'set_font_scale'; scale: 'sm' | 'md' | 'lg'; label: string }
+  | { type: 'set_high_contrast'; enabled: boolean; label: string }
+  | { type: 'set_nav_layout'; mode: 'rail' | 'topbar'; label: string }
+  | { type: 'set_full_width'; enabled: boolean; label: string }
+  | { type: 'set_privacy_blur'; enabled: boolean; label: string }
+  | { type: 'set_table_density'; density: 'comfortable' | 'compact'; label: string }
+  | { type: 'set_zen_mode'; enabled: boolean; label: string }
+  | { type: 'set_currency_unit'; unit: CurrencyUnit; label: string }
+  | { type: 'set_audio_feedback'; enabled: boolean; label: string }
+  | { type: 'set_voice_output'; enabled: boolean; label: string }
+  | { type: 'set_executive_mode'; enabled: boolean; label: string }
+  | { type: 'navigate'; tab: NavTab; label: string }
+  | {
+      type: 'open_tool';
+      tool:
+        | 'settings'
+        | 'sync_settings'
+        | 'backup_settings'
+        | 'theme_settings'
+        | 'audit_log'
+        | 'calculator'
+        | 'time_machine'
+        | 'system_health'
+        | 'reconcile'
+        | 'quick_search'
+        | 'new_journal'
+        | 'new_invoice'
+        | 'offline_queue';
+      label: string;
+    }
+  | { type: 'run_sync'; label: string }
+  | { type: 'finalize_drafts'; label: string }
+  | { type: 'create_voice_draft'; draft: VoiceParsedDraft; label: string };
+
+export function parseOfflineAiAppCommands(
+  rawQuery: string,
+  parties: PartyRecord[] = [],
+  inventory: InventoryItem[] = []
+): AiAppCommand[] {
+  const q = normalizeFuzzyText(rawQuery || '');
+  if (!q) return [];
+  const commands: AiAppCommand[] = [];
+  const wantsOff = /(خاموش|غیرفعال|غیر فعال|ببند|لغو|عادی|معمولی|برگرد|نشان بده|نمایش بده)/.test(q);
+
+  // 1. Theme & Appearance Mode
+  if (/(تم تیره|حالت تیره|حالت شب|دارک|dark)/.test(q)) {
+    commands.push({ type: 'set_theme', mode: 'dark', label: 'تم تیره (حالت شب)' });
+  } else if (/(تم روشن|حالت روشن|حالت روز|لایت|light)/.test(q)) {
+    commands.push({ type: 'set_theme', mode: 'light', label: 'تم روشن (حالت روز)' });
+  } else if (/(تم اورا|حالت اورا|اورا|شفق|گلس|پلاسما|aura)/.test(q)) {
+    commands.push({ type: 'set_theme', mode: 'aura', label: 'تم شیشه‌ای اورا (Aura)' });
+  }
+
+  // 2. Accent Color Presets
+  if (/(رنگ زرشکی|تم زرشکی|رنگ قرمز|زرشکی)/.test(q)) {
+    commands.push({ type: 'set_accent_preset', presetId: 'billion-crimson', label: 'رنگ زرشکی بیلیون حساب' });
+  } else if (/(رنگ نیلی|رنگ بنفش|نیلی|ایندیگو|indigo)/.test(q)) {
+    commands.push({ type: 'set_accent_preset', presetId: 'apex-indigo', label: 'رنگ نیلی کلاسیک' });
+  } else if (/(رنگ زمردی|رنگ سبز|زمردی|سبز خزانه)/.test(q)) {
+    commands.push({ type: 'set_accent_preset', presetId: 'emerald-treasury', label: 'رنگ زمردی خزانه‌داری' });
+  } else if (/(رنگ آبی|رنگ لاجوردی|لاجوردی|آبی بانکی)/.test(q)) {
+    commands.push({ type: 'set_accent_preset', presetId: 'royal-sapphire', label: 'رنگ لاجوردی بانکی' });
+  } else if (/(رنگ کهربایی|رنگ طلایی|نارنجی|کهربایی)/.test(q)) {
+    commands.push({ type: 'set_accent_preset', presetId: 'executive-amber', label: 'رنگ کهربایی اجرایی' });
+  }
+
+  // 3. Font Scale & High Contrast
+  if (/(فونت بزرگ|متن بزرگ|درشت|بزرگتر کن|خوانایی بیشتر)/.test(q)) {
+    commands.push({ type: 'set_font_scale', scale: 'lg', label: 'اندازه فونت بزرگ' });
+  } else if (/(فونت کوچک|متن کوچک|ریزه|کوچکتر کن)/.test(q)) {
+    commands.push({ type: 'set_font_scale', scale: 'sm', label: 'اندازه فونت کوچک' });
+  } else if (/(فونت متوسط|فونت عادی|اندازه عادی فونت)/.test(q)) {
+    commands.push({ type: 'set_font_scale', scale: 'md', label: 'اندازه فونت استاندارد' });
+  }
+
+  if (/(کنتراست|وضوح بالا)/.test(q)) {
+    commands.push({
+      type: 'set_high_contrast',
+      enabled: !/(خاموش|غیرفعال|غیر فعال|لغو|عادی)/.test(q),
+      label: /(خاموش|غیرفعال|غیر فعال|لغو|عادی)/.test(q) ? 'خاموش‌کردن کنتراست بالا' : 'فعال‌سازی کنتراست بالا',
+    });
+  }
+
+  // 4. Layout (Sidebar vs Topbar, Full Width, Table Density, Zen Mode)
+  if (/(منوی کناری|نوار کناری|سایدبار|ساید بار)/.test(q)) {
+    commands.push({ type: 'set_nav_layout', mode: 'rail', label: 'چیدمان منوی کناری (Sidebar)' });
+  } else if (/(منوی بالا|نوار بالا|هدر بالا|topbar)/.test(q)) {
+    commands.push({ type: 'set_nav_layout', mode: 'topbar', label: 'چیدمان نوار بالای صفحه' });
+  }
+
+  if (/(تمام عرض|فول وید|عریض|تمام صفحه|واید)/.test(q)) {
+    commands.push({
+      type: 'set_full_width',
+      enabled: !wantsOff,
+      label: wantsOff ? 'عرض استاندارد صفحه' : 'حالت تمام‌عرض (Wide)',
+    });
+  }
+
+  if (/(جدول فشرده|نمای فشرده|تراکم بالا|کامپکت|compact)/.test(q)) {
+    commands.push({ type: 'set_table_density', density: 'compact', label: 'تراکم فشرده جدول‌ها' });
+  } else if (/(جدول عادی|نمای راحت|تراکم عادی|comfortable)/.test(q)) {
+    commands.push({ type: 'set_table_density', density: 'comfortable', label: 'تراکم استاندارد جدول‌ها' });
+  }
+
+  if (/(حالت زن|حالت تمرکز|فوکوس|zen)/.test(q)) {
+    commands.push({
+      type: 'set_zen_mode',
+      enabled: !wantsOff,
+      label: wantsOff ? 'خروج از حالت تمرکز' : 'فعال‌سازی حالت تمرکز (Zen)',
+    });
+  }
+
+  // 5. Privacy Blur & Currency Unit & Executive Mode & Audio/Voice
+  if (/(محو|مخفی کردن مبلغ|تار کردن|محرمانه|حریم خصوصی|privacy)/.test(q)) {
+    const turnOff = /(خاموش|غیرفعال|لغو|نشان بده|نمایش بده|باز کن مبالغ)/.test(q);
+    commands.push({
+      type: 'set_privacy_blur',
+      enabled: !turnOff,
+      label: turnOff ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Privacy)',
+    });
+  }
+
+  if (/(تغییر واحد|واحد پول|واحد مالی|بگذار روی|تبدیل به|نمایش به).*(تومان|تومن|ریال)|(تومان|تومن|ریال).*(بکن|کن|بگذار|تغییر|شود)/.test(q)) {
+    if (/(تومان|تومن)/.test(q)) {
+      commands.push({ type: 'set_currency_unit', unit: 'IRT', label: 'واحد مالی: تومان' });
+    } else if (/ریال/.test(q)) {
+      commands.push({ type: 'set_currency_unit', unit: 'IRR', label: 'واحد مالی: ریال' });
+    }
+  }
+
+  if (/(حالت مدیریتی|خلاصه مدیریتی|نمای اجرایی|داشبورد خلاصه)/.test(q)) {
+    commands.push({
+      type: 'set_executive_mode',
+      enabled: !wantsOff,
+      label: wantsOff ? 'نمایش کامل کارت‌های داشبورد' : 'حالت خلاصه مدیریتی داشبورد',
+    });
+  }
+
+  if (/(پاسخ صوتی|خروجی صوتی|با صدا جواب|بلندگو|حرف بزن)/.test(q)) {
+    const turnOff = /(خاموش|ساکت|قطع|غیرفعال)/.test(q);
+    commands.push({
+      type: 'set_voice_output',
+      enabled: !turnOff,
+      label: turnOff ? 'خاموش‌کردن پاسخ صوتی' : 'فعال‌سازی پاسخ صوتی هوشمند',
+    });
+  }
+
+  if (/(صدای سیستم|افکت صوتی|صدای کلیک)/.test(q)) {
+    commands.push({
+      type: 'set_audio_feedback',
+      enabled: !wantsOff,
+      label: wantsOff ? 'قطع افکت‌های صوتی' : 'فعال‌سازی افکت‌های صوتی',
+    });
+  }
+
+  // 6. Action Tools & Live Sync & Finalize
+  if (/(همگام سازی ابری|تنظیمات سوپابیس|تنظیمات همگام|اتصال سوپابیس)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'sync_settings', label: 'تنظیمات همگام‌سازی ابری و P2P' });
+  } else if (/(همگام سازی کن|سینک کن|تست اتصال|آپدیت کن پایگاه|بروزرسانی پایگاه)/.test(q)) {
+    commands.push({ type: 'run_sync', label: 'اجرای همگام‌سازی و تست زنده پایگاه داده' });
+  }
+
+  if (/(تنظیمات ظاهر|شخصی سازی ظاهر|استودیو تم|تم برنامه)/.test(q) && !commands.some((c) => c.type === 'set_theme')) {
+    commands.push({ type: 'open_tool', tool: 'theme_settings', label: 'تنظیمات ظاهر و رنگ‌بندی' });
+  } else if (/(پشتیبان|بکاپ|بازیابی فایل)/.test(q) && /(باز کن|برو|صفحه|تنظیم)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'backup_settings', label: 'بخش پشتیبان‌گیری و بازیابی' });
+  }
+
+  if (/(ماشین حساب|محاسبه گر)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'calculator', label: 'ماشین حساب مهندسی' });
+  }
+  if (/(ماشین زمان|اسنپ شات|نقطه بازیابی)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'time_machine', label: 'ماشین زمان اسنپ‌شات‌ها' });
+  }
+  if (/(مغایرت بانکی|تطبیق بانک)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'reconcile', label: 'ابزار مغایرت‌گیری بانکی' });
+  }
+  if (/(سلامت سیستم|تشخیص خطا|دیاگنوستیک)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'system_health', label: 'پایش سلامت و دیاگنوستیک سیستم' });
+  }
+  if (/(تاریخچه عملیات|لاگ تغییرات|وقایع سیستم)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'audit_log', label: 'گزارش رویدادها (Audit Log)' });
+  }
+  if (/(صف آفلاین|صف همگام)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'offline_queue', label: 'صف عملیات آفلاین' });
+  }
+  if (/(جستجوی سریع|پیدا کن|سرچ سراسری)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'quick_search', label: 'جستجوی سراسری' });
+  }
+  if (/(ثبت سند جدید|سند جدید بساز|ایجاد سند جدید)/.test(q) && !/\d{3,}/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'new_journal', label: 'فرم ثبت سند جدید' });
+  }
+  if (/(ثبت فاکتور جدید|فاکتور جدید بساز|ایجاد فاکتور جدید|صدور فاکتور جدید)/.test(q) && !/\d{3,}/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'new_invoice', label: 'فرم صدور فاکتور جدید' });
+  }
+  if (/(قطعی کن|دائم سازی کن|نهایی کن).*(سند|اسناد|پیش نویس)/.test(q)) {
+    commands.push({ type: 'finalize_drafts', label: 'دائم‌سازی اسناد پیش‌نویس' });
+  }
+
+  // 7. Create Voice/Text Draft Directly from Chat if explicit accounting command with amount
+  if (/(ثبت کن|صادر کن|بساز|بنویس)/.test(q) && /(فاکتور|فروش|پیش فاکتور|پرداخت|هزینه|واریز)/.test(q) && /\d{2,}/.test(normalizeDigitsToAscii(rawQuery))) {
+    const draft = parseVoiceAccountingCommand(rawQuery, parties, inventory);
+    if (draft && draft.totalIrr > 0) {
+      commands.push({
+        type: 'create_voice_draft',
+        draft,
+        label: draft.kind === 'invoice' ? `صدور خودکار فاکتور (${draft.partyName})` : 'ثبت خودکار سند حسابداری',
+      });
+    }
+  }
+
+  // 8. Navigation across all 16 modules (only when explicit navigation or direct module target without purely analytic query)
+  const navIntent = /(برو به|باز کن|نمایش بده|وارد شو|صفحه|بخش|ماژول|ببر به)/.test(q);
+  if (navIntent) {
+    const navMatchers: { tab: NavTab; pattern: RegExp; label: string }[] = [
+      { tab: 'overview', pattern: /(داشبورد|نمای کلی|میزکار|صفحه اصلی|خانه)/, label: 'داشبورد و نمای کلی' },
+      { tab: 'parties', pattern: /(طرف حساب|مشتری|تامین کننده|بستانکار|بدهکار)/, label: 'طرف حساب‌ها' },
+      { tab: 'inventory', pattern: /(انبار و کالا|کاردکس|موجودی انبار|انبارداری|کالاها)/, label: 'انبار و کاردکس کالا' },
+      { tab: 'invoices', pattern: /(فاکتور|فروش و خرید|صورتحساب)/, label: 'کالا و فاکتورها' },
+      { tab: 'assets', pattern: /(امور مالی|خزانه|چک|صیاد|بانک|صندوق|دارایی)/, label: 'امور مالی و خزانه' },
+      { tab: 'ledger', pattern: /(دفتر روزنامه|اسناد حسابداری|عملیات حسابداری|کل و معین)/, label: 'دفتر روزنامه و اسناد' },
+      { tab: 'reports', pattern: /(گزارش|تراز|سود و زیان|فصلی ۱۶۹|فصلی 169)/, label: 'مرکز گزارش‌های مالی' },
+      { tab: 'accounts', pattern: /(کدینگ|درخت حساب|سرفصل)/, label: 'کدینگ حساب‌ها' },
+      { tab: 'currencies', pattern: /(ارز|تسعیر|دلار|یورو)/, label: 'ارز و تسعیر' },
+      { tab: 'audit', pattern: /(حسابرسی|ممیزی|کنترل داخلی)/, label: 'حسابرسی و کنترل' },
+      { tab: 'commercial', pattern: /(بازرگانی|واردات|گمرک|کوتاژ|ترخیص)/, label: 'بازرگانی و واردات' },
+      { tab: 'corporate', pattern: /(حقوق|دستمزد|دارایی ثابت|مراکز هزینه)/, label: 'حقوق و دارایی ثابت' },
+      { tab: 'finance-ops', pattern: /(تنخواه|وام بانکی|تکرارشونده|بستن سال|هلو شرکتی)/, label: 'عملیات خزانه و وام' },
+      { tab: 'warehouse-crm', pattern: /(تولید|رنگرزی|اقساط|فرمول|حواله|crm)/, label: 'تولید، لات رنگ و اقساط' },
+      { tab: 'studio', pattern: /(استودیو|سربرگ|طراحی چاپ|قالب فاکتور)/, label: 'استودیو سربرگ و چاپ' },
+      { tab: 'settings', pattern: /(تنظیمات|پیکربندی)/, label: 'تنظیمات و امکانات' },
+    ];
+    for (const m of navMatchers) {
+      if (m.pattern.test(q)) {
+        commands.push({ type: 'navigate', tab: m.tab, label: `انتقال به ${m.label}` });
+        break;
+      }
+    }
+  }
+
+  return commands;
+}
+
 export interface LocalCopilotResponse {
   reply: string;
   engineLabel: string;
   actions: { type: 'navigate' | 'finalize_clean_drafts' | 'generate_debtor_reminders' | 'open_vision_scanner'; label: string; module?: NavTab }[];
+  commands?: AiAppCommand[];
 }
 
 export function runLocalCopilotQuery(params: {
@@ -1341,6 +1589,7 @@ export function runLocalCopilotQuery(params: {
 }): LocalCopilotResponse {
   const { query, journals, invoices, inventory, cheques, parties, currencyUnit } = params;
   const q = normalizeFuzzyText(query);
+  const commands = parseOfflineAiAppCommands(query, parties, inventory);
 
   const draftsCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
   const lowStock = inventory.filter((i) => i.qtyOnHand <= i.reorderPoint);
@@ -1354,6 +1603,16 @@ export function runLocalCopilotQuery(params: {
   const totalVat = invoices
     .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
     .reduce((s, i) => s + i.vatAmount, 0);
+
+  if (commands.length > 0 && !/(چک اپ|چکاپ|وضعیت کل|گزارش جامع)/.test(q)) {
+    const labelsText = commands.map((c) => `• ${c.label}`).join('\n');
+    return {
+      engineLabel: 'موتور کنترل یکپارچه آفلاین (Local-SLM Control)',
+      reply: `✅ دستورهای هوشمند زیر در لحظه روی برنامه اعمال شدند:\n${labelsText}\n\nهر زمان بخواهید می‌توانید با صدا یا متن، تم، رنگ‌بندی، چیدمان منو، حالت محرمانه، واحد پول، جابجایی بین صفحات یا ثبت فاکتور و سند را تغییر دهید.`,
+      actions: [],
+      commands,
+    };
+  }
 
   if (/(چک اپ|چکاپ|وضعیت کل|گزارش جامع|16|همه بخش)/.test(q)) {
     return {
@@ -1371,6 +1630,7 @@ export function runLocalCopilotQuery(params: {
         { type: 'generate_debtor_reminders', label: 'تولید متن یادآوری بدهکاران' },
         { type: 'navigate', module: 'audit', label: 'ورود به مرکز حسابرسی' },
       ],
+      commands,
     };
   }
 
@@ -1383,6 +1643,7 @@ export function runLocalCopilotQuery(params: {
           ? `📦 **وضعیت انبار FIFO:** در حال حاضر ${toPersianDigits(lowStock.length)} قلم کالا زیر نقطه سفارش است: ${names}. پیشنهاد می‌شود حواله تامین یا فاکتور خرید صادر کنید.`
           : '📦 تمام کالاهای انبار بالای نقطه سفارش هستند و ارزش موجودی با حساب ۱۰۵۰۱ تراز است.',
       actions: [{ type: 'navigate', module: 'inventory', label: 'مدیریت انبار FIFO' }],
+      commands,
     };
   }
 
@@ -1391,6 +1652,7 @@ export function runLocalCopilotQuery(params: {
       engineLabel: 'موتور بومی آفلاین (Local-SLM v3.0)',
       reply: `🏛️ **خلاصه مودیان و مالیات:** مالیات بر ارزش افزوده فروش ثبت‌شده برابر با ${formatMoney(totalVat, currencyUnit)} است. خروجی‌های رسمی JSON مودیان، فایل فصلی ماده ۱۶۹، دیسکت بیمه DSK و فایل مالیات حقوق TTMS در بخش «گزارش‌های مالی» آماده دانلود هستند.`,
       actions: [{ type: 'navigate', module: 'reports', label: 'مشاهده گزارش‌های مودیان و خروجی قانونی' }],
+      commands,
     };
   }
 
@@ -1409,6 +1671,7 @@ export function runLocalCopilotQuery(params: {
         { type: 'generate_debtor_reminders', label: 'تولید پیامک/واتساپ یادآوری بدهکاران' },
         { type: 'navigate', module: 'parties', label: 'مدیریت طرف‌حساب‌ها' },
       ],
+      commands,
     };
   }
 
@@ -1421,16 +1684,18 @@ export function runLocalCopilotQuery(params: {
       engineLabel: 'موتور بومی آفلاین (Local-SLM v3.0)',
       reply: `🏦 **تحلیل نقدینگی و چک‌ها:** مانده زنده نقد و بانک ${formatMoney(bankBal + cashBal, currencyUnit)} (بانک ${formatMoney(bankBal, currencyUnit)}) و ${toPersianDigits(urgentCheques.length)} فقره چک سررسید نزدیک به ارزش ${formatMoney(chequeSum, currencyUnit)} دارید.`,
       actions: [{ type: 'navigate', module: 'assets', label: 'ورود به خزانه و چک‌ها' }],
+      commands,
     };
   }
 
   return {
     engineLabel: 'موتور بومی آفلاین (Local-SLM v3.0)',
-    reply: `✅ پرسش شما دریافت شد. خلاصه لحظه‌ای: ${toPersianDigits(journals.length)} سند حسابداری (${toPersianDigits(draftsCount)} پیش‌نویس)، ${toPersianDigits(invoices.length)} فاکتور با مانده باز ${formatCompactRial(openReceivables, currencyUnit)}، و ${toPersianDigits(lowStock.length)} هشدار موجودی انبار. می‌توانید برای تحلیل عمیق‌تر حالت «هوش مصنوعی آنلاین (Gemini)» را نیز انتخاب کنید.`,
+    reply: `✅ پرسش شما دریافت شد. خلاصه لحظه‌ای: ${toPersianDigits(journals.length)} سند حسابداری (${toPersianDigits(draftsCount)} پیش‌نویس)، ${toPersianDigits(invoices.length)} فاکتور با مانده باز ${formatCompactRial(openReceivables, currencyUnit)}، و ${toPersianDigits(lowStock.length)} هشدار موجودی انبار.\n\nمی‌توانید دستوراتی مثل «تم تیره کن»، «واحد پول را تومان کن»، «برو به گزارشات»، «فونت را بزرگ کن» یا «حالت محرمانه را فعال کن» را تایپ یا با میکروفون بیان کنید.`,
     actions: [
       ...(draftsCount > 0 ? [{ type: 'finalize_clean_drafts' as const, label: `دائم‌سازی ${toPersianDigits(draftsCount)} سند پیش‌نویس` }] : []),
       { type: 'navigate', module: 'reports', label: 'گزارش‌های جامع مالی' },
     ],
+    commands,
   };
 }
 

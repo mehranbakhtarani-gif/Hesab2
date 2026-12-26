@@ -210,7 +210,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
               type="button"
               disabled={busy}
               onClick={handleGenerateOffer}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+              className="w-full min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
               {offerCode ? 'تولید دوباره کد پیشنهاد اتصال' : 'تولید کد پیشنهاد اتصال (Offer)'}
             </button>
@@ -225,7 +225,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                   dir="ltr"
                   rows={3}
                   value={offerCode}
-                  className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[10px] font-mono"
+                  className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
                 />
                 <button
                   type="button"
@@ -248,13 +248,13 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                 value={inputAnswer}
                 onChange={(e) => setInputAnswer(e.target.value)}
                 placeholder="BH1...."
-                className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[10.5px] font-mono"
+                className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
               />
               <button
                 type="button"
                 disabled={busy || !offerCode || !inputAnswer.trim()}
                 onClick={handleApplyAnswer}
-                className="w-full py-2 rounded-xl bg-light-primary text-white font-bold disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-bold disabled:opacity-50 cursor-pointer"
               >
                 اتصال و شروع همگام‌سازی خودکار
               </button>
@@ -272,13 +272,13 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                 value={inputOffer}
                 onChange={(e) => setInputOffer(e.target.value)}
                 placeholder="BH1...."
-                className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[10.5px] font-mono"
+                className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
               />
               <button
                 type="button"
                 disabled={busy || !inputOffer.trim()}
                 onClick={handleApplyOffer}
-                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-50 cursor-pointer"
               >
                 تولید کد پاسخ (Answer)
               </button>
@@ -294,7 +294,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                   dir="ltr"
                   rows={3}
                   value={answerCode}
-                  className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[10px] font-mono"
+                  className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
                 />
                 <button
                   type="button"

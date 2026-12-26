@@ -1,52 +1,151 @@
 import { Icon } from './Icon';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   buildInvoiceShareLink,
   buildMessengerShareUrls,
+  DEFAULT_INVOICE_SETTINGS,
   formatInvoiceShareMessage,
   formatMoney,
+  normalizeIranianPhoneForWhatsApp,
 } from '../../core/domain/accountingData';
-import { CompanySettings, CurrencyUnit, InvoiceRecord } from '../../core/domain/types';
+import {
+  buildElementImageBlob,
+  buildElementPdfBlob,
+  copyElementImageToClipboard,
+  exportElementToImage,
+  exportElementToPdf,
+  shareGeneratedFile,
+} from '../../core/services/exportUtils';
+import {
+  CompanySettings,
+  CurrencyUnit,
+  InvoicePrintSettings,
+  InvoiceRecord,
+} from '../../core/domain/types';
+import { PrintableDocumentSheet } from './PrintableDocumentSheet';
 
 interface SendToCustomerModalProps {
   invoice: InvoiceRecord | null;
   company: CompanySettings;
+  invoiceSettings?: InvoicePrintSettings;
   currencyUnit: CurrencyUnit;
   onClose: () => void;
   onMarkSent: (invoiceId: string, channelLabel: string) => void;
   onNotify: (msg: string) => void;
 }
 
+type RichShareFormat = 'pdf' | 'png';
+
 export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
   invoice,
   company,
+  invoiceSettings = DEFAULT_INVOICE_SETTINGS,
   currencyUnit,
   onClose,
   onMarkSent,
   onNotify,
 }) => {
+  const offscreenSheetRef = useRef<HTMLDivElement>(null);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [messageText, setMessageText] = useState('');
+  const [smsText, setSmsText] = useState('');
+  const [shareFormat, setShareFormat] = useState<RichShareFormat>('pdf');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   useEffect(() => {
     if (!invoice) return;
     setPhone(invoice.partyPhone ?? '');
     setEmail(invoice.partyEmail ?? '');
-    setMessageText(formatInvoiceShareMessage(invoice, company, currencyUnit));
+    setSmsText(formatInvoiceShareMessage(invoice, company, currencyUnit));
     setCopiedLink(false);
+    setBusyAction(null);
   }, [invoice, company, currencyUnit]);
 
   if (!invoice) return null;
 
   const shareLink = buildInvoiceShareLink(invoice);
-  const messengerUrls = buildMessengerShareUrls(messageText, phone);
+  const cleanPhoneDigits = phone.replace(/[^\d+]/g, '');
+  const waDigits = normalizeIranianPhoneForWhatsApp(phone);
+  const shortCaption = `${company.companyName} — فاکتور ${invoice.invoiceNumber} (${invoice.partyName}) · مبلغ: ${formatMoney(invoice.amount, currencyUnit)}`;
+  const messengerBaseUrls = buildMessengerShareUrls(shortCaption, phone);
+  const smsHref = `sms:${cleanPhoneDigits}?body=${encodeURIComponent(smsText)}`;
   const emailSubject = encodeURIComponent(
     `${company.companyName} — فاکتور ${invoice.invoiceNumber} (${invoice.partyName})`
   );
-  const emailBody = encodeURIComponent(messageText);
-  const mailtoHref = `mailto:${encodeURIComponent(email)}?subject=${emailSubject}&body=${emailBody}`;
+  const mailtoHref = `mailto:${encodeURIComponent(email)}?subject=${emailSubject}&body=${encodeURIComponent(smsText)}`;
+
+  const generateDocumentFile = async (format: RichShareFormat) => {
+    if (!offscreenSheetRef.current) {
+      throw new Error('برگه فاکتور آماده نیست.');
+    }
+    const baseName = `${invoice.invoiceNumber}`;
+    if (format === 'pdf') {
+      return buildElementPdfBlob(offscreenSheetRef.current, `${baseName}.pdf`, 'portrait');
+    }
+    return buildElementImageBlob(offscreenSheetRef.current, `${baseName}.png`, 'image/png');
+  };
+
+  const handleMessengerRichShare = async (
+    channelLabel: string,
+    fallbackUrl?: string
+  ) => {
+    setBusyAction(channelLabel);
+    try {
+      const { file } = await generateDocumentFile(shareFormat);
+      const res = await shareGeneratedFile({
+        file,
+        title: shortCaption,
+        text: shortCaption,
+        fallbackMessengerUrl: fallbackUrl,
+      });
+      if (res.method !== 'cancelled') {
+        onMarkSent(invoice.id, `${channelLabel} (${shareFormat === 'pdf' ? 'PDF' : 'تصویر'})`);
+      }
+      onNotify(res.message);
+    } catch {
+      onNotify(`خطا در آماده‌سازی ${shareFormat === 'pdf' ? 'فایل PDF' : 'تصویر PNG'} برای ${channelLabel}.`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDirectDownload = async (format: RichShareFormat) => {
+    if (!offscreenSheetRef.current) return;
+    setBusyAction(`download-${format}`);
+    try {
+      if (format === 'pdf') {
+        await exportElementToPdf(offscreenSheetRef.current, `${invoice.invoiceNumber}.pdf`, 'portrait');
+        onNotify(`فایل رسمی PDF فاکتور ${invoice.invoiceNumber} دانلود شد.`);
+      } else {
+        await exportElementToImage(offscreenSheetRef.current, `${invoice.invoiceNumber}.png`);
+        onNotify(`تصویر باکیفیت PNG فاکتور ${invoice.invoiceNumber} دانلود شد.`);
+      }
+    } catch {
+      onNotify('خطا در تولید فایل خروجی فاکتور.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCopyImage = async () => {
+    if (!offscreenSheetRef.current) return;
+    setBusyAction('copy-image');
+    try {
+      const copied = await copyElementImageToClipboard(offscreenSheetRef.current);
+      if (copied) {
+        onMarkSent(invoice.id, 'کپی تصویر PNG');
+        onNotify('تصویر فاکتور در کلیپ‌بورد کپی شد؛ در واتساپ یا تلگرام مستقیم Paste کنید.');
+      } else {
+        await exportElementToImage(offscreenSheetRef.current, `${invoice.invoiceNumber}.png`);
+        onNotify('کپی مستقیم تصویر در این مرورگر فعال نبود؛ فایل PNG دانلود شد.');
+      }
+    } catch {
+      onNotify('امکان کپی تصویر فراهم نشد؛ از دکمه دانلود استفاده کنید.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleCopyShareLink = async () => {
     try {
@@ -54,7 +153,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
         await navigator.clipboard.writeText(shareLink);
       }
       setCopiedLink(true);
-      onMarkSent(invoice.id, 'لینک اشتراک‌گذاری');
+      onMarkSent(invoice.id, 'لینک فاکتور');
       onNotify(`لینک اشتراک‌گذاری فاکتور ${invoice.invoiceNumber} کپی شد.`);
       window.setTimeout(() => setCopiedLink(false), 2500);
     } catch {
@@ -62,67 +161,199 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
     }
   };
 
-  const handleCopyFullMessage = async () => {
+  const handleCopySmsText = async () => {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(messageText);
+        await navigator.clipboard.writeText(smsText);
       }
-      onNotify('متن کامل صورتحساب کپی شد.');
+      onNotify('متن پیامک (SMS) کپی شد.');
     } catch {
       onNotify('متن برای کپی آماده نشد.');
     }
   };
 
-  const handlePlatformClick = (platformLabel: string) => {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(messageText).catch(() => {});
-      }
-    } catch {
-      // ignore clipboard restrictions
-    }
-    onMarkSent(invoice.id, platformLabel);
-    onNotify(`صورتحساب ${invoice.invoiceNumber} برای ارسال در ${platformLabel} آماده شد.`);
-  };
+  const whatsappDirectBase = waDigits
+    ? `https://wa.me/${waDigits}`
+    : messengerBaseUrls.whatsappUrl;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
-      aria-label="ارسال فاکتور به مشتری"
+      aria-label="ارسال فایل و تصویر فاکتور به مشتری"
       onClick={onClose}
     >
+      {/* Offscreen crisp white A4 sheet rendered with full opacity for clean html2canvas-pro capture */}
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
+        aria-hidden="true"
+        className="fixed -left-[12000px] top-0 w-[820px] pointer-events-none z-[-1] opacity-100"
+      >
+        <PrintableDocumentSheet
+          sheetRef={offscreenSheetRef}
+          invoice={invoice}
+          company={company}
+          invoiceSettings={invoiceSettings}
+          currencyUnit={currencyUnit}
+          paperSize="A4"
+          orientation="portrait"
+        />
+      </div>
+
+      <div
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
           <div>
             <h2 className="font-title text-[16px] font-bold text-light-on-surface dark:text-dark-on-surface">
-              ارسال فاکتور به مشتری و اشتراک‌گذاری
+              ارسال فایل رسمی PDF و تصویر فاکتور به مشتری
             </h2>
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              فاکتور <span className="font-mono font-bold">{invoice.invoiceNumber}</span> ·{' '}
+              فاکتور <span className="font-mono font-bold tabular-nums">{invoice.invoiceNumber}</span> ·{' '}
               {invoice.partyName} · مبلغ:{' '}
-              <span className="font-bold sensitive-money">{formatMoney(invoice.amount, currencyUnit)}</span>
+              <span className="font-bold sensitive-money tabular-nums">{formatMoney(invoice.amount, currencyUnit)}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="بستن"
-            className="w-8 h-8 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-center hover:text-light-primary cursor-pointer"
+            className="w-9 h-9 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-center hover:text-light-primary cursor-pointer"
           >
             <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
 
+        {/* Rich Format Toggle + Direct Messenger Share */}
+        <div className="rounded-xl bg-light-surface-container-low/55 dark:bg-dark-surface-container/55 border border-light-outline-variant dark:border-dark-outline-variant p-3.5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[12.5px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                ارسال فایل یا تصویر در پیام‌رسان‌ها (واتساپ، تلگرام، بله، روبیکا)
+              </h3>
+              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                روی موبایل فایل واقعی مستقیماً به شیت اشتراک‌گذاری فرستاده می‌شود؛ در دسکتاپ فایل آماده پیوست دانلود می‌گردد.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl p-1 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+              <button
+                type="button"
+                onClick={() => setShareFormat('pdf')}
+                className={`px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                  shareFormat === 'pdf'
+                    ? 'bg-light-primary text-white'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+              >
+                فایل PDF رسمی
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareFormat('png')}
+                className={`px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                  shareFormat === 'png'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+              >
+                تصویر PNG فاکتور
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleMessengerRichShare('اشتراک مستقیم موبایل')}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-bold hover:opacity-95 disabled:opacity-60 cursor-pointer"
+            >
+              <Icon name="share" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <span>
+                {busyAction === 'اشتراک مستقیم موبایل'
+                  ? 'در حال آماده‌سازی...'
+                  : `اشتراک‌گذاری ${shareFormat === 'pdf' ? 'PDF' : 'تصویر'} در موبایل`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleMessengerRichShare('واتساپ', whatsappDirectBase)}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              <Icon name="chat" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <span>{busyAction === 'واتساپ' ? 'ساخت فایل...' : `واتساپ (${shareFormat.toUpperCase()})`}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleMessengerRichShare('تلگرام', 'https://t.me/')}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[12px] font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              <Icon name="send" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <span>{busyAction === 'تلگرام' ? 'ساخت فایل...' : `تلگرام (${shareFormat.toUpperCase()})`}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleMessengerRichShare('بله', 'https://web.bale.ai/')}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[12px] font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              <Icon name="forum" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <span>{busyAction === 'بله' ? 'ساخت فایل...' : `بله (${shareFormat.toUpperCase()})`}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleMessengerRichShare('روبیکا', 'https://web.rubika.ir/')}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[12px] font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              <Icon name="perm_media" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <span>{busyAction === 'روبیکا' ? 'ساخت فایل...' : `روبیکا (${shareFormat.toUpperCase()})`}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleDirectDownload('pdf')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-light-primary/50 cursor-pointer"
+            >
+              <Icon name="picture_as_pdf" className="w-[15px] h-[15px] text-light-primary" />
+              <span>{busyAction === 'download-pdf' ? 'در حال ساخت...' : 'دانلود مستقیم PDF'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleDirectDownload('png')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-sky-500/50 cursor-pointer"
+            >
+              <Icon name="image" className="w-[15px] h-[15px] text-sky-600" />
+              <span>{busyAction === 'download-png' ? 'در حال ساخت...' : 'دانلود تصویر PNG'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleCopyImage()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-emerald-500/50 cursor-pointer"
+            >
+              <Icon name="content_copy" className="w-[15px] h-[15px] text-emerald-600" />
+              <span>{busyAction === 'copy-image' ? 'کپی...' : 'کپی تصویر در کلیپ‌بورد (Paste در چت)'}</span>
+            </button>
+          </div>
+        </div>
+
         {/* Shareable Link Copy */}
-        <div className="rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/60 border border-light-outline-variant dark:border-dark-outline-variant p-3 flex flex-col gap-2">
+        <div className="rounded-xl bg-light-surface-container-low/45 dark:bg-dark-surface-container/45 border border-light-outline-variant dark:border-dark-outline-variant p-3 flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
-              لینک اختصاصی مشاهده فاکتور (Shareable Link)
+              لینک اختصاصی مشاهده فاکتور
             </span>
             {invoice.sentAt && (
               <span className="text-[11px] px-2 py-0.5 rounded bg-success-container text-on-success-container font-semibold">
@@ -142,7 +373,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
             <button
               type="button"
               onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-tertiary dark:bg-dark-tertiary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer shrink-0"
             >
               <Icon name={copiedLink ? 'check' : 'content_copy'} className="w-[16px] h-[16px]" aria-hidden="true" />
               <span>{copiedLink ? 'کپی شد' : 'کپی لینک'}</span>
@@ -154,7 +385,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-[12px]">
             <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
-              شماره موبایل مشتری (واتساپ / پیام‌رسان)
+              شماره موبایل مشتری (واتساپ / پیامک SMS)
             </span>
             <input
               type="text"
@@ -167,7 +398,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
           </label>
           <label className="flex flex-col gap-1 text-[12px]">
             <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
-              ایمیل مشتری (ارسال مستقیم ایمیل)
+              ایمیل مشتری
             </span>
             <input
               type="email"
@@ -180,78 +411,46 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
           </label>
         </div>
 
-        {/* Editable Share Message Body */}
-        <label className="flex flex-col gap-1 text-[12px]">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
-              متن خلاصه صورتحساب و لینک جهت ارسال
+        {/* Strictly Plain Text for SMS Only */}
+        <div className="rounded-xl bg-amber-500/8 border border-amber-500/25 p-3 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
+              ارسال پیامک متنی (فقط مخصوص SMS)
             </span>
             <button
               type="button"
-              onClick={handleCopyFullMessage}
+              onClick={handleCopySmsText}
               className="text-[11px] text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
             >
-              کپی متن کامل
+              کپی متن پیامک
             </button>
           </div>
           <textarea
-            rows={6}
-            value={messageText}
-            onChange={(e) => setMessageText(e.target.value)}
-            className="w-full p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] leading-relaxed"
+            rows={4}
+            value={smsText}
+            onChange={(e) => setSmsText(e.target.value)}
+            aria-label="متن پیامک فاکتور"
+            className="w-full p-2.5 rounded-xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/90 border border-light-outline-variant dark:border-dark-outline-variant text-[12px] leading-relaxed"
           />
-        </label>
-
-        {/* MessengerShareActions + Email Dispatch */}
-        <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
-            انتخاب کانال ارسال به مشتری:
-          </span>
           <div className="flex flex-wrap items-center gap-2">
             <a
-              href={messengerUrls.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handlePlatformClick('واتساپ')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold"
+              href={smsHref}
+              onClick={() => {
+                onMarkSent(invoice.id, 'پیامک (SMS)');
+                onNotify(`اپلیکیشن پیامک برای فاکتور ${invoice.invoiceNumber} باز شد.`);
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[12px] font-semibold"
             >
-              <Icon name="chat" className="w-[16px] h-[16px]" aria-hidden="true" />
-              <span>ارسال در واتساپ</span>
-            </a>
-            <a
-              href={messengerUrls.telegramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handlePlatformClick('تلگرام')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[12px] font-semibold"
-            >
-              <Icon name="send" className="w-[16px] h-[16px]" aria-hidden="true" />
-              <span>ارسال در تلگرام</span>
-            </a>
-            <a
-              href={messengerUrls.baleUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handlePlatformClick('بله')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[12px] font-semibold"
-            >
-              <Icon name="forum" className="w-[16px] h-[16px]" aria-hidden="true" />
-              <span>پیام‌رسان بله</span>
-            </a>
-            <a
-              href={messengerUrls.rubikaUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handlePlatformClick('روبیکا')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[12px] font-semibold"
-            >
-              <Icon name="share" className="w-[16px] h-[16px]" aria-hidden="true" />
-              <span>پیام‌رسان روبیکا</span>
+              <Icon name="sms" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <span>ارسال پیامک (SMS)</span>
             </a>
             <a
               href={mailtoHref}
-              onClick={() => handlePlatformClick('ایمیل')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-[12px] font-semibold"
+              onClick={() => {
+                onMarkSent(invoice.id, 'ایمیل');
+                onNotify(`پیش‌نویس ایمیل فاکتور ${invoice.invoiceNumber} آماده شد.`);
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-[12px] font-semibold"
             >
               <Icon name="mail" className="w-[16px] h-[16px]" aria-hidden="true" />
               <span>ارسال ایمیل</span>

@@ -19,11 +19,20 @@ import {
   PartyRecord,
   SubcontractJob,
 } from '../../core/domain/types';
+import {
+  parseHolooAccountRows,
+  parseHolooCostCenterRows,
+  parseHolooEmployeeRows,
+  parseHolooImportDossierRows,
+} from '../../core/services/holooExcelImport';
+import { BulkExcelImportModal } from '../components/BulkExcelImportModal';
+import { AmountInput, handleFormEnterKeyDown } from '../components/UiPrimitives';
 
 interface ExtraModulesWorkspaceProps {
   mode: 'accounts' | 'audit' | 'commercial' | 'corporate';
   accounts: AccountNode[];
   onAddAccount: (node: AccountNode) => void;
+  onBulkImportAccounts?: (nodes: AccountNode[]) => void;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
@@ -33,13 +42,16 @@ interface ExtraModulesWorkspaceProps {
   parties: PartyRecord[];
   employees: EmployeeRecord[];
   onAddEmployee: (emp: EmployeeRecord) => void;
+  onBulkImportEmployees?: (emps: EmployeeRecord[]) => void;
   onPostPayrollRun?: () => void;
   costCenters: CostCenterRecord[];
   onAddCostCenter?: (cc: CostCenterRecord) => void;
+  onBulkImportCostCenters?: (ccs: CostCenterRecord[]) => void;
   onUpdateCostCenter?: (cc: CostCenterRecord) => void;
   onDeleteCostCenter?: (id: string) => void;
   importDossiers: ImportDossier[];
   onAddImportDossier: (dossier: ImportDossier) => void;
+  onBulkImportDossiers?: (dossiers: ImportDossier[]) => void;
   onClearImportDossier?: (payload: {
     dossierId: string;
     exchangeRateIrr: number;
@@ -68,6 +80,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   mode,
   accounts,
   onAddAccount,
+  onBulkImportAccounts,
   journals,
   invoices,
   inventory,
@@ -77,13 +90,16 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   parties,
   employees,
   onAddEmployee,
+  onBulkImportEmployees,
   onPostPayrollRun,
   costCenters,
   onAddCostCenter,
+  onBulkImportCostCenters,
   onUpdateCostCenter,
   onDeleteCostCenter,
   importDossiers,
   onAddImportDossier,
+  onBulkImportDossiers,
   onClearImportDossier,
   defaultFxRate = 685_000,
   companyName = 'بیلیون حساب',
@@ -126,6 +142,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [empSalary, setEmpSalary] = useState('240000000');
   const [payslipEmp, setPayslipEmp] = useState<EmployeeRecord | null>(null);
   const [guideOpen, setGuideOpen] = useState<Record<string, boolean>>({});
+  const [accountsExcelOpen, setAccountsExcelOpen] = useState(false);
+  const [dossiersExcelOpen, setDossiersExcelOpen] = useState(false);
+  const [employeesExcelOpen, setEmployeesExcelOpen] = useState(false);
+  const [costCentersExcelOpen, setCostCentersExcelOpen] = useState(false);
 
   // Subcontract creation form
   const [subOrderNo, setSubOrderNo] = useState('');
@@ -176,7 +196,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   if (mode === 'accounts') {
     return (
       <div className="flex flex-col gap-3.5">
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="font-title text-[16px] font-bold">کدینگ حساب‌ها (گروه، کل، معین و تفصیلی)</h1>
@@ -184,7 +204,17 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 ساختار استاندارد کدینگ حسابداری ایران — {toPersianDigits(accounts.length)} سرفصل فعال
               </p>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onBulkImportAccounts && (
+                <button
+                  type="button"
+                  onClick={() => setAccountsExcelOpen(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <Icon name="upload_file" className="w-[15px] h-[15px]" />
+                  ورود گروهی اکسل
+                </button>
+              )}
               {(['all', 'group', 'kol', 'moein', 'tafsili'] as const).map((lv) => (
                 <button
                   key={lv}
@@ -260,7 +290,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
         </article>
 
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
           {/* Mobile Card View (<md) */}
           <div className="md:hidden space-y-2">
             {filteredAccounts.map((acc) => (
@@ -272,7 +302,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <span className="font-mono font-semibold">{acc.code}</span> · {acc.level === 'group' ? 'گروه' : acc.level === 'kol' ? 'کل' : 'معین'} · {acc.group}
                     </div>
                   </div>
-                  <span className="text-[10.5px] font-semibold text-light-on-surface-variant shrink-0">
+                  <span className="text-[11px] font-semibold text-light-on-surface-variant shrink-0">
                     {acc.normalSide === 'بد' ? 'بدهکار' : 'بستانکار'}
                   </span>
                 </div>
@@ -328,6 +358,24 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </table>
           </div>
         </article>
+        {onBulkImportAccounts && (
+          <BulkExcelImportModal<AccountNode>
+            open={accountsExcelOpen}
+            onClose={() => setAccountsExcelOpen(false)}
+            title="ورود گروهی سرفصل‌های کدینگ حساب از اکسل / هلو"
+            templateKind="accounts"
+            entityUnitLabel="حساب"
+            parseRows={parseHolooAccountRows}
+            previewColumns={[
+              { header: 'کد حساب', render: (a) => <span className="font-mono font-bold">{a.code}</span> },
+              { header: 'عنوان سرفصل', render: (a) => <span className="font-semibold">{a.title}</span> },
+              { header: 'سطح', render: (a) => a.level },
+              { header: 'گروه', render: (a) => a.group },
+              { header: 'ماهیت', render: (a) => (a.normalSide === 'بد' ? 'بدهکار' : 'بستانکار') },
+            ]}
+            onConfirm={(nodes) => onBulkImportAccounts(nodes)}
+          />
+        )}
       </div>
     );
   }
@@ -341,13 +389,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         : 'text-rose-700 dark:text-rose-300 bg-rose-500/15 border-rose-500/30';
     return (
       <div className="flex flex-col gap-3.5">
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-3">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className={`w-14 h-14 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${scoreTone}`}>
               <span className="font-headline text-[18px] font-bold leading-none tabular-nums">
                 {toPersianDigits(integrityAudit.scorePct)}
               </span>
-              <span className="text-[9.5px] font-bold mt-0.5">از ۱۰۰</span>
+              <span className="text-[11px] font-bold mt-0.5">از ۱۰۰</span>
             </div>
             <div className="min-w-0">
               <h1 className="font-title text-[16px] font-bold">مرکز حسابرسی هوشمند، کنترل داخلی و سلامت تراز</h1>
@@ -394,11 +442,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           {integrityAudit.findings.map((chk) => (
             <article
               key={chk.id}
-              className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col justify-between gap-2.5 text-[12px]"
+              className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col justify-between gap-2.5 text-[12px]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-[10.5px] font-bold text-light-on-surface-variant">{chk.category}</span>
+                  <span className="text-[11px] font-bold text-light-on-surface-variant">{chk.category}</span>
                   <h2 className="font-bold text-[13.5px] mt-0.5">{chk.title}</h2>
                 </div>
                 <span
@@ -419,7 +467,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   {chk.affectedRefs.map((ref) => (
                     <span
                       key={ref}
-                      className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10.5px]"
+                      className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
                     >
                       {ref}
                     </span>
@@ -472,17 +520,29 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   if (mode === 'commercial') {
     return (
       <div className="flex flex-col gap-3.5">
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="font-title text-[16px] font-bold">بازرگانی خارجی، پرونده کوتاژ گمرکی و برون‌سپاری کارمزدی</h1>
-            <button
-              type="button"
-              onClick={() => setGuideOpen((g) => ({ ...g, customs: !g.customs }))}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer min-h-[32px]"
-            >
-              <Icon name="help_outline" className="w-[15px] h-[15px]" aria-hidden="true" />
-              راهنمای تخصصی کوتاژ و بهای تمام‌شده
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onBulkImportDossiers && (
+                <button
+                  type="button"
+                  onClick={() => setDossiersExcelOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer min-h-[32px]"
+                >
+                  <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  ورود گروهی اکسل کوتاژها
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGuideOpen((g) => ({ ...g, customs: !g.customs }))}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer min-h-[32px]"
+              >
+                <Icon name="help_outline" className="w-[15px] h-[15px]" aria-hidden="true" />
+                راهنمای تخصصی کوتاژ و بهای تمام‌شده
+              </button>
+            </div>
           </div>
           {guideOpen.customs && (
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] leading-relaxed text-light-on-surface-variant space-y-1">
@@ -549,7 +609,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         </article>
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
             <h2 className="font-title text-[14px] font-bold mb-2">پرونده‌های کوتاژ و ترخیص گمرک</h2>
             {/* Mobile Card View with Step Progress (<md) */}
             <div className="md:hidden space-y-2.5">
@@ -564,7 +624,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                         <div className="text-[11px] text-light-on-surface-variant truncate">{d.goodsDescription}</div>
                       </div>
                       <span
-                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                           cleared
                             ? 'bg-success-container text-on-success-container'
                             : 'bg-warning-container text-on-warning-container'
@@ -579,7 +639,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                           className={`h-full rounded-full transition-all duration-300 ${cleared ? 'bg-success w-full' : 'bg-amber-500 w-1/2'}`}
                         />
                       </div>
-                      <div className="flex justify-between text-[10px] text-light-on-surface-variant">
+                      <div className="flex justify-between text-[11px] text-light-on-surface-variant">
                         <span>ثبت کوتاژ</span>
                         <span>در گمرک</span>
                         <span className={cleared ? 'font-bold text-success' : ''}>ترخیص و FIFO</span>
@@ -628,7 +688,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <div className="font-semibold">{d.supplierName}</div>
                       <div className="text-[11px] text-light-on-surface-variant">{d.goodsDescription}</div>
                       {d.landedCostIrr && (
-                        <div className="text-[10.5px] text-emerald-700 dark:text-emerald-300 font-semibold sensitive-money">
+                        <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold sensitive-money">
                           بهای تمام‌شده: {formatMoney(d.landedCostIrr, currencyUnit)}
                         </div>
                       )}
@@ -667,7 +727,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                             ترخیص و ورود FIFO
                           </button>
                         ) : (
-                          <span className="text-[10.5px] text-light-on-surface-variant font-mono">
+                          <span className="text-[11px] text-light-on-surface-variant font-mono">
                             {d.clearedDate ?? 'ثبت‌شده'}
                           </span>
                         )}
@@ -694,6 +754,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   onClick={() => setClearanceTarget(null)}
                 >
                   <form
+                    data-enter-nav
+                    onKeyDown={(e) => handleFormEnterKeyDown(e)}
                     onSubmit={(e) => {
                       e.preventDefault();
                       onClearImportDossier({
@@ -722,11 +784,21 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <label className="flex flex-col gap-1">
                         <span className="font-semibold">نرخ ارز تسعیر ({clearanceTarget.currencyCode} به ریال)</span>
-                        <input type="number" dir="ltr" value={clFxRate} onChange={(e) => setClFxRate(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono" />
+                        <AmountInput
+                          value={clFxRate}
+                          onValueChange={setClFxRate}
+                          ariaLabel="نرخ ارز تسعیر به ریال"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                        />
                       </label>
                       <label className="flex flex-col gap-1">
                         <span className="font-semibold">کرایه حمل و بیمه ترخیص (ریال)</span>
-                        <input type="number" dir="ltr" value={clFreight} onChange={(e) => setClFreight(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono" />
+                        <AmountInput
+                          value={clFreight}
+                          onValueChange={setClFreight}
+                          ariaLabel="کرایه حمل و بیمه ترخیص به ریال"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                        />
                       </label>
                       <label className="flex flex-col gap-1">
                         <span className="font-semibold">کد کالای مقصد (SKU)</span>
@@ -771,10 +843,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             })()}
           </article>
 
-          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
+          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
             <h2 className="font-title text-[14px] font-bold">سفارش‌های تولید کارمزدی (رنگرزی / بافندگی)</h2>
             {onAddSubcontractJob && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant text-[11.5px]">
                 <input
                   type="text"
                   dir="ltr"
@@ -820,14 +892,12 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                 />
                 <div className="flex gap-1.5">
-                  <input
-                    type="number"
-                    dir="ltr"
-                    min={1}
+                  <AmountInput
                     value={subWageKg}
-                    onChange={(e) => setSubWageKg(e.target.value)}
+                    onValueChange={setSubWageKg}
                     placeholder="دستمزد هر ک‌گ"
-                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                    ariaLabel="دستمزد کارمزدی هر کیلوگرم به ریال"
+                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
                   />
                   <button
                     type="button"
@@ -869,7 +939,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                         <div className="text-[11px] text-light-on-surface-variant">{j.processType}</div>
                       </div>
                       <span
-                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                           done ? 'bg-success-container text-on-success-container' : 'bg-warning-container text-on-warning-container'
                         }`}
                       >
@@ -880,7 +950,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <div className="h-1.5 w-full rounded-full bg-light-surface-container dark:bg-dark-surface-container overflow-hidden">
                         <div className={`h-full rounded-full transition-all duration-300 ${pctClass}`} />
                       </div>
-                      <div className="flex justify-between text-[10px] text-light-on-surface-variant">
+                      <div className="flex justify-between text-[11px] text-light-on-surface-variant">
                         <span>در تولید</span>
                         <span className={done ? 'font-bold text-indigo-600 dark:text-indigo-300' : ''}>تکمیل‌شده</span>
                         <span className={posted ? 'font-bold text-success' : ''}>صدور سند</span>
@@ -955,7 +1025,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     {onPostSubcontractFee && (
                       <td className="py-2 px-2 text-center">
                         {j.journalDocNumber ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-mono font-bold whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold whitespace-nowrap">
                             سند {j.journalDocNumber}
                           </span>
                         ) : (
@@ -976,6 +1046,23 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             </div>
           </article>
         </div>
+        {onBulkImportDossiers && (
+          <BulkExcelImportModal<ImportDossier>
+            open={dossiersExcelOpen}
+            onClose={() => setDossiersExcelOpen(false)}
+            title="ورود گروهی پرونده‌های کوتاژ و واردات از اکسل"
+            templateKind="import_dossiers"
+            entityUnitLabel="پرونده کوتاژ"
+            parseRows={parseHolooImportDossierRows}
+            previewColumns={[
+              { header: 'شماره کوتاژ', render: (d) => <span className="font-mono font-bold">{d.cotageNumber}</span> },
+              { header: 'تامین‌کننده', render: (d) => <span className="font-semibold">{d.supplierName}</span> },
+              { header: 'شرح محموله', render: (d) => d.goodsDescription },
+              { header: 'مبلغ ارزی', render: (d) => <span className="font-mono">{d.foreignTotal.toLocaleString()} {d.currencyCode}</span> },
+            ]}
+            onConfirm={(items) => onBulkImportDossiers(items)}
+          />
+        )}
       </div>
     );
   }
@@ -983,7 +1070,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   // Corporate: Payroll & Cost Centers
   return (
     <div className="flex flex-col gap-3.5">
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-2">
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-title text-[16px] font-bold">حقوق و دستمزد (تامین اجتماعی)، مراکز هزینه و بودجه</h1>
           <p className="text-[12px] text-light-on-surface-variant">
@@ -1013,17 +1100,29 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       </article>
 
       {corpTab === 'payroll' ? (
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12px] font-bold">محاسبه لیست حقوق و صدور فیش رسمی پرسنل</span>
-            <button
-              type="button"
-              onClick={() => setGuideOpen((g) => ({ ...g, payroll: !g.payroll }))}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer min-h-[32px]"
-            >
-              <Icon name="help_outline" className="w-[15px] h-[15px]" aria-hidden="true" />
-              راهنمای تخصصی فرمول حقوق، بیمه ۷٪/۲۳٪ و مالیات
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onBulkImportEmployees && (
+                <button
+                  type="button"
+                  onClick={() => setEmployeesExcelOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer min-h-[32px]"
+                >
+                  <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  ورود اکسل پرسنل
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGuideOpen((g) => ({ ...g, payroll: !g.payroll }))}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer min-h-[32px]"
+              >
+                <Icon name="help_outline" className="w-[15px] h-[15px]" aria-hidden="true" />
+                راهنمای تخصصی فرمول حقوق، بیمه ۷٪/۲۳٪ و مالیات
+              </button>
+            </div>
           </div>
           {guideOpen.payroll && (
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] leading-relaxed text-light-on-surface-variant space-y-1">
@@ -1039,13 +1138,12 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               placeholder="نام و نام خانوادگی پرسنل جدید..."
               className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
-            <input
-              type="number"
-              dir="ltr"
+            <AmountInput
               value={empSalary}
-              onChange={(e) => setEmpSalary(e.target.value)}
+              onValueChange={setEmpSalary}
               placeholder="حقوق پایه ماهانه (ریال)"
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              ariaLabel="حقوق پایه ماهانه پرسنل به ریال"
+              className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
             <button
               type="button"
@@ -1095,7 +1193,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 rounded-lg p-2 tabular-nums sensitive-money">
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-light-surface-container-low/28 dark:bg-dark-surface-container/28 rounded-lg p-2 tabular-nums sensitive-money">
                     <div className="flex justify-between gap-1">
                       <span className="text-light-on-surface-variant">ناخالص:</span>
                       <span className="font-semibold">{formatMoney(calc.grossPayIrr, currencyUnit, false)}</span>
@@ -1272,12 +1370,31 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               </div>
             );
           })()}
+          {onBulkImportEmployees && (
+            <BulkExcelImportModal<EmployeeRecord>
+              open={employeesExcelOpen}
+              onClose={() => setEmployeesExcelOpen(false)}
+              title="ورود گروهی لیست پرسنل و حقوق پایه از اکسل"
+              templateKind="employees"
+              entityUnitLabel="پرسنل"
+              parseRows={parseHolooEmployeeRows}
+              previewColumns={[
+                { header: 'کد پرسنلی', render: (e) => <span className="font-mono font-bold">{e.personnelCode}</span> },
+                { header: 'نام و نام خانوادگی', render: (e) => <span className="font-semibold">{e.fullName}</span> },
+                { header: 'واحد / سمت', render: (e) => `${e.department} (${e.roleTitle})` },
+                { header: 'حقوق پایه', render: (e) => <span className="tabular-nums font-bold">{formatMoney(e.baseMonthlySalaryIrr, currencyUnit)}</span> },
+              ]}
+              onConfirm={(emps) => onBulkImportEmployees(emps)}
+            />
+          )}
         </article>
       ) : (
         <div className="flex flex-col gap-4 text-[12px]">
           {/* Add / Edit Cost Center Form */}
           {(onAddCostCenter || onUpdateCostCenter) && (
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!ccName.trim()) return;
@@ -1312,17 +1429,46 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 setCcBudget('120000000');
                 setCcStatus('فعال');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant rounded-2xl p-4 glass-bento space-y-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant rounded-2xl p-4 glass-bento space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-title text-[14px] font-bold">
                   {editingCcId ? 'ویرایش مرکز هزینه' : '+ تعریف مرکز هزینه جدید'}
                 </div>
-                <span className="hidden sm:inline text-[10.5px] text-light-on-surface-variant">
-                  <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
-                  <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onBulkImportCostCenters && (
+                    <button
+                      type="button"
+                      onClick={() => setCostCentersExcelOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer"
+                    >
+                      <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
+                      ورود اکسل مراکز هزینه
+                    </button>
+                  )}
+                  <span className="hidden sm:inline text-[11px] text-light-on-surface-variant">
+                    <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
+                    <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
+                  </span>
+                </div>
               </div>
+              {onBulkImportCostCenters && (
+                <BulkExcelImportModal<CostCenterRecord>
+                  open={costCentersExcelOpen}
+                  onClose={() => setCostCentersExcelOpen(false)}
+                  title="ورود گروهی مراکز هزینه و بودجه از اکسل"
+                  templateKind="cost_centers"
+                  entityUnitLabel="مرکز هزینه"
+                  parseRows={parseHolooCostCenterRows}
+                  previewColumns={[
+                    { header: 'کد مرکز', render: (c) => <span className="font-mono font-bold">{c.code}</span> },
+                    { header: 'نام مرکز هزینه', render: (c) => <span className="font-semibold">{c.name}</span> },
+                    { header: 'مسئول', render: (c) => c.manager },
+                    { header: 'بودجه ماهانه', render: (c) => <span className="tabular-nums font-bold">{formatMoney(c.monthlyBudgetIrr, currencyUnit)}</span> },
+                  ]}
+                  onConfirm={(ccs) => onBulkImportCostCenters(ccs)}
+                />
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
                 <input
                   type="text"
@@ -1346,13 +1492,12 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   placeholder="نام مسئول"
                   className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 />
-                <input
-                  type="number"
-                  min={1000000}
+                <AmountInput
                   value={ccBudget}
-                  onChange={(e) => setCcBudget(e.target.value)}
+                  onValueChange={setCcBudget}
                   placeholder="بودجه ماهانه (ریال)"
-                  className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                  ariaLabel="بودجه ماهانه مرکز هزینه به ریال"
+                  className="w-full px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 />
                 <div className="flex items-center gap-1.5">
                   <select
@@ -1401,7 +1546,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               return (
                 <article
                   key={cc.id}
-                  className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento space-y-2.5 text-[12px]"
+                  className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento space-y-2.5 text-[12px]"
                 >
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">

@@ -6,14 +6,28 @@ import {
   matchesSearchQuery,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../../core/services/enterpriseEngines';
-import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../../core/services/exportUtils';
+import { PRICE_TIER_LABELS } from '../../core/services/enterpriseEngines';
+import {
+  downloadCsvFile,
+  exportBulkImportTemplateXlsx,
+  parseDelimitedTextRows,
+  parseSpreadsheetOrCsvRows,
+} from '../../core/services/exportUtils';
+import { parseHolooInventoryRows } from '../../core/services/holooExcelImport';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { useHardwareBarcodeScanner } from '../../hooks/useAccountingShortcuts';
 import { useDebouncedValue } from '../hooks/usePerf';
 import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, RbacPermissions, WarehouseMovement } from '../../core/domain/types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
+import {
+  AmountInput,
+  BottomSheetGrabHandle,
+  EmptyState,
+  getSmartDefault,
+  handleFormEnterKeyDown,
+  setSmartDefault,
+} from '../components/UiPrimitives';
 import {
   computeWeightedAverageUnitCost,
   convertPrimaryToSecondaryQty,
@@ -43,6 +57,7 @@ interface InventoryWorkspaceProps {
   onUpsertItem: (item: InventoryItem) => void;
   onBulkImportItems: (items: InventoryItem[]) => void;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
+  onOpenVoiceAssistant?: () => void;
 }
 
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
@@ -56,6 +71,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onUpsertItem,
   onBulkImportItems,
   onBulkAdjustPrices,
+  onOpenVoiceAssistant,
 }) => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('همه');
@@ -69,7 +85,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [moveQty, setMoveQty] = useState('50');
   const [moveCartons, setMoveCartons] = useState('2');
   const [moveBobbins, setMoveBobbins] = useState('24');
-  const [targetWarehouse, setTargetWarehouse] = useState('انبار گمرک شهید رجایی');
+  const [targetWarehouse, setTargetWarehouse] = useState(() => getSmartDefault('warehouse', 'انبار گمرک شهید رجایی'));
   const [moveCost, setMoveCost] = useState('200000');
   const [moveRef, setMoveRef] = useState('');
   const [formErr, setFormErr] = useState('');
@@ -78,11 +94,21 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Partial<InventoryItem>>({});
 
-  // Bulk CSV Import Modal
+  // Bulk CSV / Holoo Excel Import Modal
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [csvPasteText, setCsvPasteText] = useState(
-    'YRN-901,نخ اسپندکس ۷۰ دنیه,نخ و الیاف,انبار مرکزی FIFO,500,کیلوگرم,310000,380000,LOT-88,B-12,کره جنوبی,70D'
+    'کد کالا,نام کالا,دسته‌بندی,انبار,موجودی,واحد,فی خرید,فی فروش\nYRN-901,نخ اسپندکس ۷۰ دنیه,نخ و الیاف,انبار مرکزی FIFO,500,کیلوگرم,310000,380000'
   );
+  const [uploadedSheetRows, setUploadedSheetRows] = useState<string[][] | null>(null);
+  const [importErrorMsg, setImportErrorMsg] = useState('');
+
+  const parsedBulkInventory = useMemo(() => {
+    const rawRows =
+      uploadedSheetRows && uploadedSheetRows.length > 0
+        ? uploadedSheetRows
+        : parseDelimitedTextRows(csvPasteText);
+    return parseHolooInventoryRows(rawRows);
+  }, [uploadedSheetRows, csvPasteText]);
 
   // Price List & Bulk % Updater Modal
   const [priceListOpen, setPriceListOpen] = useState(false);
@@ -227,7 +253,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Filters */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold flex flex-wrap items-center gap-2">
@@ -342,6 +368,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 },
               ]}
             />
+            {onOpenVoiceAssistant && (
+              <button
+                type="button"
+                onClick={onOpenVoiceAssistant}
+                className="inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Icon name="mic" className="w-[16px] h-[16px]" aria-hidden="true" />
+                دستیار صوتی انبار
+              </button>
+            )}
             <button
               type="button"
               disabled={!permissions.canEditInventory}
@@ -358,7 +394,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         </div>
 
         {/* Mobile Sticky Search & Filter Bar */}
-        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
           <div className="relative flex-1 min-w-0">
             <Icon name="search" className="w-[16px] h-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
             <input
@@ -476,26 +512,15 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
 
       {/* Inventory Table + Movements */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
-        <article className="xl:col-span-8 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0">
+        <article className="xl:col-span-8 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0">
           {filteredItems.length === 0 ? (
-            <div className="py-10 px-4 text-center flex flex-col items-center gap-2.5 border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-2xl">
-              <Icon name="inventory_2" className="w-[34px] h-[34px] text-light-on-surface-variant/60" aria-hidden="true" />
-              <p className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                کالایی با فیلتر فعلی پیدا نشد
-              </p>
-              <p className="text-[11.5px] text-light-on-surface-variant">
-                عبارت جستجو، انبار یا فیلتر نقطه سفارش را تغییر دهید.
-              </p>
-              {hasFilters && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="px-3.5 py-2 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
-                >
-                  پاک کردن فیلترها
-                </button>
-              )}
-            </div>
+            <EmptyState
+              icon="inventory_2"
+              title="کالایی با فیلتر فعلی پیدا نشد"
+              description="عبارت جستجو، انبار یا فیلتر نقطه سفارش را تغییر دهید."
+              actionLabel={hasFilters ? 'پاک کردن فیلترها' : undefined}
+              onAction={hasFilters ? resetFilters : undefined}
+            />
           ) : (
             <>
               {/* Compact Mobile Card View */}
@@ -505,7 +530,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2 text-[12px]"
+                      className="p-3 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2 text-[12px]"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -517,7 +542,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                           </div>
                         </div>
                         <span
-                          className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                          className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             low
                               ? 'bg-light-error-container text-light-on-error-container'
                               : 'bg-success-container text-on-success-container'
@@ -529,12 +554,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
 
                       <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                         <div>
-                          <div className="text-[10.5px] text-light-on-surface-variant">موجودی</div>
+                          <div className="text-[11px] text-light-on-surface-variant">موجودی</div>
                           <div className="font-bold tabular-nums">{toPersianDigits(item.qtyOnHand)} {item.unit}</div>
                         </div>
                         <div className="text-end">
-                          <div className="text-[10.5px] text-light-on-surface-variant">ارزش کل</div>
-                          <div className="font-bold tabular-nums sensitive-money">{formatMoney(item.totalValue, currencyUnit)}</div>
+                          <div className="text-[11px] text-light-on-surface-variant">ارزش کل</div>
+                          <div className="font-bold bh-money sensitive-money">{formatMoney(item.totalValue, currencyUnit)}</div>
                         </div>
                       </div>
 
@@ -614,7 +639,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                         {colPrefs.warehouse !== false && <td className="py-2.5 px-2 text-[11px]">{item.warehouse}</td>}
                         <td className="py-2.5 px-2 text-end tabular-nums">
                           <div>{toPersianDigits(item.qtyOnHand)} {item.unit}</div>
-                          <div className="text-[10.5px] text-light-on-surface-variant">
+                          <div className="text-[11px] text-light-on-surface-variant">
                             {toPersianDigits(item.cartonCount)} کارتن{item.bobbinCount ? ` · ${toPersianDigits(item.bobbinCount)} بوبین` : ''}
                           </div>
                         </td>
@@ -645,7 +670,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                               type="button"
                               onClick={() => setInspectedItemId(item.id)}
                               title="مشاهده لایه‌های قیمت FIFO"
-                              className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+                              className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                             >
                               لایه‌های FIFO
                             </button>
@@ -653,7 +678,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                               type="button"
                               onClick={() => setKardexTarget(item)}
                               title="کاردکس ۴بخشی FIFO"
-                              className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold cursor-pointer"
+                              className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
                             >
                               کاردکس
                             </button>
@@ -718,13 +743,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                                 </label>
                                 <label className="inline-flex items-center gap-1">
                                   <span>قیمت عمده (ریال):</span>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    dir="ltr"
+                                  <AmountInput
                                     value={inlinePrice}
-                                    onChange={(e) => setInlinePrice(e.target.value)}
-                                    className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                                    onValueChange={setInlinePrice}
+                                    ariaLabel="قیمت عمده به ریال"
+                                    className="w-32 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
                                   />
                                 </label>
                               </div>
@@ -782,17 +805,17 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         </article>
 
         {/* Recent Movements Card */}
-        <article className="xl:col-span-4 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5">
+        <article className="xl:col-span-4 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5">
           <h2 className="font-title text-[14px] font-bold">گردش اخیر کاردکس FIFO</h2>
           <div className="space-y-2">
             {movements.map((mv) => (
               <div
                 key={mv.id}
-                className="p-2.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px]"
+                className="p-2.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px]"
               >
                 <div className="flex items-center justify-between mb-1">
                   <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                       mv.type === 'ورود'
                         ? 'bg-success-container text-on-success-container'
                         : 'bg-warning-container text-on-warning-container'
@@ -818,16 +841,22 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       {/* Stock Movement Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/55 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           onClick={() => setModalOpen(false)}
         >
           <form
+            data-enter-nav
+            onKeyDown={(e) => handleFormEnterKeyDown(e, () => {
+              const fake = { preventDefault: () => {} } as React.FormEvent;
+              handleSubmitMovement(fake);
+            })}
             onSubmit={handleSubmitMovement}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3"
+            className="w-full max-w-md rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3"
           >
+            <BottomSheetGrabHandle />
             <h2 className="font-title text-[15px] font-bold">ثبت رسید یا حواله خروج انبار</h2>
             {formErr && (
               <div className="p-2 rounded bg-light-error-container text-light-on-error-container text-[11px]">
@@ -918,7 +947,10 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <span className="font-semibold">انبار مقصد</span>
                 <select
                   value={targetWarehouse}
-                  onChange={(e) => setTargetWarehouse(e.target.value)}
+                  onChange={(e) => {
+                    setTargetWarehouse(e.target.value);
+                    setSmartDefault('warehouse', e.target.value);
+                  }}
                   className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 >
                   <option value="انبار گمرک شهید رجایی">گمرک شهید رجایی</option>
@@ -929,12 +961,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">فی تمام‌شده (ریال)</span>
-                <input
-                  type="number"
-                  min={1}
+                <AmountInput
                   value={moveCost}
-                  onChange={(e) => setMoveCost(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                  onValueChange={setMoveCost}
+                  showWords
+                  ariaLabel="فی تمام‌شده واحد به ریال"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 />
               </label>
               <label className="flex flex-col gap-1">
@@ -970,13 +1002,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container text-[12px] font-semibold cursor-pointer"
+                className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg bg-light-surface-container text-[12px] font-semibold cursor-pointer"
               >
                 انصراف
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
+                className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
               >
                 ثبت در کاردکس FIFO
               </button>
@@ -988,6 +1020,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       {productModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setProductModalOpen(false)}>
           <form
+            data-enter-nav
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingProduct.name?.trim() || !editingProduct.sku?.trim()) return;
@@ -1052,7 +1086,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
               <label className="flex flex-col gap-1">
                 <span>انبار نگهداری</span>
-                <input type="text" value={editingProduct.warehouse ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, warehouse: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+                <input type="text" value={editingProduct.warehouse ?? ''} onChange={(e) => {
+                  const val = e.target.value;
+                  setEditingProduct((p) => ({ ...p, warehouse: val }));
+                  if (val.trim()) setSmartDefault('warehouse', val.trim());
+                }} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               </label>
               <label className="flex flex-col gap-1">
                 <span>قفسه / راهرو (Shelf)</span>
@@ -1086,28 +1124,53 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
               <label className="flex flex-col gap-1">
                 <span>بهای FIFO (ریال)</span>
-                <input type="number" min={0} value={editingProduct.fifoUnitCost ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, fifoUnitCost: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <AmountInput
+                  value={String(editingProduct.fifoUnitCost ?? 0)}
+                  onValueChange={(raw) => setEditingProduct((p) => ({ ...p, fifoUnitCost: Number(raw) || 0 }))}
+                  ariaLabel="بهای واحد FIFO به ریال"
+                  className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
               </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               <label className="flex flex-col gap-1">
-                <span>قیمت عمده</span>
-                <input type="number" min={0} value={editingProduct.salePriceWholesale ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, salePriceWholesale: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <span>قیمت عمده (ریال)</span>
+                <AmountInput
+                  value={String(editingProduct.salePriceWholesale ?? 0)}
+                  onValueChange={(raw) => setEditingProduct((p) => ({ ...p, salePriceWholesale: Number(raw) || 0 }))}
+                  ariaLabel="قیمت فروش عمده به ریال"
+                  className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
               </label>
               <label className="flex flex-col gap-1">
-                <span>قیمت همکاری</span>
-                <input type="number" min={0} value={editingProduct.salePricePartner ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, salePricePartner: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <span>قیمت همکاری (ریال)</span>
+                <AmountInput
+                  value={String(editingProduct.salePricePartner ?? 0)}
+                  onValueChange={(raw) => setEditingProduct((p) => ({ ...p, salePricePartner: Number(raw) || 0 }))}
+                  ariaLabel="قیمت فروش همکاری به ریال"
+                  className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
               </label>
               <label className="flex flex-col gap-1">
-                <span>قیمت خرده</span>
-                <input type="number" min={0} value={editingProduct.salePriceRetail ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, salePriceRetail: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <span>قیمت خرده (ریال)</span>
+                <AmountInput
+                  value={String(editingProduct.salePriceRetail ?? 0)}
+                  onValueChange={(raw) => setEditingProduct((p) => ({ ...p, salePriceRetail: Number(raw) || 0 }))}
+                  ariaLabel="قیمت فروش خرده به ریال"
+                  className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
               </label>
               <label className="flex flex-col gap-1">
-                <span>قیمت VIP</span>
-                <input type="number" min={0} value={editingProduct.salePriceVip ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, salePriceVip: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <span>قیمت VIP (ریال)</span>
+                <AmountInput
+                  value={String(editingProduct.salePriceVip ?? 0)}
+                  onValueChange={(raw) => setEditingProduct((p) => ({ ...p, salePriceVip: Number(raw) || 0 }))}
+                  ariaLabel="قیمت فروش VIP به ریال"
+                  className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
               </label>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant/60">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low/28 dark:bg-dark-surface-container/28 border border-light-outline-variant/60">
               <label className="flex flex-col gap-1">
                 <span>واحد اصلی کالا</span>
                 <input type="text" value={editingProduct.unit ?? 'کیلوگرم'} onChange={(e) => setEditingProduct((p) => ({ ...p, unit: e.target.value }))} className="px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
@@ -1122,20 +1185,33 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setProductModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">ذخیره مشخصات کالا</button>
+              <button type="button" onClick={() => setProductModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+              <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">ذخیره مشخصات کالا</button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Bulk CSV / Excel Import Modal */}
+      {/* Bulk CSV / Holoo Excel Import Modal */}
       {csvModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setCsvModalOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-title text-[15px] font-bold">ورود گروهی کالاها از اکسل / CSV</h2>
               <div>
+                <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای کالا از فایل اکسل / هلو / CSV</h2>
+                <p className="text-[11px] text-light-on-surface-variant">
+                  تشخیص خودکار عنوان ستون‌های فارسی خروجی نرم‌افزار هلو و اکسل بدون نیاز به ترتیب ثابت
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void exportBulkImportTemplateXlsx('inventory')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer"
+                >
+                  <Icon name="download" className="w-[15px] h-[15px]" />
+                  فایل نمونه اکسل (.xlsx)
+                </button>
                 <input
                   ref={csvFileRef}
                   type="file"
@@ -1145,40 +1221,111 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                     const file = e.target.files?.[0];
                     e.target.value = '';
                     if (!file) return;
+                    setImportErrorMsg('');
                     try {
                       const rows = await parseSpreadsheetOrCsvRows(file);
                       if (rows.length > 0) {
-                        setCsvPasteText(rows.map((r) => r.join(',')).join('\n'));
+                        setUploadedSheetRows(rows);
+                        setCsvPasteText(rows.slice(0, 80).map((r) => r.join(',')).join('\n'));
+                      } else {
+                        setImportErrorMsg('فایل انتخابی ردیف معتبری ندارد.');
                       }
                     } catch {
-                      // ignore malformed file silently
+                      setImportErrorMsg('خطا در خواندن فایل اکسل/CSV.');
                     }
                   }}
                 />
                 <button
                   type="button"
                   onClick={() => csvFileRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-tertiary text-white text-[11px] font-bold cursor-pointer"
                 >
                   <Icon name="upload_file" className="w-[15px] h-[15px]" />
-                  بارگذاری فایل Excel/CSV
+                  بارگذاری فایل اکسل / هلو
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-light-on-surface-variant">فرمت ستون‌ها: SKU,نام کالا,دسته‌بندی,انبار,موجودی,واحد,بهای FIFO,قیمت عمده,لات,قفسه,کشور,دنیه</p>
-            <textarea rows={5} dir="ltr" value={csvPasteText} onChange={(e) => setCsvPasteText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+
+            {importErrorMsg && (
+              <div className="px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-[11px] font-semibold">
+                {importErrorMsg}
+              </div>
+            )}
+
+            <textarea
+              rows={4}
+              dir="ltr"
+              value={csvPasteText}
+              onChange={(e) => {
+                setUploadedSheetRows(null);
+                setCsvPasteText(e.target.value);
+              }}
+              placeholder="ردیف‌های اکسل یا CSV را اینجا بچسبانید یا فایل را بارگذاری کنید..."
+              className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
+            />
+
+            <div className="rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant p-2.5 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                  {parsedBulkInventory.usedHeaderMapping
+                    ? `تشخیص هوشمند ستون‌های هلو/اکسل (${parsedBulkInventory.matchedColumns.join(' · ')})`
+                    : 'حالت ترتیب استاندارد ستون‌ها'}
+                </span>
+                <span className="tabular-nums font-semibold">
+                  آماده ثبت: <strong>{toPersianDigits(parsedBulkInventory.items.length)}</strong> کالا
+                  {parsedBulkInventory.skippedCount > 0 && (
+                    <span className="text-amber-700 dark:text-amber-300 ms-2">
+                      ({toPersianDigits(parsedBulkInventory.skippedCount)} ردیف ناقص نادیده گرفته شد)
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {parsedBulkInventory.items.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-light-outline-variant/60">
+                  <table className="w-full text-right text-[11px]">
+                    <thead className="bg-light-surface-container dark:bg-dark-surface-container-high font-bold">
+                      <tr>
+                        <th className="px-2 py-1.5">کد کالا</th>
+                        <th className="px-2 py-1.5">نام کالا</th>
+                        <th className="px-2 py-1.5">موجودی</th>
+                        <th className="px-2 py-1.5">فی خرید</th>
+                        <th className="px-2 py-1.5">فی فروش</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant/40">
+                      {parsedBulkInventory.items.slice(0, 5).map((row, idx) => (
+                        <tr key={`${row.sku}-${idx}`}>
+                          <td className="px-2 py-1 font-mono">{row.sku}</td>
+                          <td className="px-2 py-1 font-semibold">{row.name}</td>
+                          <td className="px-2 py-1 tabular-nums">{toPersianDigits(row.qtyOnHand)} {row.unit}</td>
+                          <td className="px-2 py-1 tabular-nums">{formatMoney(row.fifoUnitCost, currencyUnit)}</td>
+                          <td className="px-2 py-1 tabular-nums">{formatMoney(row.salePriceWholesale ?? row.fifoUnitCost, currencyUnit)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setCsvModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
+                disabled={parsedBulkInventory.items.length === 0}
                 onClick={() => {
-                  const parsed = parseBulkCsvProducts(csvPasteText).map((it, i) => ({ ...it, id: `inv-csv-${Date.now()}-${i}` }));
-                  if (parsed.length > 0) onBulkImportItems(parsed);
+                  const stamped = parsedBulkInventory.items.map((it, i) => ({
+                    ...it,
+                    id: `inv-xls-${Date.now()}-${i}`,
+                  }));
+                  if (stamped.length > 0) onBulkImportItems(stamped);
+                  setUploadedSheetRows(null);
                   setCsvModalOpen(false);
                 }}
-                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
-                افزودن {toPersianDigits(parseBulkCsvProducts(csvPasteText).length)} کالا به انبار
+                ثبت و به‌روزرسانی {toPersianDigits(parsedBulkInventory.items.length)} کالا در انبار
               </button>
             </div>
           </div>
@@ -1214,17 +1361,17 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                  <div className="text-[10.5px] text-light-on-surface-variant">موجودی فعلی</div>
+                  <div className="text-[11px] text-light-on-surface-variant">موجودی فعلی</div>
                   <div className="font-bold text-[14px] tabular-nums">{toPersianDigits(target.qtyOnHand)} {target.unit}</div>
                   {target.secondaryUnitName && target.unitConversionFactor && target.unitConversionFactor > 0 && (
-                    <div className="text-[10.5px] text-indigo-600 dark:text-indigo-300 font-semibold mt-0.5">
+                    <div className="text-[11px] text-indigo-600 dark:text-indigo-300 font-semibold mt-0.5">
                       معادل {toPersianDigits(convertPrimaryToSecondaryQty(target.qtyOnHand, target.unitConversionFactor))} {target.secondaryUnitName}
                     </div>
                   )}
                 </div>
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                  <div className="text-[10.5px] text-light-on-surface-variant">ارزش موجودی</div>
-                  <div className="font-bold text-[14px] sensitive-money tabular-nums">{formatMoney(target.totalValue, currencyUnit)}</div>
+                  <div className="text-[11px] text-light-on-surface-variant">ارزش موجودی</div>
+                  <div className="font-bold text-[14px] bh-money sensitive-money">{formatMoney(target.totalValue, currencyUnit)}</div>
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -1264,7 +1411,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               <div className="space-y-1.5">
                 <div className="font-bold text-[12.5px]">آخرین گردش‌های کاردکس</div>
                 {itemMoves.map((m) => (
-                  <div key={m.id} className="p-2 rounded-lg bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 flex justify-between items-center text-[11px]">
+                  <div key={m.id} className="p-2 rounded-lg bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 flex justify-between items-center text-[11px]">
                     <span>{m.type} · {m.date} · {m.referenceDoc}</span>
                     <span className="font-bold tabular-nums sensitive-money">{toPersianDigits(m.qty)} {target.unit}</span>
                   </div>
@@ -1356,7 +1503,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                     <strong className="tabular-nums sensitive-money">{formatMoney(estVarianceIrr, currencyUnit)}</strong>
                   </div>
                   {diff !== 0 && (
-                    <div className="text-[10.5px] text-light-on-surface-variant pt-1 border-t border-light-outline-variant/60">
+                    <div className="text-[11px] text-light-on-surface-variant pt-1 border-t border-light-outline-variant/60">
                       {diff > 0
                         ? 'سند اتوماتیک بدهکار ۱۰۵۰۱ (موجودی کالا) و بستانکار ۶۰۲۰۹ (اضافات انبار) صادر می‌شود.'
                         : 'سند اتوماتیک بدهکار ۷۰۲۰۴ (کسری و ضایعات انبار) و بستانکار ۱۰۵۰۱ (خروج FIFO) صادر می‌شود.'}

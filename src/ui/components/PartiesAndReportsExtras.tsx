@@ -103,11 +103,11 @@ export const ReceivablesFollowupDrawer: React.FC<{
                       </div>
                     </div>
                     <div className="text-end">
-                      <div className="font-bold text-light-primary sensitive-money">
+                      <div className="font-bold text-light-primary bh-money sensitive-money">
                         {formatMoney(Math.max(d.openReceivableIrr, d.netBalanceIrr), currencyUnit)}
                       </div>
                       {d.overCreditLimit && (
-                        <span className="text-[10px] font-bold text-rose-600">عبور از سقف اعتبار</span>
+                        <span className="text-[11px] font-bold text-rose-600">عبور از سقف اعتبار</span>
                       )}
                     </div>
                   </div>
@@ -162,7 +162,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
                         </button>
                       </div>
                       {partyNotes.map((n) => (
-                        <div key={n.id} className="text-[10.5px] p-1.5 rounded bg-white/70 dark:bg-dark-surface-container-low">
+                        <div key={n.id} className="text-[11px] p-1.5 rounded bg-white/70 dark:bg-dark-surface-container-low">
                           <span className="font-bold">{n.date} ({n.channel}): </span>
                           <span>{n.note}</span>
                         </div>
@@ -287,7 +287,7 @@ export const VatReadinessCard: React.FC<{
   const m = useMemo(() => computeVatReadinessMetrics(invoices), [invoices]);
 
   return (
-    <div className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5 text-[12px]">
+    <div className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/34 border border-light-outline-variant space-y-2.5 text-[12px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-bold text-[13px]">پایش آمادگی ارسال اظهارنامه ارزش افزوده و سامانه مودیان</h3>
@@ -341,10 +341,10 @@ export const FinancialHeatmapCalendar: React.FC<{
   };
 
   return (
-    <div className="p-3.5 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2 text-[11.5px]">
+    <div className="p-3.5 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant space-y-2 text-[11.5px]">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className="font-bold">نقشه حرارتی تراکم اسناد و فاکتورهای ماه جاری (آذر ۱۴۰۴)</span>
-        <span className="text-[10.5px] text-light-on-surface-variant">شدت رنگ متناسب با حجم ریالی روزانه</span>
+        <span className="text-[11px] text-light-on-surface-variant">شدت رنگ متناسب با حجم ریالی روزانه</span>
       </div>
       <div className="grid grid-cols-5 sm:grid-cols-10 xl:grid-cols-[repeat(15,minmax(0,1fr))] gap-1.5">
         {cells.map((c) => (
@@ -354,7 +354,7 @@ export const FinancialHeatmapCalendar: React.FC<{
             className={`p-1.5 rounded-lg border text-center cursor-default transition-transform hover:scale-105 ${toneClasses[c.intensity]}`}
           >
             <div className="font-mono font-bold text-[11px]">{toPersianDigits(c.dayOfMonth)}</div>
-            <div className="text-[9.5px] opacity-80">{c.txCount > 0 ? `${toPersianDigits(c.txCount)} سند` : '—'}</div>
+            <div className="text-[10.5px] opacity-85">{c.txCount > 0 ? `${toPersianDigits(c.txCount)} سند` : '—'}</div>
           </div>
         ))}
       </div>
@@ -378,7 +378,7 @@ export const FinancialRatioBadge: React.FC<{
         onClick={() => setOpen((v) => !v)}
         aria-label={`توضیح ${label}`}
         aria-expanded={open}
-        className="w-4 h-4 rounded-full bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary font-bold text-[10px] flex items-center justify-center cursor-pointer"
+        className="w-4 h-4 rounded-full bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary font-bold text-[11px] flex items-center justify-center cursor-pointer"
       >
         ؟
       </button>

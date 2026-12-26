@@ -1,6 +1,7 @@
 import { Icon } from './Icon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { calculateInvoiceTotals, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
+import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
 import { getActiveDeviceShortCode } from '../../core/sync/types';
 import {
   AutoSnapshotMeta,
@@ -112,7 +113,7 @@ export const AutoSnapshotsPanel: React.FC<{
             >
               <div className="min-w-0 flex-1">
                 <div className="font-semibold truncate">{sn.label}</div>
-                <div className="text-[10.5px] text-light-on-surface-variant tabular-nums">
+                <div className="text-[11px] text-light-on-surface-variant tabular-nums">
                   {formatSnapshotTimeFa(sn.createdAt)} · حدود {toPersianDigits(sn.sizeKb)} کیلوبایت
                 </div>
               </div>
@@ -667,8 +668,6 @@ export const MobileQuickEntryModal: React.FC<{
     const seq = `${String(Date.now()).slice(-4)}${String(Math.floor(Math.random() * 90 + 10))}`;
     return devTag ? `${devTag}-${seq}` : seq;
   };
-  const numericAmount = Math.max(0, Number(amount) || 0);
-  const formattedAmountPreview = toPersianDigits(numericAmount.toLocaleString('en-US'));
 
   const selectedProduct = inventory.find((i) => i.sku === saleSku) ?? inventory[0];
   const unitPrice = selectedProduct
@@ -813,6 +812,8 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'expense' && (
           <form
+            data-enter-nav="true"
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
               const raw = Number(amount) || 0;
@@ -855,13 +856,16 @@ export const MobileQuickEntryModal: React.FC<{
               <input type="text" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} placeholder="تاریخ شمسی (۱۴۰۴/...)" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]" />
               <input type="text" dir="ltr" value={trackingRef} onChange={(e) => setTrackingRef(e.target.value)} placeholder="شماره پیگیری" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]" />
             </div>
-            <div className="flex flex-col gap-1">
-              <input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <span className="text-[10.5px] text-light-on-surface-variant px-1">
-                معادل خوانا: <strong className="font-mono">{formattedAmountPreview}</strong> {currencyUnit === 'IRT' ? 'تومان' : 'ریال'}
-              </span>
-            </div>
-            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <AmountInput
+              ariaLabel="مبلغ هزینه"
+              showWords
+              wordsUnit={currencyUnit === 'IRT' ? 'تومان' : 'ریال'}
+              value={amount}
+              onValueChange={setAmount}
+              placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`}
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            />
+            <button type="submit" className="min-h-[44px] md:min-h-0 py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت آنی هزینه نقدی
             </button>
           </form>
@@ -869,6 +873,8 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'receipt' && (
           <form
+            data-enter-nav="true"
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
               const raw = Number(amount) || 0;
@@ -903,8 +909,8 @@ export const MobileQuickEntryModal: React.FC<{
             className="flex flex-col gap-2.5"
           >
             <input type="text" value={receiptParty} onChange={(e) => setReceiptParty(e.target.value)} placeholder="نام مشتری / پرداخت‌کننده وجه..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ دریافتی (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <AmountInput ariaLabel="مبلغ دریافتی" showWords wordsUnit={currencyUnit === 'IRT' ? 'تومان' : 'ریال'} value={amount} onValueChange={setAmount} placeholder={`مبلغ دریافتی (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+            <button type="submit" className="min-h-[44px] md:min-h-0 py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت سند دریافت وجه در خزانه
             </button>
           </form>
@@ -912,6 +918,8 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'cheque' && (
           <form
+            data-enter-nav="true"
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
               const raw = Number(amount) || 0;
@@ -935,8 +943,8 @@ export const MobileQuickEntryModal: React.FC<{
           >
             <input type="text" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="شماره چک / صیادی..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             <input type="text" value={chequeParty} onChange={(e) => setChequeParty(e.target.value)} placeholder="نام طرف‌حساب..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <AmountInput ariaLabel="مبلغ چک" showWords wordsUnit={currencyUnit === 'IRT' ? 'تومان' : 'ریال'} value={amount} onValueChange={setAmount} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+            <button type="submit" className="min-h-[44px] md:min-h-0 py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت چک در خزانه
             </button>
           </form>

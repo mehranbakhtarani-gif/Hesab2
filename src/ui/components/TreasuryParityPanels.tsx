@@ -22,6 +22,7 @@ export const ChequeCashflowCalendar: React.FC<{
   invoices?: InvoiceRecord[];
   currencyUnit: CurrencyUnit;
   onCalibratePrint: (cheque: ChequeItem) => void;
+  onSendReminder?: (cheque: ChequeItem) => void;
   onUpdateStatus?: (id: string, status: ChequeItem['status']) => void;
   canManageTreasury?: boolean;
 }> = ({
@@ -29,6 +30,7 @@ export const ChequeCashflowCalendar: React.FC<{
   invoices = [],
   currencyUnit,
   onCalibratePrint,
+  onSendReminder,
   onUpdateStatus,
   canManageTreasury = false,
 }) => {
@@ -52,7 +54,7 @@ export const ChequeCashflowCalendar: React.FC<{
   return (
     <div className="flex flex-col gap-3 text-[12px]">
       {/* Month Controls & Summary Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -104,7 +106,7 @@ export const ChequeCashflowCalendar: React.FC<{
             {PERSIAN_WEEKDAYS.map((wd) => (
               <div
                 key={wd}
-                className="text-center py-1 text-[10.5px] font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 rounded-lg"
+                className="text-center py-1 text-[11px] font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/28 dark:bg-dark-surface-container/28 rounded-lg"
               >
                 {wd}
               </div>
@@ -138,12 +140,12 @@ export const ChequeCashflowCalendar: React.FC<{
                       {toPersianDigits(cell.day)}
                     </span>
                     {totalCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary text-[9.5px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary text-[10.5px] font-bold">
                         {toPersianDigits(totalCount)}
                       </span>
                     )}
                   </div>
-                  <div className="space-y-0.5 text-[9.5px] font-mono tabular-nums sensitive-money">
+                  <div className="space-y-0.5 text-[10.5px] bh-money sensitive-money">
                     {cell.inflowIrr > 0 && (
                       <div className="text-emerald-700 dark:text-emerald-300 truncate" dir="ltr">
                         +{formatCompactRial(cell.inflowIrr, currencyUnit)}
@@ -162,7 +164,7 @@ export const ChequeCashflowCalendar: React.FC<{
         </div>
 
         {/* Selected Day Details Panel */}
-        <div className="xl:col-span-4 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-col gap-2">
+        <div className="xl:col-span-4 p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col gap-2">
           <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
             <span className="font-bold font-mono">سررسیدهای {activeCell?.dateStr ?? ''}</span>
             {activeCell && (
@@ -193,12 +195,12 @@ export const ChequeCashflowCalendar: React.FC<{
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-semibold truncate">{ch.party}</div>
-                      <div className="text-[10.5px] text-light-on-surface-variant">
+                      <div className="text-[11px] text-light-on-surface-variant">
                         چک {ch.chequeNumber} · {ch.bank} · {ch.status}
                       </div>
                     </div>
                     <span
-                      className={`font-bold tabular-nums text-[11px] sensitive-money shrink-0 ${
+                      className={`font-bold bh-money text-[11px] sensitive-money shrink-0 ${
                         ch.type === 'دریافتنی'
                           ? 'text-emerald-700 dark:text-emerald-300'
                           : 'text-rose-700 dark:text-rose-300'
@@ -209,10 +211,19 @@ export const ChequeCashflowCalendar: React.FC<{
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-light-outline-variant/40">
+                    {onSendReminder && ch.status !== 'پاس شده' && ch.status !== 'خرج شده' && (
+                      <button
+                        type="button"
+                        onClick={() => onSendReminder(ch)}
+                        className="px-2 py-0.5 rounded bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        یادآوری چک
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onCalibratePrint(ch)}
-                      className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10px] font-semibold cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
                     >
                       چاپ صیادی
                     </button>
@@ -220,7 +231,7 @@ export const ChequeCashflowCalendar: React.FC<{
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(ch.id, 'پاس شده')}
-                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                       >
                         ثبت پاس
                       </button>
@@ -229,7 +240,7 @@ export const ChequeCashflowCalendar: React.FC<{
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(ch.id, 'برگشتی')}
-                        className="px-2 py-0.5 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[10px] font-semibold cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
                       >
                         برگشت
                       </button>
@@ -245,7 +256,7 @@ export const ChequeCashflowCalendar: React.FC<{
                 >
                   <div className="min-w-0">
                     <div className="font-semibold truncate">{inv.partyName}</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">
                       سررسید فاکتور {inv.invoiceNumber} · {inv.status}
                     </div>
                   </div>
@@ -285,15 +296,15 @@ export const ChequeMaturityTimeline: React.FC<{
       {buckets.map((b) => (
         <div
           key={b.key}
-          className="p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-col gap-2"
+          className="p-3 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col gap-2"
         >
           <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
             <span className="font-bold text-[11.5px]">{b.label}</span>
-            <span className="px-2 py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-[10.5px] font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-[11px] font-bold">
               {toPersianDigits(b.count)} برگ
             </span>
           </div>
-          <div className="text-[11px] font-bold tabular-nums sensitive-money text-light-primary dark:text-dark-primary">
+          <div className="text-[11px] font-bold bh-money sensitive-money text-light-primary dark:text-dark-primary">
             جمع: {formatMoney(b.totalIrr, currencyUnit)}
           </div>
           <div className="space-y-1.5 max-h-52 overflow-y-auto">
@@ -307,17 +318,17 @@ export const ChequeMaturityTimeline: React.FC<{
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold min-w-0 flex-1 truncate">{ch.party}</span>
-                    <span className="font-mono text-[10.5px] shrink-0">{ch.dueDate}</span>
+                    <span className="font-mono text-[11px] shrink-0">{ch.dueDate}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold tabular-nums text-[11px] sensitive-money">
+                    <span className="font-bold bh-money text-[11px] sensitive-money">
                       {formatMoney(ch.amount, currencyUnit)}
                     </span>
                     {canManageTreasury && ch.status !== 'پاس شده' && (
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(ch.id, 'پاس شده')}
-                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                       >
                         ثبت پاس
                       </button>

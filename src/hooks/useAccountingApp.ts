@@ -12,8 +12,10 @@ import { INITIAL_OFFLINE_QUEUE } from '../core/services/parityEngines';
 import { isEditableTarget } from './useAccountingShortcuts';
 import {
   applyInvoiceInventoryAndFifo,
-  buildInvoiceAutoJournal,
+  buildFreshStoreOpeningData,
   buildReversalJournalEntry,
+  buildSimpleCashflowEntry,
+  prepareInvoiceIssueWithSettlement,
   seedInitialFifoLayers,
 } from '../core/domain/accountingCore';
 import {
@@ -78,6 +80,7 @@ import {
   createFullBackupSnapshot,
   FullBackupSnapshot,
   loadStored,
+  markRealStoreStarted,
   resetAllDemoData,
   saveStored,
   STORAGE_KEYS,
@@ -96,9 +99,11 @@ import {
   EmployeeRecord,
   FifoCostLayer,
   FixedAsset,
+  FreshStoreSetupInput,
   ImportDossier,
   InstallmentPlanRecord,
   InventoryItem,
+  InvoiceInitialSettlement,
   InvoicePrintSettings,
   InvoiceRecord,
   JournalEntry,
@@ -112,9 +117,12 @@ import {
   RbacOperatorRecord,
   RecurringVoucherRule,
   SavedInvoiceFilterPreset,
+  SimpleCashflowEntryInput,
+  SimpleCashflowKind,
   SubcontractJob,
   UserPreferences,
   UserRole,
+  VoiceLaunchPageContext,
   VoucherTemplateRecord,
   WarehouseMovement,
   WarehouseSlipRecord,
@@ -155,6 +163,16 @@ export function useAccountingApp() {
     setQuickSearchOpen,
     aiAssistantOpen,
     setAiAssistantOpen,
+    voiceLaunchRequest,
+    setVoiceLaunchRequest,
+    encryptedBackupModalOpen,
+    setEncryptedBackupModalOpen,
+    quickCashflowOpen,
+    setQuickCashflowOpen,
+    quickCashflowInitialKind,
+    setQuickCashflowInitialKind,
+    freshStoreWizardOpen,
+    setFreshStoreWizardOpen,
     settingsModalOpen,
     setSettingsModalOpen,
     settingsInitialTab,
@@ -340,6 +358,15 @@ export function useAccountingApp() {
       setToastMsg((prev) => (prev === msg ? null : prev));
       setLastUndo(null);
     }, withUndo ? 5500 : 3400);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setToastMsg(null);
+    setLastUndo(null);
   }, []);
 
   const handlePerformUndo = useCallback(() => {
@@ -773,6 +800,7 @@ export function useAccountingApp() {
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (sessionLocked) return;
       const inInput = isEditableTarget(e.target);
       const lower = e.key.toLowerCase();
 
@@ -960,11 +988,12 @@ export function useAccountingApp() {
     sendCustomerInvoice,
     printTarget,
     selectedAccount,
+    sessionLocked,
   ]);
 
   // Idle auto-lock timer
   useEffect(() => {
-    if (!userPrefs.idleLockMinutes) return;
+    if (!userPrefs.idleLockMinutes || sessionLocked) return;
     let timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
     const bump = () => {
       window.clearTimeout(timer);
@@ -977,7 +1006,7 @@ export function useAccountingApp() {
       window.removeEventListener('mousemove', bump);
       window.removeEventListener('keydown', bump);
     };
-  }, [userPrefs.idleLockMinutes]);
+  }, [userPrefs.idleLockMinutes, sessionLocked]);
 
   const handleSelectTab = (tab: NavTab) => {
     if (tab === 'settings') {
@@ -1188,7 +1217,148 @@ export function useAccountingApp() {
     showToast(`سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`, undoSnap);
   };
 
-  const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string) => {
+  const openVoiceAssistant = (
+    context: VoiceLaunchPageContext,
+    opts?: { tab?: 'chat' | 'voice'; autoListen?: boolean }
+  ) => {
+    setVoiceLaunchRequest({
+      context,
+      tab: opts?.tab ?? (context === 'invoices' ? 'voice' : 'chat'),
+      autoListen: opts?.autoListen ?? true,
+      nonce: Date.now(),
+    });
+    setAiAssistantOpen(true);
+  };
+
+  const openQuickCashflow = (initialKind: SimpleCashflowKind = 'receipt_from_party') => {
+    setQuickCashflowInitialKind(initialKind);
+    setQuickCashflowOpen(true);
+  };
+
+  const submitSimpleCashflow = (input: SimpleCashflowEntryInput) => {
+    const canProceed =
+      input.kind === 'shop_expense'
+        ? userPrefs.permissions.canCreateVoucher || userPrefs.permissions.canManageTreasury
+        : userPrefs.permissions.canManageTreasury || userPrefs.permissions.canCreateVoucher;
+    if (!canProceed) {
+      showToast('شما مجوز ثبت دریافت، پرداخت یا هزینه خزانه را ندارید.');
+      return;
+    }
+    const docNum = generateNextDocNumber(journals, 0, getActiveDeviceShortCode());
+    const res = buildSimpleCashflowEntry({
+      input,
+      docNumber: docNum,
+      invoices,
+    });
+    const nextJournals = [res.journal, ...journals];
+    setJournals(nextJournals);
+    broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+
+    if (res.newCheque) {
+      const nextCheques = [res.newCheque, ...cheques];
+      setCheques(nextCheques);
+      broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+    }
+    if (res.newBankTx) {
+      const nextBankTxs = [res.newBankTx, ...bankTxs];
+      setBankTxs(nextBankTxs);
+      broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs);
+    }
+    if (res.settledInvoiceNumbers.length > 0) {
+      setInvoices(res.updatedInvoices);
+      broadcastDeltaSilently(STORAGE_KEYS.invoices, res.updatedInvoices);
+    }
+
+    const kindTitle =
+      input.kind === 'receipt_from_party'
+        ? 'دریافت از مشتری'
+        : input.kind === 'payment_to_party'
+        ? 'پرداخت به طرف‌حساب'
+        : 'هزینه روزانه مغازه';
+    appendAudit(
+      kindTitle,
+      'خزانه و صندوق',
+      `${res.journal.description} · سند ${docNum}${
+        res.settledInvoiceNumbers.length > 0
+          ? ` · تسویه فاکتور ${res.settledInvoiceNumbers.join('، ')}`
+          : ''
+      }`
+    );
+    playAudioCue('success', audioEnabled);
+    showToast(
+      res.settledInvoiceNumbers.length > 0
+        ? `${kindTitle} ثبت شد و فاکتورهای ${res.settledInvoiceNumbers.join('، ')} به‌روزرسانی شدند.`
+        : `${kindTitle} با سند ${docNum} با موفقیت ثبت شد.`
+    );
+  };
+
+  const applyFreshStoreSetup = (setup: FreshStoreSetupInput) => {
+    const res = buildFreshStoreOpeningData({
+      setup,
+      existingInventory: inventory,
+      existingParties: parties,
+    });
+    resetAllDemoData();
+    void clearIndexedDbVault();
+    markRealStoreStarted();
+    saveStored('bh_cash_accounts_v1', res.cashAccounts);
+
+    const nextCompany: CompanySettings = {
+      ...company,
+      companyName: setup.companyName,
+      fiscalYear: setup.fiscalYear,
+    };
+    const nextPrefs: UserPreferences = {
+      ...userPrefs,
+      currencyUnit: setup.currencyUnit,
+    };
+    const nextJournals = res.openingJournal ? [res.openingJournal] : [];
+    const freshAudit: AuditLogEntry = {
+      id: `aud-fresh-${Date.now()}`,
+      timestamp: getTodayShamsi(),
+      user: userPrefs.displayName || 'مدیر فروشگاه',
+      role,
+      action: 'راه‌اندازی دفتر واقعی مغازه',
+      module: 'سیستم',
+      details: `داده‌های نمونه پاک شد (${res.keptInventory.length} کالا و ${res.keptParties.length} طرف‌حساب نگهداری شد).`,
+    };
+
+    setCompany(nextCompany);
+    setUserPrefs(nextPrefs);
+    setAccounts(INITIAL_ACCOUNTS);
+    setJournals(nextJournals);
+    setInvoices([]);
+    setCheques([]);
+    setAssets([]);
+    setInventory(res.keptInventory);
+    setFifoLayers(seedInitialFifoLayers(res.keptInventory));
+    setMovements([]);
+    setBankTxs([]);
+    setParties(res.keptParties);
+    setSnapshots([]);
+    setPettyCash([]);
+    setBankLoans([]);
+    setRecurringVouchers([]);
+    setDyeLots([]);
+    setWarehouseSlips([]);
+    setBomFormulas([]);
+    setInstallments([]);
+    setImportDossiers([]);
+    setSubcontractJobs([]);
+    setPinnedInvoices([]);
+    setOfflineQueue([]);
+    setNotifications([]);
+    setAuditLogs([freshAudit]);
+    setActiveTab('overview');
+    playAudioCue('success', audioEnabled);
+    showToast(`دفتر واقعی «${setup.companyName}» آماده کار روزانه است.`);
+  };
+
+  const issueInvoiceWithAccounting = (
+    inv: InvoiceRecord,
+    customToast?: string,
+    initialSettlement?: InvoiceInitialSettlement
+  ) => {
     if (!userPrefs.permissions.canIssueInvoice) {
       showToast('شما مجوز صدور فاکتور جدید را ندارید.');
       return;
@@ -1197,61 +1367,210 @@ export function useAccountingApp() {
       showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است. تاریخ فاکتور را اصلاح کنید.`);
       return;
     }
-    const nextInvoices = [inv, ...invoices];
     const fifoRes = applyInvoiceInventoryAndFifo({
       invoice: inv,
       inventory,
       fifoLayers,
       costingMethod: company.inventoryCostingMethod ?? 'fifo',
     });
-    const docNum = generateNextDocNumber(journals, 0, getActiveDeviceShortCode());
-    const autoJournal = buildInvoiceAutoJournal({
+    const deviceShortCode = getActiveDeviceShortCode();
+    const autoDocNum = generateNextDocNumber(journals, 0, deviceShortCode);
+    const stlDocNum = generateNextDocNumber(journals, 1, deviceShortCode);
+    const prepared = prepareInvoiceIssueWithSettlement({
       invoice: inv,
-      docNumber: docNum,
+      initialSettlement,
+      autoJournalDocNumber: autoDocNum,
+      settlementJournalDocNumber: stlDocNum,
       totalCogsIrr: fifoRes.totalCogsIrr,
     });
-    const nextMovements = fifoRes.newMovements.length > 0 ? [...fifoRes.newMovements, ...movements] : movements;
-    const nextJournals = autoJournal ? [autoJournal, ...journals] : journals;
+    const finalInv = prepared.finalInvoice;
+    const nextInvoices = [finalInv, ...invoices];
+    const nextMovements =
+      fifoRes.newMovements.length > 0 ? [...fifoRes.newMovements, ...movements] : movements;
+    const createdJournals: JournalEntry[] = [
+      ...(prepared.settlementJournal ? [prepared.settlementJournal] : []),
+      ...(prepared.autoJournal ? [prepared.autoJournal] : []),
+    ];
+    const nextJournals =
+      createdJournals.length > 0 ? [...createdJournals, ...journals] : journals;
+    const nextCheques = prepared.newCheque ? [prepared.newCheque, ...cheques] : cheques;
+
     setInvoices(nextInvoices);
     setInventory(fifoRes.nextInventory);
     setFifoLayers(fifoRes.nextFifoLayers);
     if (fifoRes.newMovements.length > 0) {
       setMovements(nextMovements);
     }
-    if (autoJournal) {
+    if (createdJournals.length > 0) {
       setJournals(nextJournals);
+    }
+    if (prepared.newCheque) {
+      setCheques(nextCheques);
     }
     setInvoiceSettings((prev) => ({
       ...prev,
       nextInvoiceSeq: prev.nextInvoiceSeq + 1,
     }));
+    const docNumbersText = createdJournals.map((j) => j.docNumber).join(' و ');
     appendAudit(
-      'صدور فاکتور و ثبت FIFO/سند خودکار',
+      prepared.settlementJournal
+        ? 'صدور فاکتور + تسویه هم‌زمان (نقد/POS/چک)'
+        : 'صدور فاکتور و ثبت FIFO/سند خودکار',
       'فاکتورها',
-      `فاکتور ${inv.invoiceNumber} (${inv.partyName})${autoJournal ? ` · سند ${autoJournal.docNumber}` : ''}`
+      `فاکتور ${finalInv.invoiceNumber} (${finalInv.partyName})${
+        docNumbersText ? ` · اسناد ${docNumbersText}` : ''
+      }${prepared.newCheque ? ` · چک ${prepared.newCheque.chequeNumber}` : ''}`
     );
     recordOfflineMutationAndBroadcast(
       'invoices',
-      `صدور فاکتور ${inv.invoiceNumber}`,
-      `${inv.partyName} — ${inv.amount.toLocaleString('en-US')} ریال`,
+      `صدور فاکتور ${finalInv.invoiceNumber}`,
+      `${finalInv.partyName} — ${finalInv.amount.toLocaleString('en-US')} ریال`,
       STORAGE_KEYS.invoices,
       nextInvoices
     );
-    // Atomically broadcast linked stock, FIFO, movement, and journal slices to keep peers in trial-balance parity
+    // Atomically broadcast linked stock, FIFO, movement, cheque, and journal slices to keep peers in trial-balance parity
     broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory);
     broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers);
     if (fifoRes.newMovements.length > 0) {
       broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements);
     }
-    if (autoJournal) {
+    if (createdJournals.length > 0) {
       broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
     }
+    if (prepared.newCheque) {
+      broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+    }
     playAudioCue('success', audioEnabled);
+    const settledSummary = prepared.settlementJournal
+      ? ` · دریافت هم‌زمان: ${[
+          prepared.paidCashIrr > 0 ? 'نقد' : '',
+          prepared.paidBankIrr > 0 ? 'کارتخوان' : '',
+          prepared.paidChequeIrr > 0 ? 'چک' : '',
+        ]
+          .filter(Boolean)
+          .join(' + ')}`
+      : '';
     showToast(
       customToast ||
-        (autoJournal
-          ? `فاکتور ${inv.invoiceNumber} صادر، موجودی FIFO کسر و سند ${autoJournal.docNumber} صادر شد.`
-          : `فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`)
+        (prepared.autoJournal
+          ? `فاکتور ${finalInv.invoiceNumber} صادر${settledSummary} و ${
+              createdJournals.length > 1
+                ? `اسناد ${docNumbersText}`
+                : `سند ${prepared.autoJournal.docNumber}`
+            } ثبت شد.`
+          : `فاکتور ${finalInv.invoiceNumber} با موفقیت صادر شد.`)
+    );
+  };
+
+  const bulkImportInvoicesWithAccounting = (importedInvoices: InvoiceRecord[]) => {
+    if (!userPrefs.permissions.canIssueInvoice) {
+      showToast('شما مجوز صدور فاکتور جدید را ندارید.');
+      return;
+    }
+    if (importedInvoices.length === 0) return;
+
+    const costingMethod = company.inventoryCostingMethod ?? 'fifo';
+    const deviceShortCode = getActiveDeviceShortCode();
+    let curInventory = [...inventory];
+    let curLayers = [...fifoLayers];
+    let curMovements = [...movements];
+    let curJournals = [...journals];
+    let curCheques = [...cheques];
+    const addedInvoices: InvoiceRecord[] = [];
+    let skippedLockedCount = 0;
+    let totalCreatedJournals = 0;
+
+    for (const inv of importedInvoices) {
+      if (inv.invoiceType !== 'proforma' && isDateInLockedPeriod(inv.date, company.lockedPeriodUntilShamsi)) {
+        skippedLockedCount += 1;
+        continue;
+      }
+
+      const fifoRes = applyInvoiceInventoryAndFifo({
+        invoice: inv,
+        inventory: curInventory,
+        fifoLayers: curLayers,
+        costingMethod,
+      });
+      curInventory = fifoRes.nextInventory;
+      curLayers = fifoRes.nextFifoLayers;
+      if (fifoRes.newMovements.length > 0) {
+        curMovements = [...fifoRes.newMovements, ...curMovements];
+      }
+
+      const autoDocNum = generateNextDocNumber(curJournals, 0, deviceShortCode);
+      const stlDocNum = generateNextDocNumber(curJournals, 1, deviceShortCode);
+      const initialSettlement =
+        inv.paidAmount > 0 && inv.invoiceType !== 'proforma' && inv.invoiceType !== 'waste'
+          ? { cashIrr: 0, bankIrr: inv.paidAmount, chequeIrr: 0 }
+          : undefined;
+
+      const prepared = prepareInvoiceIssueWithSettlement({
+        invoice: inv,
+        initialSettlement,
+        autoJournalDocNumber: autoDocNum,
+        settlementJournalDocNumber: stlDocNum,
+        totalCogsIrr: fifoRes.totalCogsIrr,
+      });
+
+      addedInvoices.unshift(prepared.finalInvoice);
+      if (prepared.autoJournal) {
+        curJournals = [prepared.autoJournal, ...curJournals];
+        totalCreatedJournals += 1;
+      }
+      if (prepared.settlementJournal) {
+        curJournals = [prepared.settlementJournal, ...curJournals];
+        totalCreatedJournals += 1;
+      }
+      if (prepared.newCheque) {
+        curCheques = [prepared.newCheque, ...curCheques];
+      }
+    }
+
+    if (addedInvoices.length === 0) {
+      if (skippedLockedCount > 0) {
+        showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و هیچ فاکتوری وارد نشد.`);
+      }
+      return;
+    }
+
+    const nextInvoices = [...addedInvoices, ...invoices];
+    setInvoices(nextInvoices);
+    setInventory(curInventory);
+    setFifoLayers(curLayers);
+    setMovements(curMovements);
+    setJournals(curJournals);
+    setCheques(curCheques);
+    setInvoiceSettings((prev) => ({
+      ...prev,
+      nextInvoiceSeq: prev.nextInvoiceSeq + addedInvoices.length,
+    }));
+
+    appendAudit(
+      'ورود گروهی اکسل/هلو فاکتورها',
+      'فاکتورها',
+      `${toPersianDigits(addedInvoices.length)} فاکتور و ${toPersianDigits(totalCreatedJournals)} سند خودکار ثبت شد.`
+    );
+    recordOfflineMutationAndBroadcast(
+      'invoices',
+      'ورود گروهی فاکتورها از اکسل',
+      `${toPersianDigits(addedInvoices.length)} فاکتور`,
+      STORAGE_KEYS.invoices,
+      nextInvoices
+    );
+    broadcastDeltaSilently(STORAGE_KEYS.inventory, curInventory);
+    broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, curLayers);
+    broadcastDeltaSilently(STORAGE_KEYS.movements, curMovements);
+    broadcastDeltaSilently(STORAGE_KEYS.journals, curJournals);
+    if (curCheques.length !== cheques.length) {
+      broadcastDeltaSilently(STORAGE_KEYS.cheques, curCheques);
+    }
+
+    playAudioCue('success', audioEnabled);
+    showToast(
+      `${toPersianDigits(addedInvoices.length)} فاکتور و ${toPersianDigits(totalCreatedJournals)} سند حسابداری از اکسل ثبت شد.${
+        skippedLockedCount > 0 ? ` (${toPersianDigits(skippedLockedCount)} مورد در دوره قفل نادیده گرفته شد)` : ''
+      }`
     );
   };
 
@@ -1380,8 +1699,10 @@ export function useAccountingApp() {
     setAuditLogs(INITIAL_AUDIT_LOGS);
     setNotifications(INITIAL_NOTIFICATIONS);
     setThemeMode('light');
+    setSettingsModalOpen(false);
+    setSessionLocked(true);
     playAudioCue('success', audioEnabled);
-    showToast('تمام داده‌های برنامه و حافظه IndexedDB به حالت استاندارد بازنشانی شد.');
+    showToast('تمام داده‌های برنامه و رمزهای دستگاه‌ها به حالت استاندارد بازنشانی شد.');
   };
 
   const handleFinalizeAllDrafts = (): number => {
@@ -1481,6 +1802,7 @@ export function useAccountingApp() {
     invoices,
     isOnline,
     issueInvoiceWithAccounting,
+    bulkImportInvoicesWithAccounting,
     journalPrefill,
     journals,
     lastUndo,
@@ -1572,7 +1894,19 @@ export function useAccountingApp() {
     setSystemHealthOpen,
     setThemeMode,
     setTimeMachineOpen,
+    encryptedBackupModalOpen,
+    openVoiceAssistant,
+    openQuickCashflow,
+    submitSimpleCashflow,
+    applyFreshStoreSetup,
+    quickCashflowOpen,
+    setQuickCashflowOpen,
+    quickCashflowInitialKind,
+    freshStoreWizardOpen,
+    setFreshStoreWizardOpen,
+    setEncryptedBackupModalOpen,
     setUserPrefs,
+    setVoiceLaunchRequest,
     setVoucherTemplates,
     setWarehouseSlips,
     setZenTableMode,
@@ -1588,11 +1922,13 @@ export function useAccountingApp() {
     themeMode,
     timeMachineOpen,
     toastMsg,
+    dismissToast,
     toggleFullWidthMode,
     toggleNavLayoutMode,
     togglePinModule,
     toggleSidebarPinned,
     userPrefs,
+    voiceLaunchRequest,
     voucherTemplates,
     warehouseSlips,
     zenTableMode,

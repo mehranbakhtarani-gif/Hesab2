@@ -48,6 +48,7 @@ import {
   INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
 } from '../domain/accountingData';
+import { clearAllDeviceAuthCredentials } from '../auth';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -198,7 +199,65 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
   };
 }
 
+export const LAST_ENCRYPTED_BACKUP_KEY = 'bh_last_encrypted_backup_v1';
+export const REAL_STORE_STARTED_KEY = 'bh_real_store_started_v1';
+
+export function hasRealStoreStarted(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(REAL_STORE_STARTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markRealStoreStarted(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(REAL_STORE_STARTED_KEY, '1');
+    window.dispatchEvent(new CustomEvent('bh-real-store-started'));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export interface EncryptedBackupMeta {
+  exportedAtIso: string;
+  exportedAtShamsi: string;
+  deviceId: string;
+  journalsCount: number;
+  invoicesCount: number;
+  inventoryCount: number;
+  partiesCount: number;
+}
+
+export function getLastEncryptedBackupMeta(): EncryptedBackupMeta | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_ENCRYPTED_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as EncryptedBackupMeta;
+    return parsed && typeof parsed.exportedAtIso === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordEncryptedBackupMeta(meta: EncryptedBackupMeta): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_ENCRYPTED_BACKUP_KEY, JSON.stringify(meta));
+    window.dispatchEvent(new CustomEvent('bh-encrypted-backup-updated', { detail: meta }));
+  } catch {
+    // ignore storage quota
+  }
+}
+
 export function resetAllDemoData(): void {
   if (typeof window === 'undefined') return;
   Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+  window.localStorage.removeItem(LAST_ENCRYPTED_BACKUP_KEY);
+  window.localStorage.removeItem(REAL_STORE_STARTED_KEY);
+  clearAllDeviceAuthCredentials();
 }
+

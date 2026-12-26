@@ -5,9 +5,27 @@ import App from './App';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({
-    immediate: true,
-  });
+  if (import.meta.env.PROD) {
+    registerSW({
+      immediate: true,
+    });
+  } else {
+    // Ensure stale Workbox Service Workers from prior builds cannot hijack Vite dev preview
+    void navigator.serviceWorker.getRegistrations().then((regs) => {
+      for (const reg of regs) {
+        void reg.unregister();
+      }
+    });
+    if ('caches' in window) {
+      void caches.keys().then((keys) => {
+        for (const k of keys) {
+          if (k.startsWith('workbox-') || k.startsWith('bh-')) {
+            void caches.delete(k);
+          }
+        }
+      });
+    }
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

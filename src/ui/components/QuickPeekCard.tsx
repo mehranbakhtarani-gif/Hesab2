@@ -71,12 +71,12 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({
         <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant/70 dark:border-dark-outline-variant/70 pb-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[9.5px] font-bold">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold">
                 <Icon name="visibility" className="w-[12px] h-[12px]" aria-hidden="true" />
                 پیش‌نمایش سریع
               </span>
               {badge && (
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls}`}>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeCls}`}>
                   {badge}
                 </span>
               )}
@@ -100,9 +100,9 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({
           {fields.map((f, i) => (
             <div
               key={i}
-              className="rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-2.5 py-2"
+              className="rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-2.5 py-2"
             >
-              <div className="text-[10px] text-light-on-surface-variant">{f.label}</div>
+              <div className="text-[11px] text-light-on-surface-variant">{f.label}</div>
               <div
                 className={`text-[12px] font-bold mt-0.5 truncate tabular-nums ${
                   f.mono ? 'font-mono' : ''
@@ -123,7 +123,7 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-          <span className="text-[10px] text-light-on-surface-variant">
+          <span className="text-[11px] text-light-on-surface-variant">
             بستن سریع: <kbd dir="ltr" className="font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Space</kbd> / <kbd dir="ltr" className="font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Esc</kbd>
           </span>
           {onOpenFull && (
@@ -133,7 +133,7 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({
                 onClose();
                 onOpenFull();
               }}
-              className="px-3 py-1.5 rounded-xl bg-light-primary text-white text-[11.5px] font-bold cursor-pointer"
+              className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-xl bg-light-primary text-white text-[11.5px] font-bold cursor-pointer"
             >
               {fullLabel}
             </button>

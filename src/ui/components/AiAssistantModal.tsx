@@ -1,5 +1,5 @@
 import { Icon } from './Icon';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeLiveTrialBalance } from '../../core/domain/accountingCore';
 import {
   formatCompactRial,
@@ -8,8 +8,10 @@ import {
   toPersianDigits,
 } from '../../core/domain/accountingData';
 import {
+  AiAppCommand,
   CATALOG_AI_MODELS,
   computePartySummaries,
+  parseOfflineAiAppCommands,
   parseVoiceAccountingCommand,
   runEnterpriseAuditChecks,
   runLocalCopilotQuery,
@@ -25,11 +27,14 @@ import {
   LocalAiModelConfig,
   NavTab,
   PartyRecord,
+  VoiceAssistantLaunchRequest,
+  VoiceLaunchPageContext,
 } from '../../core/domain/types';
 
 interface AiAssistantModalProps {
   open: boolean;
   onClose: () => void;
+  launchContext?: VoiceAssistantLaunchRequest | null;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
@@ -52,6 +57,7 @@ interface AiAssistantModalProps {
   onFinalizeAllDrafts: () => number;
   onCreateInvoiceFromAi: (inv: InvoiceRecord) => void;
   onCreateJournalFromAi: (entry: JournalEntry) => void;
+  onExecuteAiCommand?: (commands: AiAppCommand[]) => string[] | Promise<string[]>;
   onNotify: (msg: string) => void;
 }
 
@@ -64,6 +70,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   engineLabel?: string;
+  appliedLabels?: string[];
   actions?: {
     type: 'navigate' | 'finalize_clean_drafts' | 'generate_debtor_reminders' | 'open_vision_scanner';
     label: string;
@@ -85,9 +92,10 @@ interface VisionExtracted {
 const STARTER_PROMPTS = [
   'چک‌آپ جامع ۱۶ بخش بیلیون حساب',
   'وضعیت موجودی انبار و کالاهای زیر نقطه سفارش',
+  'تم شیشه‌ای اورا فعال کن',
+  'واحد پول را تومان کن',
   'گزارش مالیات ارزش افزوده و مودیان',
-  'فهرست بدهکاران اعتباری و یادآوری وصول',
-  'تحلیل نقدینگی و چک‌های سررسید نزدیک',
+  'پایگاه داده را تست و همگام‌سازی کن',
 ];
 
 const VOICE_EXAMPLES = [
@@ -96,9 +104,32 @@ const VOICE_EXAMPLES = [
   'پرداخت 28 میلیون ریال هزینه گمرک و ترخیص کانتینر از بانک ملت',
 ];
 
+const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
+  overview: STARTER_PROMPTS,
+  invoices: [
+    'فروش 10 کارتن نخ پلی‌استر به مجتمع صنعتی کاوه فی 240 هزار تومان',
+    'فاکتورهای معوق و بدهکاران اولویت‌دار را نشان بده',
+    'فروش نقدی و نسیه این ماه چقدر بوده؟',
+    'ثبت فاکتور جدید را باز کن',
+  ],
+  inventory: [
+    'وضعیت موجودی انبار و کالاهای زیر نقطه سفارش',
+    'ارزش موجودی انبار FIFO چقدر است؟',
+    'کدام کالاها بیشترین سود ناخالص را دارند؟',
+    'چک‌آپ جامع ۱۶ بخش بیلیون حساب',
+  ],
+  reports: [
+    'گزارش مالیات ارزش افزوده و مودیان',
+    'جمع سود و زیان و تراز آزمایشی الان چقدر است؟',
+    'چک‌های نزدیک سررسید را لیست کن',
+    'وضعیت نقدینگی صندوق و بانک را بگو',
+  ],
+};
+
 export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   open,
   onClose,
+  launchContext,
   journals,
   invoices,
   inventory,
@@ -121,6 +152,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   onFinalizeAllDrafts,
   onCreateInvoiceFromAi,
   onCreateJournalFromAi,
+  onExecuteAiCommand,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<AiTab>('chat');
@@ -132,8 +164,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     {
       id: 'welcome-ai',
       role: 'assistant',
-      engineLabel: 'دستیار یکپارچه بیلیون حساب',
-      text: 'سلام! من دستیار هوشمند مالی بیلیون حساب هستم. می‌توانید با موتور آفلاین Local-SLM (Llama / Qwen / Phi یا حالت Ensemble) و یا موتور آنلاین Gemini 4 وضعیت اسناد، انبار، مودیان و بدهکاران را تحلیل کنید.',
+      engineLabel: 'دستیار یکپارچه آفلاین بیلیون حساب',
+      text: 'سلام! من کنترل کامل کل برنامه را در اختیار دارم. با تایپ یا دکمه میکروفون می‌توانید علاوه بر تحلیل اسناد، انبار و مالیات، ظاهر برنامه (تم روشن/شب/اورا، رنگ، فونت، منوی بالا یا کناری، حالت محرمانه، واحد پول)، جابجایی بین صفحات، همگام‌سازی ابری یا ثبت فاکتور و سند را با فرمان فارسی انجام دهید.',
       actions: [
         { type: 'navigate', module: 'audit', label: 'باز کردن مرکز حسابرسی' },
         { type: 'navigate', module: 'reports', label: 'گزارش‌های ۱۴گانه مالی' },
@@ -141,6 +173,12 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     },
   ]);
   const [debtorReminders, setDebtorReminders] = useState<string[]>([]);
+
+  // Conversational speech recognition + TTS state
+  const [chatListening, setChatListening] = useState(false);
+  const [chatInterimText, setChatInterimText] = useState('');
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const chatRecognitionRef = useRef<{ stop: () => void } | null>(null);
 
   // Voice accounting state
   const [voiceText, setVoiceText] = useState('');
@@ -209,18 +247,54 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     [journals, invoices, inventory, cheques, parties]
   );
 
+  const stopSpeaking = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  };
+
   const speakPersianReply = (text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text.replace(/[*•📊📦🏛️💳🏦✅]/g, ''));
+      const cleaned = text.replace(/[*•📊📦🏛️💳🏦✅✦]/g, '').replace(/\n+/g, '، ');
+      const utter = new SpeechSynthesisUtterance(cleaned);
       utter.lang = 'fa-IR';
       utter.rate = 1.02;
+      utter.onstart = () => setIsSpeaking(true);
+      utter.onend = () => setIsSpeaking(false);
+      utter.onerror = () => setIsSpeaking(false);
+      setIsSpeaking(true);
       window.speechSynthesis.speak(utter);
     } catch {
-      // ignore unsupported TTS
+      setIsSpeaking(false);
     }
   };
+
+  const handledLaunchNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!open || !launchContext) return;
+    if (handledLaunchNonceRef.current === launchContext.nonce) return;
+    handledLaunchNonceRef.current = launchContext.nonce;
+    setActiveTab(launchContext.tab);
+    if (launchContext.autoListen) {
+      const timer = window.setTimeout(() => {
+        if (launchContext.tab === 'voice') {
+          if (!listening) toggleVoiceListening();
+        } else {
+          if (!chatListening) toggleChatSpeechConversation();
+        }
+      }, 160);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, launchContext]);
+
+  const activeStarterPrompts =
+    CONTEXT_STARTER_PROMPTS[launchContext?.context ?? 'overview'] ?? STARTER_PROMPTS;
 
   if (!open) return null;
 
@@ -272,6 +346,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         parties,
         currencyUnit,
       });
+      let appliedLabels: string[] = [];
+      if (localRes.commands && localRes.commands.length > 0 && onExecuteAiCommand) {
+        appliedLabels = await onExecuteAiCommand(localRes.commands);
+      }
       const modelTag = ensembleEnabled
         ? `Ensemble (${toPersianDigits(activeModels.length)} مدل فعال)`
         : selectedModel
@@ -284,6 +362,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           role: 'assistant',
           engineLabel: modelTag,
           text: localRes.reply,
+          appliedLabels,
           actions: localRes.actions,
         },
       ]);
@@ -293,7 +372,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       return;
     }
 
-    // Online Gemini Copilot via server-side /api/ai/copilot
+    // Online Gemini Copilot via server-side /api/ai/copilot (+ local instant UI command execution)
+    const inlineCommands = parseOfflineAiAppCommands(q, parties, inventory);
+    let inlineApplied: string[] = [];
+    if (inlineCommands.length > 0 && onExecuteAiCommand) {
+      inlineApplied = await onExecuteAiCommand(inlineCommands);
+    }
+
     setLoadingChat(true);
     try {
       const resp = await fetch('/api/ai/copilot', {
@@ -319,20 +404,123 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         setChatError(data.error || 'خطا در ارتباط با هوش مصنوعی Gemini.');
         return;
       }
+      const replyText = data.reply || '';
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           engineLabel: `Gemini (${data.model || 'gemini-4-hydrogen'})`,
-          text: data.reply || '',
+          text: replyText,
+          appliedLabels: inlineApplied,
           actions: Array.isArray(data.suggestedActions) ? data.suggestedActions : [],
         },
       ]);
+      if (voiceOutputEnabled && replyText) {
+        speakPersianReply(replyText);
+      }
     } catch {
       setChatError('عدم دسترسی به سرور /api/ai/copilot. اتصال سرور یا شبکه را بررسی کنید.');
     } finally {
       setLoadingChat(false);
+    }
+  };
+
+  const toggleChatSpeechConversation = () => {
+    if (chatListening && chatRecognitionRef.current) {
+      chatRecognitionRef.current.stop();
+      setChatListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: (ev: {
+          results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }>;
+        }) => void;
+        onerror: (ev?: { error?: string }) => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: (ev: {
+          results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }>;
+        }) => void;
+        onerror: (ev?: { error?: string }) => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) {
+      onNotify('مرورگر فعلی از تشخیص گفتار زنده پشتیبانی نمی‌کند؛ لطفاً از Chrome یا Edge استفاده کنید یا متن فرمان را تایپ کنید.');
+      return;
+    }
+
+    stopSpeaking();
+    const rec = new Rec();
+    rec.lang = 'fa-IR';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let latestTranscript = '';
+    let submitted = false;
+
+    rec.onresult = (ev) => {
+      const parts: string[] = [];
+      let hasFinal = false;
+      for (let i = 0; i < ev.results.length; i += 1) {
+        const resItem = ev.results[i];
+        if (resItem?.[0]?.transcript) {
+          parts.push(resItem[0].transcript);
+        }
+        if (resItem?.isFinal) hasFinal = true;
+      }
+      latestTranscript = parts.join(' ').trim();
+      setChatInterimText(latestTranscript);
+      setPromptInput(latestTranscript);
+      if (hasFinal && latestTranscript && !submitted) {
+        submitted = true;
+        setChatListening(false);
+        setChatInterimText('');
+        setPromptInput('');
+        void handleSendChat(latestTranscript);
+      }
+    };
+    rec.onerror = (ev) => {
+      setChatListening(false);
+      setChatInterimText('');
+      const errCode = ev?.error;
+      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+        onNotify('دسترسی به میکروفون توسط مرورگر مسدود شده است؛ مجوز میکروفون را تایید کنید.');
+      } else if (errCode === 'no-speech') {
+        onNotify('صدایی دریافت نشد؛ دوباره روی دکمه میکروفون بزنید.');
+      } else if (errCode === 'network') {
+        onNotify('تشخیص گفتار این مرورگر نیازمند دسترسی اینترنت است؛ می‌توانید دستور را تایپ کنید.');
+      }
+    };
+    rec.onend = () => {
+      setChatListening(false);
+      setChatInterimText('');
+      if (latestTranscript && !submitted) {
+        submitted = true;
+        setPromptInput('');
+        void handleSendChat(latestTranscript);
+      }
+    };
+    chatRecognitionRef.current = rec;
+    setChatListening(true);
+    try {
+      rec.start();
+    } catch {
+      setChatListening(false);
+      onNotify('شروع تشخیص گفتار با خطا مواجه شد.');
     }
   };
 
@@ -676,6 +864,16 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
           {activeTab === 'chat' && (
             <div className="flex flex-wrap items-center gap-1.5">
+              {isSpeaking && (
+                <button
+                  type="button"
+                  onClick={stopSpeaking}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-600 text-white cursor-pointer"
+                >
+                  <Icon name="stop_circle" className="w-[14px] h-[14px]" />
+                  <span>توقف صدا</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onToggleVoiceOutput(!voiceOutputEnabled)}
@@ -683,11 +881,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${
                   voiceOutputEnabled
                     ? 'bg-cyan-600 text-white border-cyan-600'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
+                    : 'bg-light-surface-container-low/55 dark:bg-dark-surface-container/55 border-light-outline-variant'
                 }`}
               >
                 <Icon name={voiceOutputEnabled ? 'volume_up' : 'volume_off'} className="w-[14px] h-[14px]" />
-                <span>خروجی صوتی</span>
+                <span>{voiceOutputEnabled ? 'پاسخ صوتی فعال' : 'خروجی صوتی'}</span>
               </button>
               <div className="inline-flex items-center gap-1 p-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]">
                 <button
@@ -731,7 +929,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         {activeTab === 'chat' && (
           <div className="flex flex-col gap-3 text-[12px]">
             <div className="flex flex-wrap gap-1.5">
-              {STARTER_PROMPTS.map((sp) => (
+              {activeStarterPrompts.map((sp) => (
                 <button
                   key={sp}
                   type="button"
@@ -759,22 +957,46 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             )}
 
-            <div className="min-h-[220px] max-h-[300px] overflow-y-auto space-y-2.5 p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/60 border border-light-outline-variant">
+            <div className="min-h-[220px] max-h-[300px] overflow-y-auto space-y-2.5 p-3 rounded-xl bg-light-surface-container-low/40 dark:bg-dark-surface-container/40 border border-light-outline-variant">
               {messages.map((msg) => (
                 <div
                   key={msg.id}
                   className={`flex flex-col gap-1.5 p-3 rounded-xl ${
                     msg.role === 'user'
-                      ? 'bg-indigo-600/10 dark:bg-indigo-950/50 border border-indigo-500/25 ms-3 sm:ms-6'
-                      : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant me-3 sm:me-6'
+                      ? 'bg-indigo-600/12 dark:bg-indigo-950/45 border border-indigo-500/25 ms-3 sm:ms-6'
+                      : 'bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-low/75 border border-light-outline-variant me-3 sm:me-6'
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[10.5px] text-light-on-surface-variant">
+                  <div className="flex items-center justify-between text-[11px] text-light-on-surface-variant">
                     <span className="font-bold">
                       {msg.role === 'user' ? 'شما' : msg.engineLabel || 'دستیار هوشمند'}
                     </span>
+                    {msg.role === 'assistant' && (
+                      <button
+                        type="button"
+                        onClick={() => speakPersianReply(msg.text)}
+                        title="خواندن صوتی این پاسخ"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 hover:text-light-primary text-[10.5px] cursor-pointer"
+                      >
+                        <Icon name="volume_up" className="w-[13px] h-[13px]" />
+                        <span>بشنو</span>
+                      </button>
+                    )}
                   </div>
                   <div className="whitespace-pre-line leading-relaxed">{msg.text}</div>
+                  {msg.appliedLabels && msg.appliedLabels.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {msg.appliedLabels.map((lbl, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10.5px] font-semibold"
+                        >
+                          <Icon name="check_circle" className="w-[12px] h-[12px]" />
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {msg.actions && msg.actions.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {msg.actions.map((act, idx) => (
@@ -792,11 +1014,27 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 </div>
               ))}
               {loadingChat && (
-                <div className="p-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-indigo-600 font-semibold">
+                <div className="p-3 rounded-xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-low/75 border border-light-outline-variant text-indigo-600 font-semibold">
                   در حال تحلیل داده‌های مالی با Gemini...
                 </div>
               )}
             </div>
+
+            {chatListening && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/35 text-[11.5px]">
+                <span className="inline-flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping" />
+                  <span>در حال شنیدن صدای فارسی شما (fa-IR)... {chatInterimText ? `«${chatInterimText}»` : 'صحبت کنید'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleChatSpeechConversation}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  پایان و اجرا
+                </button>
+              </div>
+            )}
 
             {debtorReminders.length > 0 && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
@@ -813,7 +1051,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   </button>
                 </div>
                 {debtorReminders.map((txt, idx) => (
-                  <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container text-[11px]">
+                  <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-lg bg-white/75 dark:bg-dark-surface-container/75 text-[11px]">
                     <span>{txt}</span>
                     <button
                       type="button"
@@ -833,21 +1071,35 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleSendChat();
+                void handleSendChat();
               }}
-              className="flex flex-wrap sm:flex-nowrap gap-2"
+              className="flex flex-wrap sm:flex-nowrap gap-2 items-center"
             >
+              <button
+                type="button"
+                onClick={toggleChatSpeechConversation}
+                aria-label={chatListening ? 'توقف تشخیص گفتار' : 'گفتگوی صوتی فارسی'}
+                title={chatListening ? 'توقف ضبط صدا' : 'صحبت با دستیار هوشمند (تشخیص گفتار fa-IR)'}
+                className={`min-h-[44px] min-w-[44px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 font-semibold text-white cursor-pointer shrink-0 transition-all ${
+                  chatListening
+                    ? 'bg-rose-600 animate-pulse shadow-lg shadow-rose-600/30'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                <Icon name={chatListening ? 'stop_circle' : 'mic'} className="w-[18px] h-[18px]" />
+                <span className="hidden sm:inline text-[12px]">{chatListening ? 'در حال گوش دادن...' : 'میکروفون'}</span>
+              </button>
               <input
                 type="text"
                 value={promptInput}
                 onChange={(e) => setPromptInput(e.target.value)}
-                placeholder="سوال مالی، مالیاتی، انبار یا درخواست چک‌آپ خود را بنویسید..."
-                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                placeholder="بگویید یا بنویسید: مثلاً «تم تیره کن»، «واحد پول تومان»، «برو به گزارشات» یا سوال مالی..."
+                className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant"
               />
               <button
                 type="submit"
                 disabled={loadingChat}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50 cursor-pointer shrink-0"
               >
                 ارسال
               </button>
@@ -890,7 +1142,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="font-bold text-[12.5px]">{m.name}</div>
-                        <div className="text-[10.5px] font-mono text-light-on-surface-variant">
+                        <div className="text-[11px] font-mono text-light-on-surface-variant">
                           {m.provider} · {m.size} · {m.version}
                         </div>
                       </div>
@@ -902,11 +1154,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                       />
                     </div>
                     <p className="text-[11px] text-light-on-surface-variant">{m.description}</p>
-                    <div className="flex justify-between text-[10.5px]">
+                    <div className="flex justify-between text-[11px]">
                       <span>دقت: {toPersianDigits(m.accuracyScore)}٪</span>
                       <span>تاخیر: {toPersianDigits(m.latencyMs)}ms</span>
                     </div>
-                    <label className="flex flex-col gap-1 text-[10.5px]">
+                    <label className="flex flex-col gap-1 text-[11px]">
                       <div className="flex justify-between">
                         <span>وزن در Ensemble:</span>
                         <span className="font-mono font-bold">{toPersianDigits(m.weight)}٪</span>
@@ -946,7 +1198,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   >
                     <div>
                       <div className="font-bold">{cm.name}</div>
-                      <div className="text-[10.5px] font-mono text-light-on-surface-variant">
+                      <div className="text-[11px] font-mono text-light-on-surface-variant">
                         {cm.provider} · {cm.size} · دقت {toPersianDigits(cm.accuracyScore)}٪
                       </div>
                       <p className="text-[11px] text-light-on-surface-variant mt-1">{cm.description}</p>

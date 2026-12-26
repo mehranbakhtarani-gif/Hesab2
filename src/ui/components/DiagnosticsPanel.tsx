@@ -51,7 +51,7 @@ export const SettingsStatusBar: React.FC<{ onOpenDiagnostics?: () => void }> = (
   return (
     <div
       dir="rtl"
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 text-[10.5px] shrink-0"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 text-[11px] shrink-0"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
         <div className="flex items-center gap-1 whitespace-nowrap">
@@ -62,7 +62,7 @@ export const SettingsStatusBar: React.FC<{ onOpenDiagnostics?: () => void }> = (
           <span className={`font-bold ${supaTextClass}`}>
             {supaLabel}
           </span>
-          <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
             ({formatSyncTimeFa(snapshot.supabase.lastSyncedAt)})
           </span>
         </div>
@@ -98,7 +98,7 @@ export const SettingsStatusBar: React.FC<{ onOpenDiagnostics?: () => void }> = (
         <button
           type="button"
           onClick={onOpenDiagnostics}
-          className="bh-tab-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-light-primary/10 dark:bg-dark-primary-container/30 text-light-primary dark:text-dark-primary font-semibold text-[10px] cursor-pointer hover:opacity-85 shrink-0"
+          className="bh-tab-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-light-primary/10 dark:bg-dark-primary-container/30 text-light-primary dark:text-dark-primary font-semibold text-[11px] cursor-pointer hover:opacity-85 shrink-0"
         >
           <Icon name="monitor_heart" className="w-[12px] h-[12px]" />
           <span>تست سیستم</span>
@@ -220,7 +220,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({ onNotify }) 
                 : `نتیجه تست: ${report.passedCount.toLocaleString('fa-IR')} موفق ✅ / ${report.failedCount.toLocaleString('fa-IR')} خطا ❌`}
             </span>
           </div>
-          <div className="text-[10.5px] opacity-85">
+          <div className="text-[11px] opacity-85">
             زمان کل: {report.totalDurationMs.toLocaleString('fa-IR')} میلی‌ثانیه • ساعت{' '}
             {formatTimeFa(report.completedAtIso)}
           </div>
@@ -255,12 +255,12 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({ onNotify }) 
                         {meta.titleFa}
                       </span>
                       {isRunning ? (
-                        <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300">
                           در حال بررسی...
                         </span>
                       ) : result ? (
                         <span
-                          className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md ${
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
                             result.status === 'pass'
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : 'bg-red-500/15 text-red-700 dark:text-red-300'
@@ -269,12 +269,12 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({ onNotify }) 
                           {result.status === 'pass' ? 'موفق ✅' : 'خطا ❌'}
                         </span>
                       ) : (
-                        <span className="text-[10.5px] px-2 py-0.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
                           اجرا نشده
                         </span>
                       )}
                       {result?.latencyMs !== undefined && !isRunning && (
-                        <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                           {result.latencyMs.toLocaleString('fa-IR')} میلی‌ثانیه
                         </span>
                       )}
@@ -317,7 +317,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({ onNotify }) 
                     </div>
                   )}
                   {result.detailsFa && result.detailsFa.length > 0 && (
-                    <ul className="flex flex-col gap-0.5 text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant pr-3 list-disc">
+                    <ul className="flex flex-col gap-0.5 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant pr-3 list-disc">
                       {result.detailsFa.map((line, idx) => (
                         <li key={idx}>{line}</li>
                       ))}

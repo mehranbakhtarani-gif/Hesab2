@@ -33,10 +33,36 @@ interface SyncDevicePanelProps {
   onNotify?: (msg: string) => void;
 }
 
-function StatusBadge({ status, offlineText }: { status: SyncBadgeStatus; offlineText?: string }) {
+function StatusBadge({
+  status,
+  offlineText,
+  unconfigured,
+  disabled,
+}: {
+  status: SyncBadgeStatus;
+  offlineText?: string;
+  unconfigured?: boolean;
+  disabled?: boolean;
+}) {
+  if (unconfigured) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+        تنظیم‌نشده
+      </span>
+    );
+  }
+  if (disabled) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-500/12 border border-slate-500/25 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+        غیرفعال
+      </span>
+    );
+  }
   if (status === 'syncing') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10.5px] font-bold text-sky-700 dark:text-sky-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-500/30 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-300">
         <RefreshCw className="w-3 h-3 animate-spin" />
         در حال همگام‌سازی
       </span>
@@ -44,7 +70,7 @@ function StatusBadge({ status, offlineText }: { status: SyncBadgeStatus; offline
   }
   if (status === 'online') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
         آنلاین
       </span>
@@ -52,14 +78,14 @@ function StatusBadge({ status, offlineText }: { status: SyncBadgeStatus; offline
   }
   if (status === 'error') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10.5px] font-bold text-rose-700 dark:text-rose-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
         <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-        خطا
+        خطای اتصال
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 border border-slate-500/30 px-2 py-0.5 text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 border border-slate-500/30 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
       <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
       {offlineText ?? 'آفلاین'}
     </span>
@@ -261,7 +287,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
   return (
     <div dir="rtl" className="flex flex-col gap-3 text-[12px]">
       {/* Device Identity Selector */}
-      <div className="p-4 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant space-y-2.5">
+      <div className="p-4 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="font-bold text-[13px]">هویت دستگاه و موتور همگام‌سازی بدون تعارض (HLC)</div>
@@ -290,7 +316,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
                 <DeviceIcon className="w-4 h-4 shrink-0" />
                 <div className="min-w-0">
                   <div className="font-bold text-[12px] truncate">{dev.labelFa}</div>
-                  <div className="text-[10px] text-light-on-surface-variant truncate">{dev.id}</div>
+                  <div className="text-[11px] text-light-on-surface-variant truncate">{dev.id}</div>
                 </div>
               </button>
             );
@@ -327,7 +353,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
         </div>
 
         {snapshot.localBackup.lastMessage && (
-          <div className="text-[10.5px] rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 text-amber-900 dark:text-amber-200">
+          <div className="text-[11px] rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 text-amber-900 dark:text-amber-200">
             {snapshot.localBackup.lastMessage}
           </div>
         )}
@@ -408,8 +434,12 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
             <span>حالت B: همگام‌سازی ابری Supabase</span>
           </div>
           <div className="flex items-center gap-2">
-            <StatusBadge status={snapshot.supabase.status} />
-            <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+            <StatusBadge
+              status={snapshot.supabase.status}
+              unconfigured={!snapshot.supabase.configured}
+              disabled={snapshot.supabase.configured && !snapshot.modes.supabaseEnabled}
+            />
+            <label className="inline-flex items-center gap-1.5 text-[11.5px] cursor-pointer">
               <input
                 type="checkbox"
                 checked={snapshot.modes.supabaseEnabled}
@@ -420,9 +450,15 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {!snapshot.supabase.configured && (
+          <div className="text-[11.5px] rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-amber-800 dark:text-amber-200 leading-relaxed">
+            هنوز آدرس و کلید عمومی Supabase روی این دستگاه ذخیره نشده است. مقدارها را وارد کرده و روی «ذخیره و تست اتصال» بزنید (تا آن زمان برنامه به‌صورت کاملاً محلی ذخیره می‌شود).
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <label className="flex flex-col gap-1">
-            <span className="text-[10.5px] font-semibold text-light-on-surface-variant">
+            <span className="text-[11.5px] font-semibold text-light-on-surface-variant">
               Project URL (با https:// — نه postgresql://)
             </span>
             <input
@@ -431,11 +467,11 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
               value={supaUrl}
               onChange={(e) => setSupaUrl(e.target.value)}
               placeholder="https://xxxx.supabase.co"
-              className="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-2 text-[11px] font-mono"
+              className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2.5 py-2 text-[12px] font-mono"
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[10.5px] font-semibold text-light-on-surface-variant">
+            <span className="text-[11.5px] font-semibold text-light-on-surface-variant">
               Anon / Publishable Key (نه کلید Secret)
             </span>
             <input
@@ -444,14 +480,14 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
               value={supaKey}
               onChange={(e) => setSupaKey(e.target.value)}
               placeholder={snapshot.supabase.configured ? 'کلید ذخیره شده (تغییر اختیاری)' : 'sb_publishable_... یا eyJ...'}
-              className="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-2 text-[11px] font-mono"
+              className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2.5 py-2 text-[12px] font-mono"
             />
           </label>
         </div>
 
         {supaFeedback && (
           <div
-            className={`text-[10.5px] rounded-lg border px-2.5 py-2 leading-relaxed ${
+            className={`text-[11px] rounded-lg border px-2.5 py-2 leading-relaxed ${
               supaFeedback.ok
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
                 : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
@@ -462,7 +498,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
         )}
 
         {!supaFeedback && snapshot.supabase.lastError && (
-          <div className="text-[10.5px] rounded-lg bg-rose-500/10 border border-rose-500/25 px-2.5 py-1.5 text-rose-700 dark:text-rose-300 leading-relaxed">
+          <div className="text-[11px] rounded-lg bg-rose-500/10 border border-rose-500/25 px-2.5 py-1.5 text-rose-700 dark:text-rose-300 leading-relaxed">
             {snapshot.supabase.lastError}
           </div>
         )}
@@ -528,7 +564,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
             dir="ltr"
             rows={10}
             value={SUPABASE_SYNC_SCHEMA_SQL}
-            className="w-full rounded-lg border border-light-outline-variant bg-slate-950 text-slate-100 p-2.5 text-[10px] font-mono"
+            className="w-full rounded-lg border border-light-outline-variant bg-slate-950 text-slate-100 p-2.5 text-[11px] font-mono"
           />
         )}
 
@@ -544,7 +580,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
                 type="button"
                 disabled={!snapshot.supabase.configured || !snapshot.isNavigatorOnline || cloudBackupBusy}
                 onClick={() => void handleRefreshCloudBackups(false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-light-outline-variant text-[10.5px] font-semibold hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-light-outline-variant text-[11px] font-semibold hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw className={`w-3 h-3 ${cloudBackupBusy ? 'animate-spin' : ''}`} />
                 بروزرسانی لیست
@@ -553,7 +589,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
                 type="button"
                 disabled={!snapshot.deviceSelected || !snapshot.supabase.configured || !snapshot.isNavigatorOnline || cloudBackupBusy}
                 onClick={() => void handleSaveCloudBackup()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 text-white text-[10.5px] font-semibold hover:bg-sky-800 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 text-white text-[11px] font-semibold hover:bg-sky-800 disabled:opacity-50 cursor-pointer"
               >
                 <HardDriveDownload className="w-3 h-3" />
                 ذخیره بکاپ ابری الان
@@ -563,7 +599,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
 
           {cloudBackupFeedback && (
             <div
-              className={`text-[10.5px] rounded-lg border px-2.5 py-1.5 leading-relaxed ${
+              className={`text-[11px] rounded-lg border px-2.5 py-1.5 leading-relaxed ${
                 cloudBackupFeedback.ok
                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
                   : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
@@ -574,7 +610,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
           )}
 
           {cloudBackups.length === 0 ? (
-            <div className="text-[10.5px] text-light-on-surface-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 rounded-lg px-2.5 py-2">
+            <div className="text-[11px] text-light-on-surface-variant bg-light-surface-container-low/28 dark:bg-dark-surface-container/28 rounded-lg px-2.5 py-2">
               هنوز بکاپ ابری ثبت نشده است. با هر ذخیره جدید، سیستم به‌صورت خودکار فقط {MAX_SUPABASE_BACKUPS} نسخه آخر را نگه می‌دارد تا حافظه Supabase پر نشود.
             </div>
           ) : (
@@ -592,18 +628,18 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
                 return (
                   <div
                     key={bk.id}
-                    className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border border-light-outline-variant/70 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 text-[10.5px]"
+                    className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border border-light-outline-variant/70 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 text-[11px]"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="font-bold flex items-center gap-1.5">
                         <span>{bk.label}</span>
                         {idx === 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9.5px]">
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10.5px]">
                             جدیدترین
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-light-on-surface-variant">
+                      <div className="text-[11px] text-light-on-surface-variant">
                         {devLabel} · {dateLabel} · {kb} KB · {bk.recordsCount} رکورد · {bk.operationsCount} عملیات
                       </div>
                     </div>

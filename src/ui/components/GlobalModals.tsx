@@ -9,9 +9,13 @@ import {
 import {
   hashOperatorPin,
   matchBankTransactionsToLedger,
-  parseBankStatementRows,
 } from '../../core/domain/accountingCore';
-import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../../core/services/exportUtils';
+import {
+  downloadCsvFile,
+  exportBulkImportTemplateXlsx,
+  parseSpreadsheetOrCsvRows,
+} from '../../core/services/exportUtils';
+import { parseHolooBankTxRows } from '../../core/services/holooExcelImport';
 import { detectDuplicateJournal } from '../../core/services/enterpriseEngines';
 import {
   AccountNode,
@@ -26,6 +30,7 @@ import {
   RbacOperatorRecord,
   VoucherType,
 } from '../../core/domain/types';
+import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
 
 /* 1. Quick Search Modal (Ctrl/Cmd + K) */
 const QUICK_MODULE_SHORTCUTS: { tab: NavTab; label: string; keywords: string; icon: string }[] = [
@@ -175,7 +180,7 @@ export const QuickSearchModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="bh-tab-chip text-[10.5px] font-mono px-2 py-1 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant shrink-0 cursor-pointer"
+            className="bh-tab-chip text-[11px] font-mono px-2 py-1 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant shrink-0 cursor-pointer"
           >
             ESC
           </button>
@@ -227,7 +232,7 @@ export const QuickSearchModal: React.FC<{
                             <Icon name={m.icon} className="w-[16px] h-[16px] shrink-0" aria-hidden="true" />
                             <span>{highlightSearchMatch(m.label, query)}</span>
                           </span>
-                          <span className="text-[10.5px] text-light-on-surface-variant shrink-0">رفتن به بخش</span>
+                          <span className="text-[11px] text-light-on-surface-variant shrink-0">رفتن به بخش</span>
                         </button>
                       );
                     })}
@@ -340,7 +345,7 @@ export const QuickSearchModal: React.FC<{
           )}
         </div>
 
-        <div className="hidden sm:flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant text-[10.5px] text-light-on-surface-variant">
+        <div className="hidden sm:flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant text-[11px] text-light-on-surface-variant">
           <div className="flex items-center gap-3">
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">↑↓</kbd> حرکت</span>
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> باز کردن</span>
@@ -753,13 +758,13 @@ export const NewJournalModal: React.FC<{
                   : 'ثبت سند حسابداری مرکب (N آرتیکل متوازن)'}
               </h2>
               {isDirty && (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[11px] font-bold">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
                   تغییرات ذخیره‌نشده
                 </span>
               )}
             </div>
-            <span className="text-[10.5px] text-light-on-surface-variant">
+            <span className="text-[11px] text-light-on-surface-variant">
               توازن هوشمند: <kbd dir="ltr" className="font-mono">F9</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
               {!editJournal ? (
                 <>
@@ -941,7 +946,7 @@ export const NewJournalModal: React.FC<{
             <div className="flex items-center gap-2">
               <span className="font-bold text-[12px]">ردیف‌های آرتیکل سند ({toPersianDigits(lines.length)} سطر)</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                   isBalanced
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                     : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
@@ -1034,33 +1039,29 @@ export const NewJournalModal: React.FC<{
                       />
                     </td>
                     <td className="py-1.5 px-1.5">
-                      <input
-                        type="number"
-                        min={0}
+                      <AmountInput
                         value={line.debit}
-                        onChange={(e) => {
-                          const val = e.target.value;
+                        onValueChange={(val) => {
                           updateLine(idx, {
                             debit: val,
                             credit: Number(val) > 0 ? '0' : line.credit,
                           });
                         }}
-                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-end"
+                        ariaLabel={`بدهکار ردیف ${idx + 1}`}
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-end"
                       />
                     </td>
                     <td className="py-1.5 px-1.5">
-                      <input
-                        type="number"
-                        min={0}
+                      <AmountInput
                         value={line.credit}
-                        onChange={(e) => {
-                          const val = e.target.value;
+                        onValueChange={(val) => {
                           updateLine(idx, {
                             credit: val,
                             debit: Number(val) > 0 ? '0' : line.debit,
                           });
                         }}
-                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-end"
+                        ariaLabel={`بستانکار ردیف ${idx + 1}`}
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-end"
                       />
                     </td>
                     <td className="py-1.5 px-1 text-center">
@@ -1192,15 +1193,19 @@ export const BankReconcileModal: React.FC<{
     if (!file || !onImportBankTxs) return;
     try {
       const rows = await parseSpreadsheetOrCsvRows(file);
-      const parsed = parseBankStatementRows(rows);
-      if (parsed.length === 0) {
-        setImportMsg('ردیف معتبری در فایل صورتحساب پیدا نشد. قالب: تاریخ، بانک، شرح، نوع، مبلغ.');
+      const parsed = parseHolooBankTxRows(rows);
+      if (parsed.items.length === 0) {
+        setImportMsg('ردیف معتبری در فایل صورتحساب پیدا نشد. ستون‌های استاندارد: تاریخ، بانک، شرح، واریز/برداشت.');
         return;
       }
-      onImportBankTxs(parsed);
-      setImportMsg(`${toPersianDigits(parsed.length)} تراکنش از فایل «${file.name}» بارگذاری شد.`);
+      onImportBankTxs(parsed.items);
+      setImportMsg(
+        `${toPersianDigits(parsed.items.length)} تراکنش از فایل «${file.name}» بارگذاری شد.${
+          parsed.usedHeaderMapping ? ` (${parsed.matchedColumns.join(' · ')})` : ''
+        }`
+      );
     } catch {
-      setImportMsg('خطا در خواندن فایل CSV/Excel. لطفاً فایل استاندارد UTF-8 یا XLSX انتخاب کنید.');
+      setImportMsg('خطا در خواندن فایل CSV/Excel. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.');
     }
   };
 
@@ -1228,6 +1233,14 @@ export const BankReconcileModal: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             {onImportBankTxs && (
               <>
+                <button
+                  type="button"
+                  onClick={() => void exportBulkImportTemplateXlsx('bank_txs')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Icon name="download" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  نمونه اکسل (.xlsx)
+                </button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1241,7 +1254,7 @@ export const BankReconcileModal: React.FC<{
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold hover:border-light-primary cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
-                  بارگذاری CSV/Excel
+                  بارگذاری Excel/CSV
                 </button>
               </>
             )}
@@ -1277,6 +1290,8 @@ export const BankReconcileModal: React.FC<{
 
         {onAddBankTx && (
           <form
+            data-enter-nav
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={(e) => {
               e.preventDefault();
               const amt = Number(txAmount) || 0;
@@ -1296,12 +1311,18 @@ export const BankReconcileModal: React.FC<{
           >
             <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
             <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
-            <input type="number" dir="ltr" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-mono" />
+            <AmountInput
+              value={txAmount}
+              onValueChange={setTxAmount}
+              placeholder="مبلغ (ریال)"
+              ariaLabel="مبلغ تراکنش بانکی به ریال"
+              className="w-full sm:w-32 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant"
+            />
             <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
               <option value="واریز">واریز</option>
               <option value="برداشت">برداشت</option>
             </select>
-            <button type="submit" className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0">
+            <button type="submit" className="px-3 py-1 min-h-[36px] rounded bg-emerald-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0">
               + افزودن گردش بانکی
             </button>
           </form>
@@ -1322,7 +1343,7 @@ export const BankReconcileModal: React.FC<{
                     <div className="font-bold flex flex-wrap items-center gap-1.5">
                       <span>{bt.description}</span>
                       {!bt.reconciled && best && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
                           پیشنهاد: {best.refCode} ({toPersianDigits(best.score)}٪)
                         </span>
                       )}
@@ -1574,7 +1595,12 @@ export const SessionLockModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md no-print">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="قفل جلسه کاری"
+    >
       <form
         onSubmit={handleSubmit}
         className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-6 text-center flex flex-col gap-3 shadow-2xl"
@@ -1613,7 +1639,7 @@ export const SessionLockModal: React.FC<{
           />
         )}
         {err && <div className="text-[11px] text-light-primary font-semibold">{err}</div>}
-        <button type="submit" className="py-2 rounded-xl bg-light-primary text-white text-[13px] font-semibold cursor-pointer">
+        <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white text-[13px] font-semibold cursor-pointer">
           بازگشایی جلسه
         </button>
       </form>

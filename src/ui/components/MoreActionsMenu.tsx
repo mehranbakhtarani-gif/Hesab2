@@ -99,7 +99,7 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
               <span className="flex flex-col min-w-0 flex-1">
                 <span className="font-semibold truncate">{item.label}</span>
                 {item.description && (
-                  <span className="text-[10.5px] font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                  <span className="text-[11px] font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                     {item.description}
                   </span>
                 )}

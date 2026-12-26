@@ -78,7 +78,7 @@ export const AccountingActionPaletteModal: React.FC<{
               className="bh-search-input text-[12.5px] font-medium"
             />
           </div>
-          <kbd dir="ltr" className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono text-[10px] shrink-0">
+          <kbd dir="ltr" className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono text-[11px] shrink-0">
             ESC
           </kbd>
         </div>
@@ -108,7 +108,7 @@ export const AccountingActionPaletteModal: React.FC<{
                 >
                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant font-semibold shrink-0">
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant font-semibold shrink-0">
                         {item.category}
                       </span>
                       <span className="font-bold text-[12.5px]">{item.title}</span>
@@ -120,7 +120,7 @@ export const AccountingActionPaletteModal: React.FC<{
                   {item.shortcut && (
                     <kbd
                       dir="ltr"
-                      className="px-2 py-0.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10.5px] font-bold shrink-0"
+                      className="px-2 py-0.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px] font-bold shrink-0"
                     >
                       {item.shortcut}
                     </kbd>
@@ -221,7 +221,7 @@ export const OfflineSmartGuideDrawer: React.FC<{
             <Icon name={isOnline ? 'cloud_done' : 'cloud_off'} className="w-[18px] h-[18px]" />
             <span>{isOnline ? 'اتصال شبکه برقرار است' : 'حالت کار تمام‌آفلاین فعال است'}</span>
           </div>
-          <span className="text-[10.5px] font-mono">PWA Ready</span>
+          <span className="text-[11px] font-mono">PWA Ready</span>
         </div>
 
         <div className="space-y-2.5">
@@ -235,11 +235,11 @@ export const OfflineSmartGuideDrawer: React.FC<{
                   <Icon name={layer.icon} className="w-[17px] h-[17px] text-light-tertiary dark:text-dark-tertiary shrink-0" />
                   <span>{layer.title}</span>
                 </div>
-                <span className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[10px] font-semibold shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[11px] font-semibold shrink-0">
                   {layer.status}
                 </span>
               </div>
-              <p className="text-[11px] text-light-on-surface-variant leading-5">{layer.desc}</p>
+              <p className="text-[11.5px] text-light-on-surface-variant leading-5">{layer.desc}</p>
             </div>
           ))}
         </div>
@@ -251,7 +251,7 @@ export const OfflineSmartGuideDrawer: React.FC<{
               onClose();
               onOpenQueueMonitor();
             }}
-            className="py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer flex items-center justify-center gap-1.5"
+            className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Icon name="sync_alt" className="w-[16px] h-[16px]" />
             <span>مدیریت صف آفلاین و تداخل‌ها</span>
@@ -263,7 +263,7 @@ export const OfflineSmartGuideDrawer: React.FC<{
                 onClose();
                 onOpenBackupSettings();
               }}
-              className="py-2 rounded-xl bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer"
+              className="min-h-[44px] md:min-h-[36px] py-2 rounded-xl bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer"
             >
               پشتیبان رمزنگاری‌شده
             </button>
@@ -273,7 +273,7 @@ export const OfflineSmartGuideDrawer: React.FC<{
                 onClose();
                 onOpenHealthMonitor();
               }}
-              className="py-2 rounded-xl bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer"
+              className="min-h-[44px] md:min-h-[36px] py-2 rounded-xl bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer"
             >
               سلامت حافظه دستگاه
             </button>
@@ -356,7 +356,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                         item.status === 'conflict'
                           ? 'bg-red-500/15 text-red-700 dark:text-red-300'
                           : item.status === 'pending'
@@ -421,7 +421,7 @@ export const SyncConflictResolutionModal: React.FC<{
         <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-[12.5px]">{item.title}</span>
-            <span className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-[10px]">
+            <span className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-[11px]">
               {item.module}
             </span>
           </div>
@@ -434,7 +434,7 @@ export const SyncConflictResolutionModal: React.FC<{
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-1">
                 <span className="font-bold text-indigo-800 dark:text-indigo-300">نسخه دستگاه فعلی (Local)</span>
-                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-500/20 font-semibold">پیشنهادی</span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-500/20 font-semibold">پیشنهادی</span>
               </div>
               <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/50 border border-indigo-500/20 text-[11px] leading-relaxed font-mono break-words">
                 {item.localVersion || item.payloadSummary}
@@ -446,7 +446,7 @@ export const SyncConflictResolutionModal: React.FC<{
                 onResolve(item.id, 'keep_local');
                 onClose();
               }}
-              className="w-full py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+              className="w-full min-h-[44px] md:min-h-[36px] py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
             >
               تایید و حفظ نسخه محلی
             </button>
@@ -455,7 +455,7 @@ export const SyncConflictResolutionModal: React.FC<{
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-1">
                 <span className="font-bold text-amber-800 dark:text-amber-300">نسخه همکار / شبکه (Remote)</span>
-                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-500/20 font-semibold">همتا</span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-500/20 font-semibold">همتا</span>
               </div>
               <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/50 border border-amber-500/20 text-[11px] leading-relaxed font-mono break-words">
                 {item.serverVersion || 'نسخه دریافت‌شده از گره همتا'}
@@ -467,13 +467,13 @@ export const SyncConflictResolutionModal: React.FC<{
                 onResolve(item.id, 'keep_server');
                 onClose();
               }}
-              className="w-full py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
+              className="w-full min-h-[44px] md:min-h-[36px] py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
             >
               جایگزینی با نسخه همکار
             </button>
           </div>
         </div>
-        <p className="text-[10.5px] text-light-on-surface-variant text-center">
+        <p className="text-[11px] text-light-on-surface-variant text-center">
           پس از انتخاب نسخه نهایی، رخداد رفع تداخل به‌صورت خودکار در گزارش ممیزی (Audit Log) ثبت می‌شود.
         </p>
       </div>
@@ -531,7 +531,7 @@ export const TableColumnCustomizer: React.FC<{
             <button
               type="button"
               onClick={onResetDefaults}
-              className="text-[10px] text-light-tertiary hover:underline cursor-pointer"
+              className="text-[11px] text-light-tertiary hover:underline cursor-pointer"
             >
               پیش‌فرض
             </button>

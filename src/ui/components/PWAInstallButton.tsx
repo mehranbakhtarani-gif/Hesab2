@@ -39,7 +39,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           type="button"
           onClick={() => setShowIOSGuide(true)}
           title="راهنمای نصب روی آیفون و آیپد"
-          className={`inline-flex items-center justify-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low/80 px-2.5 py-1.5 text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high/70 cursor-pointer shrink-0 ${className}`}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-low/38 backdrop-blur-md px-2.5 py-1.5 text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high/50 cursor-pointer shrink-0 ${className}`}
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
           {!compact && <span>نصب روی iOS</span>}

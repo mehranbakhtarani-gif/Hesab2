@@ -2,25 +2,30 @@ import {
   BankLoanRecord,
   BankTransaction,
   BomFormulaRecord,
+  CashAccountRecord,
   ChequeItem,
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
   FifoCostLayer,
   FixedAsset,
+  FreshStoreSetupInput,
   ImportDossier,
   InventoryItem,
+  InvoiceInitialSettlement,
   InvoiceRecord,
   JournalEntry,
   LedgerStatus,
   MonthlyAnalyticsPoint,
   NavTab,
   PartyRecord,
+  SimpleCashflowEntryInput,
   TrialBalanceRow,
   WarehouseMovement,
 } from './types';
 import {
   formatCompactRial,
+  formatMoney,
   getTodayShamsi,
   INITIAL_JOURNAL_ENTRIES,
   INITIAL_TRIAL_BALANCE,
@@ -684,6 +689,136 @@ export function buildInvoiceSettlementJournal(params: {
     status: 'قطعی',
     reference: invoice.invoiceNumber,
     lineItems: lines,
+  };
+}
+
+export interface PreparedInvoiceIssueResult {
+  finalInvoice: InvoiceRecord;
+  autoJournal: JournalEntry | null;
+  settlementJournal: JournalEntry | null;
+  newCheque: ChequeItem | null;
+  paidCashIrr: number;
+  paidBankIrr: number;
+  paidChequeIrr: number;
+}
+
+export function prepareInvoiceIssueWithSettlement(params: {
+  invoice: InvoiceRecord;
+  initialSettlement?: InvoiceInitialSettlement;
+  autoJournalDocNumber: string;
+  settlementJournalDocNumber: string;
+  totalCogsIrr?: number;
+}): PreparedInvoiceIssueResult {
+  const {
+    invoice,
+    initialSettlement,
+    autoJournalDocNumber,
+    settlementJournalDocNumber,
+    totalCogsIrr = 0,
+  } = params;
+
+  const isSettleable =
+    invoice.invoiceType !== 'proforma' &&
+    invoice.invoiceType !== 'waste' &&
+    !invoice.isReserved &&
+    invoice.status !== 'پیش‌نویس';
+
+  const hasSplitInput = Boolean(
+    isSettleable &&
+      initialSettlement &&
+      (initialSettlement.cashIrr > 0 ||
+        initialSettlement.bankIrr > 0 ||
+        initialSettlement.chequeIrr > 0)
+  );
+
+  if (!hasSplitInput || !initialSettlement) {
+    const autoJournal = buildInvoiceAutoJournal({
+      invoice,
+      docNumber: autoJournalDocNumber,
+      totalCogsIrr,
+    });
+    return {
+      finalInvoice: invoice,
+      autoJournal,
+      settlementJournal: null,
+      newCheque: null,
+      paidCashIrr: 0,
+      paidBankIrr: 0,
+      paidChequeIrr: 0,
+    };
+  }
+
+  const maxAmount = Math.max(0, Math.round(invoice.amount));
+  const paidCashIrr = Math.min(maxAmount, Math.max(0, Math.round(initialSettlement.cashIrr || 0)));
+  const paidBankIrr = Math.min(
+    Math.max(0, maxAmount - paidCashIrr),
+    Math.max(0, Math.round(initialSettlement.bankIrr || 0))
+  );
+  const paidChequeIrr = Math.min(
+    Math.max(0, maxAmount - paidCashIrr - paidBankIrr),
+    Math.max(0, Math.round(initialSettlement.chequeIrr || 0))
+  );
+  const paidTotal = paidCashIrr + paidBankIrr + paidChequeIrr;
+  const creditAmount = Math.max(0, maxAmount - paidTotal);
+
+  const paymentParts: string[] = [];
+  if (paidCashIrr > 0) paymentParts.push('نقد');
+  if (paidBankIrr > 0) paymentParts.push('کارتخوان/بانک');
+  if (paidChequeIrr > 0) paymentParts.push('چک');
+  if (creditAmount > 0) paymentParts.push('مانده نسیه');
+
+  const finalInvoice: InvoiceRecord = {
+    ...invoice,
+    paidAmount: paidTotal,
+    creditAmount,
+    status: creditAmount === 0 ? 'تسویه شده' : 'تایید شده',
+    paymentTerms:
+      paymentParts.length > 0 ? paymentParts.join(' + ') : invoice.paymentTerms,
+  };
+
+  // Book accrual with paidAmount=0 so 10401/30101 carries gross obligation cleanly,
+  // then split-settle into 10101 (Cash), 10201 (Bank/POS), and 10301/30201 (Cheque) without double-counting.
+  const autoJournal = buildInvoiceAutoJournal({
+    invoice: { ...finalInvoice, paidAmount: 0, creditAmount: maxAmount },
+    docNumber: autoJournalDocNumber,
+    totalCogsIrr,
+  });
+
+  const settlementJournal = buildInvoiceSettlementJournal({
+    invoice: finalInvoice,
+    cashIrr: paidCashIrr,
+    bankIrr: paidBankIrr,
+    chequeIrr: paidChequeIrr,
+    docNumber: settlementJournalDocNumber,
+  });
+
+  const isOutgoingCheque =
+    finalInvoice.invoiceType === 'purchase' || finalInvoice.invoiceType === 'sale_return';
+  const newCheque: ChequeItem | null =
+    paidChequeIrr > 0
+      ? {
+          id: `chk-inv-${finalInvoice.id}-${Date.now()}`,
+          chequeNumber:
+            initialSettlement.chequeNumber?.trim() ||
+            `CHK-${String(Date.now()).slice(-5)}`,
+          sayadiId: `1404${String(100000000000 + (Date.now() % 899999999999)).slice(0, 12)}`,
+          party: finalInvoice.partyName,
+          bank: initialSettlement.chequeBank?.trim() || 'بانک ملت',
+          dueDate: initialSettlement.chequeDueDate?.trim() || finalInvoice.dueDate || getTodayShamsi(),
+          amount: paidChequeIrr,
+          type: isOutgoingCheque ? 'پرداختنی' : 'دریافتنی',
+          status: isOutgoingCheque ? 'در جریان' : 'نزد صندوق',
+        }
+      : null;
+
+  return {
+    finalInvoice,
+    autoJournal,
+    settlementJournal,
+    newCheque,
+    paidCashIrr,
+    paidBankIrr,
+    paidChequeIrr,
   };
 }
 
@@ -3538,3 +3673,414 @@ export function buildAssetDisposalJournal(params: {
     },
   };
 }
+
+/* ============================================================================
+ * SIMPLE DAILY CASHFLOW (RECEIPT / PAYMENT / SHOP EXPENSE) & FRESH STORE SETUP
+ * ============================================================================ */
+
+export interface ShopExpenseCategory {
+  code: string;
+  title: string;
+}
+
+export const SHOP_EXPENSE_CATEGORIES: readonly ShopExpenseCategory[] = [
+  { code: '70401', title: 'اجاره و شارژ مغازه / انبار' },
+  { code: '70201', title: 'کرایه حمل، پیک و باربری' },
+  { code: '70101', title: 'حقوق و دستمزد روزمزد' },
+  { code: '70301', title: 'قبوض آب، برق، گاز و اینترنت' },
+  { code: '70501', title: 'پذیرایی و ملزومات مصرفی' },
+  { code: '70901', title: 'تعمیرات، بسته‌بندی و سایر هزینه‌ها' },
+];
+
+export interface SimpleCashflowEntryResult {
+  journal: JournalEntry;
+  newCheque?: ChequeItem;
+  newBankTx?: BankTransaction;
+  updatedInvoices: InvoiceRecord[];
+  settledInvoiceNumbers: string[];
+}
+
+export function buildSimpleCashflowEntry(params: {
+  input: SimpleCashflowEntryInput;
+  docNumber: string;
+  invoices: InvoiceRecord[];
+}): SimpleCashflowEntryResult {
+  const { input, docNumber, invoices } = params;
+  const amountIrr = Math.max(0, Math.round(input.amountIrr || 0));
+  if (amountIrr <= 0) {
+    throw new Error('مبلغ تراکنش باید بزرگ‌تر از صفر باشد.');
+  }
+
+  const dateStr = (input.date || getTodayShamsi()).trim();
+  const cleanNote = (input.note || '').trim();
+  const partyName = (input.partyName || '').trim();
+  const bankTitle = (input.bankTitle || 'بانک ملت — جاری').trim();
+
+  const effectiveChannel =
+    input.kind === 'shop_expense' && input.channel === 'cheque' ? 'bank' : input.channel;
+
+  const treasuryAccountCode =
+    effectiveChannel === 'cash'
+      ? '10101'
+      : effectiveChannel === 'bank'
+      ? '10201'
+      : input.kind === 'receipt_from_party'
+      ? '10301'
+      : '30201';
+
+  const treasuryAccountName =
+    effectiveChannel === 'cash'
+      ? 'صندوق مرکزی'
+      : effectiveChannel === 'bank'
+      ? bankTitle
+      : input.kind === 'receipt_from_party'
+      ? 'اسناد دریافتنی (چک صیادی)'
+      : 'اسناد پرداختنی (چک‌های صادره)';
+
+  let journalDesc = '';
+  let voucherType: JournalEntry['voucherType'] = 'خزانه‌داری';
+  let mainAccountCode = treasuryAccountCode;
+  let mainAccountName = treasuryAccountName;
+  const rawLines: NonNullable<JournalEntry['lineItems']> = [];
+
+  if (input.kind === 'receipt_from_party') {
+    const resolvedParty = partyName || 'مشتری مغازه';
+    journalDesc =
+      cleanNote ||
+      `دریافت ${
+        effectiveChannel === 'cash' ? 'نقدی' : effectiveChannel === 'bank' ? 'کارتخوان/واریز' : 'چک'
+      } از ${resolvedParty}`;
+    rawLines.push(
+      {
+        accountCode: treasuryAccountCode,
+        accountName: treasuryAccountName,
+        description: journalDesc,
+        partyName: resolvedParty,
+        debit: amountIrr,
+        credit: 0,
+      },
+      {
+        accountCode: '10401',
+        accountName: 'حساب‌های دریافتنی تجاری',
+        description: `بستانکاری بابت دریافت از ${resolvedParty}`,
+        partyName: resolvedParty,
+        debit: 0,
+        credit: amountIrr,
+      }
+    );
+  } else if (input.kind === 'payment_to_party') {
+    const resolvedParty = partyName || 'تأمین‌کننده / طرف‌حساب';
+    journalDesc =
+      cleanNote ||
+      `پرداخت ${
+        effectiveChannel === 'cash' ? 'نقدی' : effectiveChannel === 'bank' ? 'کارت به کارت/حواله' : 'چک'
+      } به ${resolvedParty}`;
+    rawLines.push(
+      {
+        accountCode: '30101',
+        accountName: 'حساب‌های پرداختنی تجاری',
+        description: `بدهکاری بابت پرداخت به ${resolvedParty}`,
+        partyName: resolvedParty,
+        debit: amountIrr,
+        credit: 0,
+      },
+      {
+        accountCode: treasuryAccountCode,
+        accountName: treasuryAccountName,
+        description: journalDesc,
+        partyName: resolvedParty,
+        debit: 0,
+        credit: amountIrr,
+      }
+    );
+  } else {
+    voucherType = 'عمومی';
+    const catCode = input.expenseCategoryCode || SHOP_EXPENSE_CATEGORIES[0].code;
+    const catTitle =
+      input.expenseCategoryTitle ||
+      SHOP_EXPENSE_CATEGORIES.find((c) => c.code === catCode)?.title ||
+      'هزینه‌های جاری مغازه';
+    mainAccountCode = catCode;
+    mainAccountName = catTitle;
+    journalDesc = cleanNote ? `${catTitle} — ${cleanNote}` : catTitle;
+    rawLines.push(
+      {
+        accountCode: catCode,
+        accountName: catTitle,
+        description: journalDesc,
+        partyName: partyName || undefined,
+        debit: amountIrr,
+        credit: 0,
+      },
+      {
+        accountCode: treasuryAccountCode,
+        accountName: treasuryAccountName,
+        description: `پرداخت ${effectiveChannel === 'cash' ? 'نقدی از صندوق' : 'از حساب بانکی'} بابت ${catTitle}`,
+        debit: 0,
+        credit: amountIrr,
+      }
+    );
+  }
+
+  const { lines, total } = normalizeBalancedLines(rawLines);
+  const journal: JournalEntry = {
+    id: `j-cf-${Date.now()}`,
+    docNumber,
+    date: dateStr,
+    description: journalDesc,
+    accountCode: mainAccountCode,
+    accountName: mainAccountName,
+    partyName: partyName || undefined,
+    voucherType,
+    debit: total,
+    credit: total,
+    status: 'قطعی',
+    lineItems: lines,
+  };
+
+  let newCheque: ChequeItem | undefined;
+  if (effectiveChannel === 'cheque' && (input.kind === 'receipt_from_party' || input.kind === 'payment_to_party')) {
+    const chkNo = (input.chequeNumber || '').trim() || `CHK-${String(Date.now()).slice(-5)}`;
+    newCheque = {
+      id: `chk-cf-${Date.now()}`,
+      chequeNumber: chkNo,
+      sayadiId: normalizeDigitsToAscii(chkNo).length >= 16 ? normalizeDigitsToAscii(chkNo) : undefined,
+      party: partyName || 'طرف‌حساب',
+      bank: (input.chequeBank || 'بانک ملت').trim(),
+      issueDate: dateStr,
+      dueDate: (input.chequeDueDate || dateStr).trim(),
+      reason: journalDesc,
+      amount: amountIrr,
+      type: input.kind === 'receipt_from_party' ? 'دریافتنی' : 'پرداختنی',
+      status: 'نزد صندوق',
+    };
+  }
+
+  let newBankTx: BankTransaction | undefined;
+  if (effectiveChannel === 'bank') {
+    newBankTx = {
+      id: `btx-cf-${Date.now()}`,
+      date: dateStr,
+      bankName: bankTitle,
+      description: journalDesc,
+      amount: amountIrr,
+      type: input.kind === 'receipt_from_party' ? 'واریز' : 'برداشت',
+      reconciled: true,
+      matchedDocNumber: docNumber,
+    };
+  }
+
+  const settledInvoiceNumbers: string[] = [];
+  let updatedInvoices = invoices;
+  if (
+    input.autoSettleOpenInvoices &&
+    partyName &&
+    (input.kind === 'receipt_from_party' || input.kind === 'payment_to_party')
+  ) {
+    const normParty = normalizeFuzzyText(partyName);
+    let remainingIrr = amountIrr;
+    const targetTypes: InvoiceRecord['invoiceType'][] =
+      input.kind === 'receipt_from_party'
+        ? ['sale', 'purchase_return']
+        : ['purchase', 'sale_return'];
+
+    updatedInvoices = invoices.map((inv) => {
+      if (
+        remainingIrr <= 0 ||
+        !targetTypes.includes(inv.invoiceType) ||
+        inv.status === 'ابطال‌شده' ||
+        inv.status === 'تسویه شده' ||
+        inv.creditAmount <= 0
+      ) {
+        return inv;
+      }
+      if (normalizeFuzzyText(inv.partyName) !== normParty) {
+        return inv;
+      }
+      const applyIrr = Math.min(remainingIrr, inv.creditAmount);
+      remainingIrr -= applyIrr;
+      const nextPaid = inv.paidAmount + applyIrr;
+      const nextCredit = Math.max(0, inv.amount - nextPaid);
+      settledInvoiceNumbers.push(inv.invoiceNumber);
+      return {
+        ...inv,
+        paidAmount: nextPaid,
+        creditAmount: nextCredit,
+        status: nextCredit === 0 ? 'تسویه شده' : 'تایید شده',
+      };
+    });
+  }
+
+  return {
+    journal,
+    newCheque,
+    newBankTx,
+    updatedInvoices,
+    settledInvoiceNumbers,
+  };
+}
+
+export interface FreshStoreOpeningResult {
+  openingJournal: JournalEntry | null;
+  cashAccounts: CashAccountRecord[];
+  keptInventory: InventoryItem[];
+  keptParties: PartyRecord[];
+}
+
+export function buildFreshStoreOpeningData(params: {
+  setup: FreshStoreSetupInput;
+  existingInventory: InventoryItem[];
+  existingParties: PartyRecord[];
+  date?: string;
+}): FreshStoreOpeningResult {
+  const { setup, existingInventory, existingParties, date } = params;
+  const effectiveDate = (date || `${normalizeDigitsToAscii(setup.fiscalYear) || '1404'}/01/01`).trim();
+
+  const cashIrr = Math.max(0, Math.round(setup.cashOpeningIrr || 0));
+  const bankIrr = Math.max(0, Math.round(setup.bankOpeningIrr || 0));
+  const posIrr = Math.max(0, Math.round(setup.posOpeningIrr || 0));
+
+  const cashAccounts: CashAccountRecord[] = [
+    {
+      id: 'ca-cash-main',
+      code: '10101',
+      title: 'صندوق مرکزی فروشگاه',
+      kind: 'cashbox',
+      openingBalanceIrr: cashIrr,
+      active: true,
+    },
+    {
+      id: 'ca-bank-main',
+      code: '10201',
+      title: 'حساب بانکی اصلی فروشگاه',
+      kind: 'bank',
+      bankName: 'بانک اصلی',
+      openingBalanceIrr: bankIrr,
+      active: true,
+    },
+    {
+      id: 'ca-pos-shop',
+      code: '10202',
+      title: 'کارت‌خوان پیشخوان مغازه (POS)',
+      kind: 'pos',
+      bankName: 'پایانه فروش',
+      openingBalanceIrr: posIrr,
+      active: true,
+    },
+  ];
+
+  const keptInventory = setup.keepInventory ? existingInventory : [];
+  const keptParties = setup.keepParties ? existingParties : [];
+
+  const rawLines: NonNullable<JournalEntry['lineItems']> = [];
+  if (cashIrr > 0) {
+    rawLines.push({
+      accountCode: '10101',
+      accountName: 'صندوق مرکزی فروشگاه',
+      description: 'موجودی نقدی اول دوره صندوق',
+      debit: cashIrr,
+      credit: 0,
+    });
+  }
+  if (bankIrr > 0) {
+    rawLines.push({
+      accountCode: '10201',
+      accountName: 'حساب بانکی اصلی فروشگاه',
+      description: 'موجودی اول دوره حساب بانکی',
+      debit: bankIrr,
+      credit: 0,
+    });
+  }
+  if (posIrr > 0) {
+    rawLines.push({
+      accountCode: '10202',
+      accountName: 'کارت‌خوان پیشخوان مغازه (POS)',
+      description: 'مانده اول دوره کارت‌خوان',
+      debit: posIrr,
+      credit: 0,
+    });
+  }
+  for (const item of keptInventory) {
+    const val = Math.round(item.totalValue || item.qtyOnHand * item.fifoUnitCost || 0);
+    if (val > 0) {
+      rawLines.push({
+        accountCode: '10501',
+        accountName: 'موجودی کالا',
+        description: `موجودی اول دوره ${item.name} (${item.sku})`,
+        debit: val,
+        credit: 0,
+      });
+    }
+  }
+  for (const party of keptParties) {
+    const bal = Math.round(party.openingBalance || 0);
+    if (bal !== 0) {
+      rawLines.push({
+        accountCode: bal > 0 ? '10401' : '30101',
+        accountName: bal > 0 ? 'حساب‌های دریافتنی تجاری' : 'حساب‌های پرداختنی تجاری',
+        description: `مانده اول دوره ${party.name}`,
+        partyName: party.name,
+        debit: bal > 0 ? bal : 0,
+        credit: bal < 0 ? Math.abs(bal) : 0,
+      });
+    }
+  }
+
+  const diff = rawLines.reduce((s, l) => s + l.debit - l.credit, 0);
+  if (diff !== 0) {
+    rawLines.push({
+      accountCode: '50101',
+      accountName: 'سرمایه اول دوره',
+      description: 'تراز حساب سرمایه اول دوره مغازه',
+      debit: diff < 0 ? Math.abs(diff) : 0,
+      credit: diff > 0 ? diff : 0,
+    });
+  }
+
+  let openingJournal: JournalEntry | null = null;
+  if (rawLines.length > 0) {
+    const { lines, total } = normalizeBalancedLines(rawLines);
+    openingJournal = {
+      id: `j-fresh-open-${Date.now()}`,
+      docNumber: `OPEN-${normalizeDigitsToAscii(setup.fiscalYear) || '1404'}-001`,
+      date: effectiveDate,
+      description: `سند افتتاحیه شروع کار واقعی — ${setup.companyName.trim() || 'مغازه'}`,
+      accountCode: '50101',
+      accountName: 'سرمایه اول دوره',
+      costCenter: 'افتتاحیه',
+      voucherType: 'عمومی',
+      debit: total,
+      credit: total,
+      status: 'قطعی',
+      lineItems: lines,
+    };
+  }
+
+  return {
+    openingJournal,
+    cashAccounts,
+    keptInventory,
+    keptParties,
+  };
+}
+
+export function buildChequeReminderMessage(params: {
+  cheque: ChequeItem;
+  currencyUnit: CurrencyUnit;
+  companyName: string;
+}): string {
+  const { cheque, currencyUnit, companyName } = params;
+  const amountLabel = formatMoney(cheque.amount, currencyUnit);
+  const directionLabel = cheque.type === 'دریافتنی' ? 'در وجه' : 'به نام';
+  return [
+    `با سلام و احترام (${companyName})`,
+    `یادآوری سررسید چک ${cheque.type === 'دریافتنی' ? 'شما' : ''} به شماره ${toPersianDigits(cheque.chequeNumber)} (${cheque.bank})`,
+    `مبلغ: ${amountLabel}`,
+    `تاریخ سررسید: ${toPersianDigits(cheque.dueDate)} (${directionLabel} ${cheque.party})`,
+    cheque.sayadiId ? `شناسه صیادی: ${toPersianDigits(cheque.sayadiId)}` : '',
+    `با تشکر از همکاری شما`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+

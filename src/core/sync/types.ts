@@ -206,12 +206,14 @@ export interface P2pSyncResult {
 
 export interface SyncManagerSnapshot {
   initialized: boolean;
+  indexedDbReady: boolean;
   deviceId: SyncDeviceId | null;
   deviceSelected: boolean;
   hlc: HlcTimestamp | null;
   totalRecords: number;
   totalOperations: number;
   pendingSupabaseOps: number;
+  lastMutationAt: string | null;
   modes: SyncModeToggles;
   isNavigatorOnline: boolean;
   localBackup: {
@@ -230,6 +232,8 @@ export interface SyncManagerSnapshot {
     tableName: string;
     autoSync: boolean;
     lastSyncedAt: string | null;
+    lastCheckedAt: string | null;
+    latencyMs: number | null;
     lastError: string | null;
     retryCount: number;
   };

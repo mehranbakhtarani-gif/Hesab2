@@ -785,3 +785,51 @@ export interface UserPreferences {
   selectedLocalModelId?: string;
   permissions: RbacPermissions;
 }
+
+export interface InvoiceInitialSettlement {
+  cashIrr: number;
+  bankIrr: number;
+  chequeIrr: number;
+  chequeNumber?: string;
+  chequeBank?: string;
+  chequeDueDate?: string;
+}
+
+export type VoiceLaunchPageContext = 'overview' | 'invoices' | 'inventory' | 'reports';
+
+export interface VoiceAssistantLaunchRequest {
+  tab: 'chat' | 'voice';
+  context: VoiceLaunchPageContext;
+  autoListen: boolean;
+  nonce: number;
+}
+
+export type SimpleCashflowKind = 'receipt_from_party' | 'payment_to_party' | 'shop_expense';
+export type SimpleCashflowChannel = 'cash' | 'bank' | 'cheque';
+
+export interface SimpleCashflowEntryInput {
+  kind: SimpleCashflowKind;
+  channel: SimpleCashflowChannel;
+  amountIrr: number;
+  date: string;
+  partyName?: string;
+  expenseCategoryCode?: string;
+  expenseCategoryTitle?: string;
+  note?: string;
+  bankTitle?: string;
+  chequeNumber?: string;
+  chequeBank?: string;
+  chequeDueDate?: string;
+  autoSettleOpenInvoices?: boolean;
+}
+
+export interface FreshStoreSetupInput {
+  companyName: string;
+  fiscalYear: string;
+  currencyUnit: CurrencyUnit;
+  cashOpeningIrr: number;
+  bankOpeningIrr: number;
+  posOpeningIrr: number;
+  keepInventory: boolean;
+  keepParties: boolean;
+}

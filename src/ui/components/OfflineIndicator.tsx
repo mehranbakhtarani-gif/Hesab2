@@ -11,10 +11,10 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-20 lg:bottom-4 start-4 z-[80] inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-amber-600/95 px-3 py-1.5 text-[11px] font-bold text-white shadow-lg backdrop-blur-sm no-print"
+      className="fixed top-[68px] md:top-[74px] left-1/2 -translate-x-1/2 z-[55] inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-50/95 dark:bg-amber-950/90 px-3 py-1 text-[11px] font-semibold text-amber-900 dark:text-amber-200 shadow-sm backdrop-blur-sm no-print pointer-events-none"
     >
-      <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      <span>حالت آفلاین — تمام محاسبات و داده‌ها محلی ذخیره می‌شوند</span>
+      <WifiOff className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <span>حالت آفلاین — ذخیره محلی فعال است</span>
     </div>
   );
 };

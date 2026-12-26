@@ -65,6 +65,7 @@ interface DesktopSidebarProps {
   onQuickNewInvoice: () => void;
   onQuickNewJournal: () => void;
   onQuickReconcile: () => void;
+  onQuickCashflow?: () => void;
 }
 
 export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
@@ -83,6 +84,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   onQuickNewInvoice,
   onQuickNewJournal,
   onQuickReconcile,
+  onQuickCashflow,
 }) => {
   const [hovered, setHovered] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -219,10 +221,10 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             setQuickOpen(false);
           }
         }}
-        className={`sticky top-[78px] my-1 flex flex-col gap-2 rounded-2xl border border-white/80 dark:border-dark-outline-variant/65 glass-bento max-h-[calc(100vh-5.75rem)] transition-[width,background-color,box-shadow] duration-250 ease-out ${
+        className={`sticky top-[78px] my-1 flex flex-col gap-2 rounded-2xl border border-white/60 dark:border-dark-outline-variant/55 glass-bento max-h-[calc(100vh-5.75rem)] transition-[width,background-color,box-shadow] duration-250 ease-out ${
           !pinned && hovered
-            ? 'bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/78 shadow-2xl ring-1 ring-light-primary/15'
-            : 'bg-light-surface-container-lowest/62 dark:bg-dark-surface-container-lowest/56 shadow-lg'
+            ? 'bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 shadow-2xl ring-1 ring-light-primary/15'
+            : 'bg-light-surface-container-lowest/28 dark:bg-dark-surface-container-lowest/28 shadow-lg'
         } ${isExpanded ? 'w-[248px] p-2.5' : 'w-[60px] p-1.5'}`}
       >
         {/* Top Row: Quick Create Action + Pin Toggle */}
@@ -284,6 +286,19 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                   <Icon name="compare_arrows" className="w-[16px] h-[16px] text-emerald-600" />
                   <span>تطبیق بانکی فوری</span>
                 </button>
+                {onQuickCashflow && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickOpen(false);
+                      onQuickCashflow();
+                    }}
+                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-right cursor-pointer"
+                  >
+                    <Icon name="payments" className="w-[16px] h-[16px] text-amber-600" />
+                    <span>دریافت / پرداخت و هزینه ساده</span>
+                  </button>
+                )}
               </ViewportPopover>
             )}
           </div>
@@ -343,7 +358,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             {/* Pinned Favorites Section */}
             {isExpanded && visiblePinnedModules.length > 0 && (
               <div className="flex flex-col gap-0.5 pb-1.5 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                <div className="px-2 py-0.5 text-[10px] font-bold text-light-on-surface-variant flex items-center gap-1">
+                <div className="px-2 py-0.5 text-[11px] font-bold text-light-on-surface-variant flex items-center gap-1">
                   <Icon name="star" className="w-[12px] h-[12px] text-amber-500" aria-hidden="true" />
                   <span>سنجاق‌شده‌ها</span>
                 </div>
@@ -366,7 +381,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                         <Icon name={meta.icon} className="w-[16px] h-[16px] shrink-0" aria-hidden="true" />
                         <span className="truncate flex-1 text-right">{meta.label}</span>
                         {badge > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary text-[9.5px] font-bold tabular-nums shrink-0">
+                          <span className="px-1.5 py-0.5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary text-[10.5px] font-bold tabular-nums shrink-0">
                             {toPersianDigits(badge)}
                           </span>
                         )}
@@ -407,12 +422,12 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                       onClick={() =>
                         setExpandedGroups((prev) => ({ ...prev, [grp.id]: !prev[grp.id] }))
                       }
-                      className="flex items-center justify-between gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50 cursor-pointer"
+                      className="flex items-center justify-between gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50 cursor-pointer"
                     >
                       <span className="truncate">{grp.title}</span>
                       <span className="inline-flex items-center gap-1 shrink-0">
                         {!isOpen && grpBadge > 0 && (
-                          <span className="px-1.5 rounded-full bg-light-primary/15 text-light-primary text-[9.5px] tabular-nums">
+                          <span className="px-1.5 rounded-full bg-light-primary/15 text-light-primary text-[10.5px] tabular-nums">
                             {toPersianDigits(grpBadge)}
                           </span>
                         )}
@@ -461,7 +476,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                                   <span className="truncate flex-1 text-right">{meta.label}</span>
                                   {badge > 0 && (
                                     <span
-                                      className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold tabular-nums shrink-0 ${
+                                      className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${
                                         active
                                           ? 'bg-white/25 text-white'
                                           : 'bg-light-primary/12 text-light-primary dark:text-dark-primary'
@@ -517,7 +532,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             <button
               type="button"
               onClick={onToggleShowAllModules}
-              className="w-full px-2 py-1 rounded-lg text-[10.5px] font-semibold text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-1 cursor-pointer"
+              className="w-full px-2 py-1 rounded-lg text-[11px] font-semibold text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-1 cursor-pointer"
             >
               <span className="truncate">
                 {showAllModules ? 'نمایش همه ۱۶ ماژول' : `نمای ${USER_ROLE_LABELS[role]}`}

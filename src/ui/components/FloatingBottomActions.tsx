@@ -6,6 +6,7 @@ interface FloatingBottomActionsProps {
   onOpenNewInvoice: () => void;
   onOpenNewJournal: () => void;
   onOpenParties: () => void;
+  onOpenQuickCashflow?: () => void;
 }
 
 export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
@@ -13,6 +14,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
   onOpenNewInvoice,
   onOpenNewJournal,
   onOpenParties,
+  onOpenQuickCashflow,
 }) => {
   const [radialOpen, setRadialOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -39,7 +41,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
   return (
     <>
       {/* Bottom-Start: Radial Quick-Add Floating Menu (Mobile & Tablet only — desktop uses Sidebar / Ctrl+K) */}
-      <div className="lg:hidden fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom,0px))] start-3 sm:start-5 z-[65] no-print" ref={containerRef}>
+      <div className="lg:hidden fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] start-3 sm:start-5 z-[65] no-print" ref={containerRef}>
         {radialOpen && (
           <div className="absolute bottom-14 start-0 flex flex-col items-start gap-2 animate-dropdown-up">
             {/* Action 1: New Invoice */}
@@ -50,7 +52,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 onOpenNewInvoice();
               }}
               title="صدور فاکتور فروش جدید"
-              className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[11.5px] sm:text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-emerald-500 cursor-pointer transition-all"
+              className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-emerald-500 cursor-pointer transition-all"
             >
               <span className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow">
                 <Icon name="point_of_sale" className="w-[17px] h-[17px]" />
@@ -58,7 +60,25 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
               <span className="whitespace-nowrap">فاکتور فروش جدید</span>
             </button>
 
-            {/* Action 2: New Journal Entry */}
+            {/* Action 2: Simple Receipt / Payment / Expense */}
+            {onOpenQuickCashflow && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRadialOpen(false);
+                  onOpenQuickCashflow();
+                }}
+                title="ثبت دریافت، پرداخت یا هزینه ساده"
+                className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-amber-500 cursor-pointer transition-all"
+              >
+                <span className="w-8 h-8 rounded-full bg-amber-600 text-white flex items-center justify-center shrink-0 shadow">
+                  <Icon name="payments" className="w-[17px] h-[17px]" />
+                </span>
+                <span className="whitespace-nowrap">دریافت / پرداخت و هزینه</span>
+              </button>
+            )}
+
+            {/* Action 3: New Journal Entry */}
             <button
               type="button"
               onClick={() => {
@@ -66,7 +86,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 onOpenNewJournal();
               }}
               title="ثبت سند حسابداری جدید"
-              className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[11.5px] sm:text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-tertiary cursor-pointer transition-all"
+              className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-tertiary cursor-pointer transition-all"
             >
               <span className="w-8 h-8 rounded-full bg-light-tertiary text-white flex items-center justify-center shrink-0 shadow">
                 <Icon name="receipt_long" className="w-[17px] h-[17px]" />
@@ -74,7 +94,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
               <span className="whitespace-nowrap">ثبت سند حسابداری</span>
             </button>
 
-            {/* Action 3: New Party */}
+            {/* Action 4: New Party */}
             <button
               type="button"
               onClick={() => {
@@ -82,7 +102,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 onOpenParties();
               }}
               title="مدیریت طرف‌حساب‌ها"
-              className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[11.5px] sm:text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-indigo-500 cursor-pointer transition-all"
+              className="group inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/42 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-xl text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-indigo-500 cursor-pointer transition-all"
             >
               <span className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow">
                 <Icon name="person_add" className="w-[17px] h-[17px]" />
@@ -98,11 +118,11 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
           aria-expanded={radialOpen}
           aria-label="ثبت سند یا فاکتور جدید"
           title="ثبت سند و عملیات جدید"
-          className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-light-primary dark:bg-dark-primary-container text-white shadow-2xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer border border-white/30 ${
+          className={`w-12 h-12 rounded-full bg-light-primary dark:bg-dark-primary-container text-white shadow-2xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer border border-white/30 ${
             radialOpen ? 'rotate-45' : ''
           }`}
         >
-          <Icon name="add" className="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" aria-hidden="true" />
+          <Icon name="add" className="w-[24px] h-[24px]" aria-hidden="true" />
         </button>
       </div>
 

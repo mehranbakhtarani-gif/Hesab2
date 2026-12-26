@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import type { InvoiceRecord, JournalEntry, OfflineQueueItem } from '../core/domain/types';
+import type {
+  InvoiceRecord,
+  JournalEntry,
+  OfflineQueueItem,
+  SimpleCashflowKind,
+  VoiceAssistantLaunchRequest,
+} from '../core/domain/types';
 import type { SettingsTabKey } from '../ui/components/SettingsModal';
 
 export interface PrintTargetState {
@@ -10,6 +16,11 @@ export interface PrintTargetState {
 export function useOverlayState() {
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  const [voiceLaunchRequest, setVoiceLaunchRequest] = useState<VoiceAssistantLaunchRequest | null>(null);
+  const [encryptedBackupModalOpen, setEncryptedBackupModalOpen] = useState(false);
+  const [quickCashflowOpen, setQuickCashflowOpen] = useState(false);
+  const [quickCashflowInitialKind, setQuickCashflowInitialKind] = useState<SimpleCashflowKind>('receipt_from_party');
+  const [freshStoreWizardOpen, setFreshStoreWizardOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabKey>('profile');
   const [auditLogOpen, setAuditLogOpen] = useState(false);
@@ -41,6 +52,16 @@ export function useOverlayState() {
     setQuickSearchOpen,
     aiAssistantOpen,
     setAiAssistantOpen,
+    voiceLaunchRequest,
+    setVoiceLaunchRequest,
+    encryptedBackupModalOpen,
+    setEncryptedBackupModalOpen,
+    quickCashflowOpen,
+    setQuickCashflowOpen,
+    quickCashflowInitialKind,
+    setQuickCashflowInitialKind,
+    freshStoreWizardOpen,
+    setFreshStoreWizardOpen,
     settingsModalOpen,
     setSettingsModalOpen,
     settingsInitialTab,
@@ -89,3 +110,4 @@ export function useOverlayState() {
     setSendCustomerInvoice,
   };
 }
+

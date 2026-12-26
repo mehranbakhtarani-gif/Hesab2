@@ -24,6 +24,7 @@ import {
   RecurringVoucherRule,
   WarehouseSlipRecord,
 } from '../../core/domain/types';
+import { AmountInput, handleFormEnterKeyDown, KbdHint } from '../components/UiPrimitives';
 
 interface OperationsWorkspacesProps {
   mode: 'finance-ops' | 'warehouse-crm' | 'studio';
@@ -161,7 +162,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   if (mode === 'finance-ops') {
     return (
       <section className="flex flex-col gap-4" aria-label="عملیات مالی پیشرفته و خزانه">
-        <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
               عملیات مالی، تنخواه‌گردان، اسناد تکرارشونده و تسهیلات
@@ -196,7 +197,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
         {finTab === 'petty' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3">
               <div className="font-title text-[14px] font-bold">صندوق‌های تنخواه‌گردان فعال</div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {pettyCash.map((pc) => {
@@ -204,7 +205,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   return (
                     <div
                       key={pc.id}
-                      className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant space-y-2"
+                      className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -213,7 +214,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                             مسئول: {pc.custodianName} · معین {pc.accountCode}
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-bold text-[10.5px]">
+                        <span className="px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-bold text-[11px]">
                           {toPersianDigits(pct)}٪ مانده
                         </span>
                       </div>
@@ -229,7 +230,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 })}
               </div>
 
-              <div className="p-3 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant flex flex-wrap items-end gap-2">
+              <div className="p-3 rounded-xl bg-light-surface-container-low/28 dark:bg-dark-surface-container/28 border border-light-outline-variant flex flex-wrap items-end gap-2">
                 <label className="flex flex-col gap-1 flex-1 min-w-[160px]">
                   <span className="font-semibold">انتخاب تنخواه</span>
                   <select
@@ -242,13 +243,13 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 w-full sm:w-36">
+                <label className="flex flex-col gap-1 w-full sm:w-40">
                   <span className="font-semibold">مبلغ (ریال)</span>
-                  <input
-                    type="number"
+                  <AmountInput
                     value={pcActionAmt}
-                    onChange={(e) => setPcActionAmt(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                    onValueChange={setPcActionAmt}
+                    ariaLabel="مبلغ تنخواه به ریال"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
                   />
                 </label>
                 <label className="flex flex-col gap-1 flex-1 min-w-[160px]">
@@ -288,6 +289,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </div>
 
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!newPcTitle.trim() || !newPcCustodian.trim()) return;
@@ -304,7 +307,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 setNewPcTitle('');
                 setNewPcCustodian('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ تعریف تنخواه‌گردان جدید</div>
               <input
@@ -321,28 +324,30 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 placeholder="نام تنخواه‌دار مسئول..."
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
-              <input
-                type="number"
+              <AmountInput
                 value={newPcCeiling}
-                onChange={(e) => setNewPcCeiling(e.target.value)}
+                onValueChange={setNewPcCeiling}
+                showWords
                 placeholder="سقف تنخواه (ریال)"
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                ariaLabel="سقف تنخواه به ریال"
+                className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ایجاد صندوق تنخواه
               </button>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
 
         {finTab === 'recurring' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">قوانین اسناد تکرارشونده ماهانه</div>
               {recurringVouchers.map((rv) => (
                 <div
                   key={rv.id}
-                  className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
+                  className="p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
                 >
                   <div>
                     <div className="font-bold">{rv.title}</div>
@@ -373,6 +378,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!recTitle.trim()) return;
@@ -388,7 +395,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 });
                 setRecTitle('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ تعریف سند دوره‌ای جدید</div>
               <input
@@ -407,28 +414,30 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 placeholder="روز اجرا در ماه"
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
               />
-              <input
-                type="number"
+              <AmountInput
                 value={recAmt}
-                onChange={(e) => setRecAmt(e.target.value)}
+                onValueChange={setRecAmt}
+                showWords
                 placeholder="مبلغ هر دوره (ریال)"
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                ariaLabel="مبلغ سند تکرارشونده به ریال"
+                className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ذخیره زمان‌بند سند
               </button>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
 
         {finTab === 'loans' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">تسهیلات و وام‌های بانکی</div>
               {bankLoans.map((ln) => {
                 const progress = ln.totalInstallments > 0 ? Math.round((ln.paidInstallments / ln.totalInstallments) * 100) : 0;
                 return (
-                  <div key={ln.id} className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant space-y-2">
+                  <div key={ln.id} className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant space-y-2">
                     <div className="flex flex-wrap justify-between items-center gap-2">
                       <div>
                         <div className="font-bold">{ln.bankName} — قرارداد {ln.contractNumber}</div>
@@ -459,6 +468,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </div>
 
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!loanBank.trim()) return;
@@ -480,25 +491,33 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 setLoanBank('');
                 setLoanContract('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ ثبت تسهیلات بانکی جدید</div>
               <input type="text" value={loanBank} onChange={(e) => setLoanBank(e.target.value)} placeholder="نام بانک و شعبه..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={loanContract} onChange={(e) => setLoanContract(e.target.value)} placeholder="شماره قرارداد..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <input type="number" value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value)} placeholder="اصل وام (ریال)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <AmountInput
+                value={loanPrincipal}
+                onValueChange={setLoanPrincipal}
+                showWords
+                placeholder="اصل وام (ریال)"
+                ariaLabel="اصل مبلغ وام به ریال"
+                className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input type="number" value={loanRate} onChange={(e) => setLoanRate(e.target.value)} placeholder="نرخ سود ٪" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
                 <input type="number" value={loanCount} onChange={(e) => setLoanCount(e.target.value)} placeholder="تعداد اقساط" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ثبت قرارداد وام
               </button>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
 
         {finTab === 'fiscal' && (
-          <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-5 rounded-2xl space-y-3 text-[12px]">
+          <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-5 rounded-2xl space-y-3 text-[12px]">
             <div className="font-title text-[15px] font-bold">بستن حساب‌های موقت و انتقال واقعی به سال مالی جدید</div>
             <p className="text-light-on-surface-variant">
               سال مالی فعال فعلی: <strong>{toPersianDigits(company.fiscalYear)}</strong>. پیش از انتقال سال مالی، یک اسنپ‌شات خودکار ذخیره شده و تمام حساب‌های موقت درآمد (۶*) و هزینه (۷*) به حساب ۵۰۱۰۲ (سود و زیان انباشته) بسته شده و سند افتتاحیه ترازنامه (۱* تا ۵*) در سال جدید صادر می‌شود.
@@ -567,7 +586,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   if (mode === 'warehouse-crm') {
     return (
       <section className="flex flex-col gap-4" aria-label="تولید، لات رنگ، حواله‌ها و اقساط">
-        <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
               مدیریت لات رنگرزی، حواله‌های انبار، فرمول ساخت (BOM) و فروش اقساطی
@@ -602,10 +621,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
         {whTab === 'lots' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">لات‌های رنگرزی و شیدهای فعال</div>
               {dyeLots.map((dl) => (
-                <div key={dl.id} className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+                <div key={dl.id} className="p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <span className="w-8 h-8 rounded-xl border border-black/15 shrink-0" style={{ backgroundColor: dl.shadeHex }} />
                     <div>
@@ -630,19 +649,19 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     </select>
                     {dl.qualityStatus === 'نیازمند تکرار رنگ' && onPostDyeLotRework && (
                       dl.wasteJournalDocNumber ? (
-                        <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-mono font-semibold">
+                        <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-semibold">
                           سند {dl.wasteJournalDocNumber}
                         </span>
                       ) : (
                         <div className="flex items-center gap-1">
-                          <input
-                            type="number"
+                          <AmountInput
                             value={dyeReworkCostMap[dl.id] ?? String(dl.weightKg * 35_000)}
-                            onChange={(e) =>
-                              setDyeReworkCostMap((prev) => ({ ...prev, [dl.id]: e.target.value }))
+                            onValueChange={(val) =>
+                              setDyeReworkCostMap((prev) => ({ ...prev, [dl.id]: val }))
                             }
                             placeholder="هزینه تکرار (ریال)"
-                            className="w-28 px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px]"
+                            ariaLabel="هزینه تکرار رنگ به ریال"
+                            className="w-32 px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
                           />
                           <button
                             type="button"
@@ -653,7 +672,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                               );
                               onPostDyeLotRework(dl.id, cost);
                             }}
-                            className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+                            className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                           >
                             سند ضایعات رنگ
                           </button>
@@ -665,6 +684,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!lotCode.trim() || !lotShade.trim()) return;
@@ -683,7 +704,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 setLotCode('');
                 setLotShade('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ ثبت لات رنگرزی جدید</div>
               <input type="text" value={lotCode} onChange={(e) => setLotCode(e.target.value)} placeholder="کد لات (مثلاً DL-404-925)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -693,19 +714,20 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               </div>
               <input type="text" value={lotProduct} onChange={(e) => setLotProduct(e.target.value)} placeholder="نام نخ / کالا" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="number" value={lotWeight} onChange={(e) => setLotWeight(e.target.value)} placeholder="وزن کل (کیلوگرم)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ثبت لات و ارسال به QC
               </button>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
 
         {whTab === 'slips' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">حواله‌های خروج و برگه‌های امانی انبار</div>
               {warehouseSlips.map((sl) => (
-                <div key={sl.id} className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+                <div key={sl.id} className="p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-bold">
                       <span className="font-mono me-1.5">{sl.slipNumber}</span>
@@ -743,6 +765,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!slipParty.trim()) return;
@@ -766,7 +790,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 setSlipDriver('');
                 setSlipSku('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ صدور حواله / برگه امانی</div>
               <select value={slipType} onChange={(e) => setSlipType(e.target.value as WarehouseSlipRecord['slipType'])} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -791,20 +815,17 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <input type="text" value={slipParty} onChange={(e) => setSlipParty(e.target.value)} placeholder="نام طرف‌حساب..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="number" value={slipWeight} onChange={(e) => setSlipWeight(e.target.value)} placeholder="وزن کل (کیلوگرم)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={slipDriver} onChange={(e) => setSlipDriver(e.target.value)} placeholder="نام راننده و پلاک..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 {slipSku ? 'صدور حواله و به‌روزرسانی FIFO' : 'صدور حواله انبار'}
               </button>
-              <div className="hidden sm:block text-[10.5px] text-light-on-surface-variant text-center">
-                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
-                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
-              </div>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
 
         {whTab === 'bom' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">فرمول‌های ساخت و نرخ ضایعات تولید (BOM)</div>
               {bomFormulas.map((bm) => {
                 const batchesVal = Math.max(1, Number(bomRunBatches[bm.id] ?? '1') || 1);
@@ -817,7 +838,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   return sum + comp.qtyPerBatch * batchesVal * unitCost;
                 }, 0);
                 return (
-                  <div key={bm.id} className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant dark:border-dark-outline-variant space-y-2">
+                  <div key={bm.id} className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant dark:border-dark-outline-variant space-y-2">
                     <div className="flex flex-wrap justify-between gap-2 font-bold">
                       <span>
                         <span className="font-mono me-1.5">{bm.outputSku}</span>
@@ -836,7 +857,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                         return (
                           <span
                             key={idx}
-                            className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                            className={`px-2 py-0.5 rounded border text-[11px] ${
                               enough
                                 ? 'bg-white dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant'
                                 : 'bg-rose-500/10 border-rose-400/50 text-rose-700 dark:text-rose-300'
@@ -891,6 +912,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               })}
             </div>
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!bomName.trim()) return;
@@ -904,7 +927,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 });
                 setBomName('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ تعریف فرمول تولید جدید</div>
               <input type="text" value={bomName} onChange={(e) => setBomName(e.target.value)} placeholder="نام محصول خروجی..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
@@ -914,19 +937,20 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               </div>
               <input type="text" value={bomCompName} onChange={(e) => setBomCompName(e.target.value)} placeholder="ماده اولیه اصلی..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="number" value={bomCompQty} onChange={(e) => setBomCompQty(e.target.value)} placeholder="مقدار مصرف ماده اولیه" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ثبت فرمول BOM
               </button>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
 
         {whTab === 'installments' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
-            <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
+            <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">دفترچه فروش اقساطی مشتریان</div>
               {installments.map((ins) => (
-                <div key={ins.id} className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant flex flex-wrap justify-between items-center gap-2">
+                <div key={ins.id} className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant flex flex-wrap justify-between items-center gap-2">
                   <div>
                     <div className="font-bold">
                       {ins.customerName} ({ins.contractNumber})
@@ -957,6 +981,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
+              data-enter-nav
+              onKeyDown={(e) => handleFormEnterKeyDown(e)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!instCustomer.trim()) return;
@@ -976,20 +1002,30 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 });
                 setInstCustomer('');
               }}
-              className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
+              className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ تعریف قرارداد اقساطی</div>
               <input type="text" value={instCustomer} onChange={(e) => setInstCustomer(e.target.value)} placeholder="نام مشتری..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-              <input type="number" value={instTotal} onChange={(e) => setInstTotal(e.target.value)} placeholder="مبلغ کل قرارداد (ریال)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <input type="number" value={instDown} onChange={(e) => setInstDown(e.target.value)} placeholder="پیش‌پرداخت (ریال)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <AmountInput
+                value={instTotal}
+                onValueChange={setInstTotal}
+                showWords
+                placeholder="مبلغ کل قرارداد (ریال)"
+                ariaLabel="مبلغ کل قرارداد اقساطی به ریال"
+                className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              />
+              <AmountInput
+                value={instDown}
+                onValueChange={setInstDown}
+                placeholder="پیش‌پرداخت (ریال)"
+                ariaLabel="مبلغ پیش‌پرداخت به ریال"
+                className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              />
               <input type="number" value={instMonths} onChange={(e) => setInstMonths(e.target.value)} placeholder="تعداد اقساط" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
+              <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ثبت قرارداد اقساط
               </button>
-              <div className="hidden sm:block text-[10.5px] text-light-on-surface-variant text-center">
-                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
-                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
-              </div>
+              <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
           </div>
         )}
@@ -1129,7 +1165,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const accentHex = ACCENT_HEX_MAP[invoiceSettings.accentColor];
   return (
     <section className="flex flex-col gap-4" aria-label="استودیو برند و هویت چاپ">
-      <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-title text-[16px] font-bold">
             استودیو طراحی برند، سربرگ اختصاصی و هویت چاپ فاکتور
@@ -1149,7 +1185,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-[12px]">
-        <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3">
+        <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3">
           <div className="font-title text-[14px] font-bold">تنظیمات هویت بصری برگه</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <label className="flex flex-col gap-1">
@@ -1258,7 +1294,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <div className="font-bold text-[15px]">{invoiceSettings.customTitle}</div>
               <div className="text-[11px] opacity-90">{company.companyName}</div>
             </div>
-            <div className="text-[10.5px] font-mono text-end">
+            <div className="text-[11px] font-mono text-end">
               <div>شناسه ملی: {company.nationalId}</div>
               <div>کاغذ: {invoiceSettings.paperSize}</div>
             </div>
@@ -1271,10 +1307,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             <div className="font-bold mb-1">نمونه سطر اقلام:</div>
             <div className="flex flex-wrap justify-between gap-1">
               <span>نخ پلی‌استر DTY 150/48 · ۱۰ کارتن</span>
-              <span className="font-mono font-semibold">۲۴۰,۰۰۰,۰۰۰ ریال</span>
+              <span className="bh-money font-semibold">۲۴۰,۰۰۰,۰۰۰ ریال</span>
             </div>
           </div>
-          <div className="text-[10.5px] text-slate-500 border-t border-slate-200 pt-2">
+          <div className="text-[11px] text-slate-500 border-t border-slate-200 pt-2">
             {invoiceSettings.footerTerms}
           </div>
         </div>

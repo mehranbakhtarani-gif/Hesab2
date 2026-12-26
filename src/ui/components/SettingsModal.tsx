@@ -7,12 +7,15 @@ import React, { useEffect, useState } from 'react';
 import { AutoSnapshotsPanel } from './UtilityModals';
 import {
   CURRENCY_META,
+  getTodayShamsi,
   RBAC_PERMISSION_LABELS,
   RBAC_ROLE_PRESETS,
   toPersianDigits,
   USER_ROLE_LABELS,
 } from '../../core/domain/accountingData';
 import { hashOperatorPin } from '../../core/domain/accountingCore';
+import { changeDevicePasscode, getLastAuthDeviceId, hasDeviceCredential } from '../../core/auth';
+import { getSyncDeviceInfo } from '../../core/sync/types';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../../core/services/enterpriseEngines';
 import {
   acceptPairingResponderOffer,
@@ -35,7 +38,11 @@ import {
   encryptBackupPayload,
   isEncryptedBackupEnvelope,
 } from '../../core/services/parityEngines';
-import { createFullBackupSnapshot } from '../../core/storage/localStorage';
+import {
+  createFullBackupSnapshot,
+  recordEncryptedBackupMeta,
+} from '../../core/storage/localStorage';
+import { getActiveDeviceShortCode } from '../../core/sync/types';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -89,6 +96,7 @@ interface SettingsModalProps {
   onImportBackup: (jsonText: string) => void;
   onSelectiveReset: (scope: 'invoices' | 'journals' | 'settings') => void;
   onResetDemo: () => void;
+  onOpenFreshStoreWizard?: () => void;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
   compactHeaderNav?: boolean;
@@ -157,6 +165,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onImportBackup,
   onSelectiveReset,
   onResetDemo,
+  onOpenFreshStoreWizard,
   canInstallPwa = false,
   onInstallPwa,
   compactHeaderNav = false,
@@ -283,6 +292,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      recordEncryptedBackupMeta({
+        exportedAtIso: new Date().toISOString(),
+        exportedAtShamsi: getTodayShamsi(),
+        deviceId: getActiveDeviceShortCode() ?? 'LP',
+        journalsCount: snap.journals.length,
+        invoicesCount: snap.invoices.length,
+        inventoryCount: snap.inventory.length,
+        partiesCount: snap.parties?.length ?? 0,
+      });
       setBackupNotice(`فایل پشتیبان رمزگذاری‌شده با الگوریتم ${envelope.alg} دانلود شد.`);
       onNotify('فایل پشتیبان رمزگذاری‌شده AES-256 آماده و دانلود شد.');
     } catch (err) {
@@ -643,7 +661,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       });
                       onNotify('رنگ‌های استاندارد بیلیون حساب بازنشانی شد.');
                     }}
-                    className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[10.5px] font-semibold cursor-pointer"
+                    className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[11px] font-semibold cursor-pointer"
                   >
                     بازنشانی ۴ رنگ پیش‌فرض
                   </button>
@@ -663,7 +681,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       <span className="text-[11px] font-semibold truncate">{c.label}</span>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono text-[10px] text-light-on-surface-variant" dir="ltr">
+                        <span className="font-mono text-[11px] text-light-on-surface-variant" dir="ltr">
                           {customColors[c.key]}
                         </span>
                         <input
@@ -799,16 +817,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
 
               <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant">
-                <span className="font-bold">تغییر / تنظیم رمز PIN قفل جلسه</span>
+                <span className="font-bold">
+                  تغییر رمز شخصی ورود ({getSyncDeviceInfo(getLastAuthDeviceId()).labelFa})
+                </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {userPrefs.sessionPin && (
+                  {hasDeviceCredential(getLastAuthDeviceId()) && (
                     <input
                       type="password"
                       dir="ltr"
                       value={currentPinInput}
                       onChange={(e) => setCurrentPinInput(e.target.value)}
-                      placeholder="PIN فعلی"
-                      className="w-24 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                      placeholder="رمز فعلی"
+                      className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                     />
                   )}
                   <input
@@ -816,24 +836,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     dir="ltr"
                     value={newPinInput}
                     onChange={(e) => setNewPinInput(e.target.value)}
-                    placeholder="PIN جدید (خالی=حذف)"
-                    className="flex-1 min-w-[120px] px-2.5 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                    placeholder="رمز جدید (حداقل ۴ کاراکتر)"
+                    className="flex-1 min-w-[140px] px-2.5 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      if (userPrefs.sessionPin && currentPinInput !== userPrefs.sessionPin) {
-                        setPinMsg('رمز PIN فعلی اشتباه است.');
-                        return;
-                      }
-                      onUpdateUserPrefs({ ...userPrefs, sessionPin: newPinInput.trim() });
-                      setCurrentPinInput('');
-                      setNewPinInput('');
-                      setPinMsg(newPinInput.trim() ? 'رمز PIN جدید ذخیره شد.' : 'رمز PIN حذف شد.');
+                      const activeDev = getLastAuthDeviceId();
+                      void (async () => {
+                        const res = await changeDevicePasscode(
+                          activeDev,
+                          currentPinInput,
+                          newPinInput
+                        );
+                        if (!res.ok) {
+                          setPinMsg(res.errorFa ?? 'تغییر رمز انجام نشد.');
+                          return;
+                        }
+                        setCurrentPinInput('');
+                        setNewPinInput('');
+                        setPinMsg('رمز شخصی جدید برای این دستگاه ذخیره شد.');
+                      })();
                     }}
                     className="px-3 py-1 rounded bg-light-primary text-white font-semibold cursor-pointer"
                   >
-                    اعمال PIN
+                    ذخیره رمز
                   </button>
                 </div>
                 {pinMsg && <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">{pinMsg}</div>}
@@ -875,7 +902,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <Icon name="admin_panel_settings" className="w-[20px] h-[20px] text-light-primary dark:text-dark-primary" />
                   <div>
                     <div className="font-bold text-[13px]">مدیریت اپراتورها و سطح دسترسی پیشرفته (RBAC)</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">کنترل دسترسی نقش‌محور، فعال‌سازی اپراتورها و تفکیک وظایف</div>
+                    <div className="text-[11px] text-light-on-surface-variant">کنترل دسترسی نقش‌محور، فعال‌سازی اپراتورها و تفکیک وظایف</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -939,15 +966,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </span>
                           <span className="font-bold text-[12px]">{op.fullName}</span>
                         </div>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${op.active ? 'bg-success-container text-on-success-container' : 'bg-light-error-container text-light-on-error-container'}`}>
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${op.active ? 'bg-success-container text-on-success-container' : 'bg-light-error-container text-light-on-error-container'}`}>
                           {op.active ? 'فعال' : 'تعلیق شده'}
                         </span>
                       </div>
-                      <div className="text-[10.5px] text-light-on-surface-variant font-mono">{op.email}</div>
+                      <div className="text-[11px] text-light-on-surface-variant font-mono">{op.email}</div>
                       <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-light-tertiary dark:text-dark-tertiary">
                         <span>نقش: {USER_ROLE_LABELS[op.role]}</span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                             op.pinHash
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : 'bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant'
@@ -982,7 +1009,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               setPinEditOpId(null);
                               onNotify(`رمز PIN اختصاصی برای ${op.fullName} با موفقیت ذخیره شد.`);
                             }}
-                            className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[10.5px] font-bold cursor-pointer"
+                            className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                           >
                             ذخیره
                           </button>
@@ -995,7 +1022,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 setPinEditOpId(null);
                                 onNotify(`رمز PIN اختصاصی ${op.fullName} حذف شد.`);
                               }}
-                              className="px-2 py-1 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                              className="px-2 py-1 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
                             >
                               حذف
                             </button>
@@ -1108,7 +1135,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         });
                         onNotify('الگوی کامل حسابدار ارشد اعمال شد.');
                       }}
-                      className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[10.5px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-bold cursor-pointer"
                     >
                       الگوی حسابدار ارشد
                     </button>
@@ -1121,7 +1148,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         });
                         onNotify('الگوی مدیر مالی اعمال شد.');
                       }}
-                      className="px-2 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[10.5px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
                     >
                       الگوی مدیر مالی
                     </button>
@@ -1134,7 +1161,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         });
                         onNotify('الگوی انباردار اعمال شد.');
                       }}
-                      className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold cursor-pointer"
                     >
                       الگوی انباردار
                     </button>
@@ -1259,7 +1286,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
                 <div className="text-[11.5px]">
                   <div className="font-bold text-emerald-800 dark:text-emerald-200">ویزارد یکپارچه مانده اول دوره (سند افتتاحیه)</div>
-                  <div className="text-[10.5px] text-light-on-surface-variant">تلفیق صندوق/بانک/POS، موجودی کالا و مانده اشخاص با تراز خودکار به حساب ۵۰۱۰۱</div>
+                  <div className="text-[11px] text-light-on-surface-variant">تلفیق صندوق/بانک/POS، موجودی کالا و مانده اشخاص با تراز خودکار به حساب ۵۰۱۰۱</div>
                 </div>
                 <button
                   type="button"
@@ -1698,6 +1725,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
+            {onOpenFreshStoreWizard && (
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-emerald-800 dark:text-emerald-200">
+                    شروع تمیز مغازه واقعی (پاک‌سازی داده‌های نمونه)
+                  </div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    حذف فاکتورها و اسناد آزمایشی با حفظ کدینگ و ثبت موجودی اول دوره صندوق و بانک مغازه
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenFreshStoreWizard();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                >
+                  اجرای ویزارد شروع مغازه
+                </button>
+              </div>
+            )}
+
             <div className="p-4 rounded-xl bg-light-error-container/50 border border-light-error/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-bold text-light-on-error-container">بازنشانی داده‌ها به حالت پیش‌فرض نمونه</div>
@@ -1722,7 +1772,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <label className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
                   <div>
                     <div className="font-bold">حداکثر کیفیت بصری (Glass + Aura)</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">مناسب نمایشگرهای ۶۰ تا ۱۲۰ هرتز</div>
+                    <div className="text-[11px] text-light-on-surface-variant">مناسب نمایشگرهای ۶۰ تا ۱۲۰ هرتز</div>
                   </div>
                   <input
                     type="radio"
@@ -1734,7 +1784,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <label className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
                   <div>
                     <div className="font-bold">حداکثر سرعت و مصرف کم باطری</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">کاهش افکت محوشدگی (Backdrop Blur)</div>
+                    <div className="text-[11px] text-light-on-surface-variant">کاهش افکت محوشدگی (Backdrop Blur)</div>
                   </div>
                   <input
                     type="radio"
@@ -1763,7 +1813,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <label className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
                   <div>
                     <div className="font-bold">اسکرول مجازی جداول بزرگ (Virtual Scrolling)</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">بهینه‌سازی رندر بالای ۵٬۰۰۰ ردیف</div>
+                    <div className="text-[11px] text-light-on-surface-variant">بهینه‌سازی رندر بالای ۵٬۰۰۰ ردیف</div>
                   </div>
                   <input
                     type="checkbox"
@@ -1840,7 +1890,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>فعال‌سازی رله شبکه محلی و بین‌دستگاهی (Express Mesh Relay)</span>
                   </label>
                   {relayHealth && (
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold tabular-nums">
                       دستگاه‌های ثبت‌شده: {toPersianDigits(relayHealth.deviceCount)} · صف رله:{' '}
                       {toPersianDigits(relayHealth.queuedMessagesCount)}
                     </span>
@@ -1929,7 +1979,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="space-y-0.5">
                     <div className="text-[11px] font-bold">هویت رمزنگاری این دستگاه (IndexedDB WebCrypto)</div>
-                    <div className="text-[10.5px] font-mono text-light-on-surface-variant" dir="ltr">
+                    <div className="text-[11px] font-mono text-light-on-surface-variant" dir="ltr">
                       ID: {meshIdentity?.deviceId ?? '...'} · SHA-256: {meshIdentity?.fingerprint ?? '...'}
                     </div>
                   </div>
@@ -1971,7 +2021,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {generatedChallengeJson && (
                   <div className="space-y-1">
-                    <div className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                    <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                       گام ۱ (کد دعوت آماده کپی — تک‌مصرف):
                     </div>
                     <textarea
@@ -1980,14 +2030,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       rows={2}
                       value={generatedChallengeJson}
                       onFocus={(e) => e.currentTarget.select()}
-                      className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]"
+                      className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
                     />
                   </div>
                 )}
 
                 {generatedOfferJson && (
                   <div className="space-y-1">
-                    <div className="text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300">
+                    <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
                       گام ۲ (پاسخ امضاشده این دستگاه برای ارسال به دستگاه دعوت‌کننده):
                     </div>
                     <textarea
@@ -1996,7 +2046,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       rows={2}
                       value={generatedOfferJson}
                       onFocus={(e) => e.currentTarget.select()}
-                      className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]"
+                      className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
                     />
                   </div>
                 )}
@@ -2009,7 +2059,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={incomingHandshakeJson}
                     onChange={(e) => setIncomingHandshakeJson(e.target.value)}
                     placeholder='کد JSON دعوت (challenge) یا پاسخ همتا (offer) را اینجا جای‌گذاری کنید...'
-                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10.5px]"
+                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
                   />
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -2071,7 +2121,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="font-bold flex items-center gap-1.5">
                             <span>{peer.deviceName}</span>
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] ${
+                              className={`px-1.5 py-0.5 rounded text-[11px] ${
                                 peer.status === 'paired'
                                   ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
                                   : 'bg-rose-600/15 text-rose-700 dark:text-rose-300'
@@ -2084,7 +2134,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 : 'لغوشده'}
                             </span>
                           </div>
-                          <div className="font-mono text-[10px] text-light-on-surface-variant" dir="ltr">
+                          <div className="font-mono text-[11px] text-light-on-surface-variant" dir="ltr">
                             {peer.deviceId} · {peer.fingerprint}
                           </div>
                         </div>
@@ -2105,7 +2155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 setPairedPeers(await loadPairedPeersFromIdb());
                                 onNotify(`تست سلامت به ${peer.deviceName} ارسال شد.`);
                               }}
-                              className="px-2 py-1 rounded bg-light-tertiary text-white text-[10.5px] font-semibold cursor-pointer"
+                              className="px-2 py-1 rounded bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
                             >
                               تست سلامت
                             </button>
@@ -2131,7 +2181,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 setPairedPeers(await loadPairedPeersFromIdb());
                                 onNotify(`دسترسی دستگاه ${peer.deviceName} لغو شد.`);
                               }}
-                              className="px-2 py-1 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                              className="px-2 py-1 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
                             >
                               لغو اتصال
                             </button>
@@ -2154,7 +2204,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                   <div>
                     <div className="font-bold">اعلان‌های سیستمی بومی (Desktop Notification)</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">هشدار سررسید چک‌ها و اسناد</div>
+                    <div className="text-[11px] text-light-on-surface-variant">هشدار سررسید چک‌ها و اسناد</div>
                   </div>
                 </label>
                 <button
@@ -2175,7 +2225,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onNotify('مجوز اعلان دسکتاپ صادر نشد؛ هشدارهای درون‌برنامه‌ای فعال هستند.');
                     }
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[10.5px] font-semibold shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                 >
                   تست اعلان
                 </button>
@@ -2183,7 +2233,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <label className="flex items-center justify-between p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant cursor-pointer">
                 <div>
                   <div className="font-bold">پشتیبان خودکار هنگام خروج از صفحه</div>
-                  <div className="text-[10.5px] text-light-on-surface-variant">ذخیره آخرین اسنپ‌شات پیش از بستن تب</div>
+                  <div className="text-[11px] text-light-on-surface-variant">ذخیره آخرین اسنپ‌شات پیش از بستن تب</div>
                 </div>
                 <input
                   type="checkbox"

@@ -7,9 +7,15 @@ import {
   numberToPersianWords,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { computePartySummaries, parseBatchPartiesRows, PRICE_TIER_LABELS } from '../../core/services/enterpriseEngines';
+import { computePartySummaries, PRICE_TIER_LABELS } from '../../core/services/enterpriseEngines';
 import { PartySortField, sortPartiesByField } from '../../core/services/parityEngines';
-import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } from '../../core/services/exportUtils';
+import {
+  downloadCsvFile,
+  exportBulkImportTemplateXlsx,
+  parseDelimitedTextRows,
+  parseSpreadsheetOrCsvRows,
+} from '../../core/services/exportUtils';
+import { parseHolooPartyRows } from '../../core/services/holooExcelImport';
 import { loadStored, saveStored } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
 import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
@@ -22,6 +28,7 @@ import {
   ReceivablesFollowupDrawer,
 } from '../components/PartiesAndReportsExtras';
 import { PartyStatementModal } from '../components/HolooCorporatePanels';
+import { AmountInput, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
 import type { JournalEntry } from '../../core/domain/types';
 
 interface PartiesWorkspaceProps {
@@ -71,8 +78,16 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [quickPeekParty, setQuickPeekParty] = useState<typeof filtered[number] | null>(null);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
   const [batchPartyText, setBatchPartyText] = useState(
-    'C-2010,شرکت بافت توس,مشتری,10380123456,411122334455,09121112233,مشهد,300000000,0'
+    'کد تفصیلی,نام طرف‌حساب,نوع,شناسه ملی,کد اقتصادی,موبایل,شهر,سقف اعتبار,مانده اول دوره\nC-2010,شرکت بافت توس,مشتری,10380123456,411122334455,09121112233,مشهد,300000000,0'
   );
+  const [uploadedPartyRows, setUploadedPartyRows] = useState<string[][] | null>(null);
+  const parsedBulkParties = useMemo(() => {
+    const rawRows =
+      uploadedPartyRows && uploadedPartyRows.length > 0
+        ? uploadedPartyRows
+        : parseDelimitedTextRows(batchPartyText);
+    return parseHolooPartyRows(rawRows);
+  }, [uploadedPartyRows, batchPartyText]);
   const partyFileRef = useRef<HTMLInputElement>(null);
   const partySearchRef = useRef<HTMLInputElement>(null);
   const [inlineEditId, setInlineEditId] = useState<string | null>(null);
@@ -333,7 +348,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
@@ -408,7 +423,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         </div>
 
         {/* Filter Bar (Sticky search on mobile) */}
-        <div className="sticky top-[62px] z-20 sm:static grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-sm sm:backdrop-blur-none pb-1.5 -mx-1 px-1 rounded-xl sm:rounded-none sm:mx-0 sm:px-0 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="sticky top-[62px] z-20 sm:static grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-sm sm:backdrop-blur-none pb-1.5 -mx-1 px-1 rounded-xl sm:rounded-none sm:mx-0 sm:px-0 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <div className="sm:col-span-2 lg:col-span-5 relative">
             <Icon name="search" className="w-[17px] h-[17px] text-light-on-surface-variant absolute top-2 start-2.5" />
             <input
@@ -511,7 +526,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               ذخیره فیلتر
             </button>
           </div>
-          <div className="hidden md:flex items-center gap-2 text-[10.5px] text-light-on-surface-variant">
+          <div className="hidden md:flex items-center gap-2 text-[11px] text-light-on-surface-variant">
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">/</kbd> جستجو</span>
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Esc</kbd> پاک‌سازی فیلتر</span>
           </div>
@@ -522,8 +537,22 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         <article
           className={`${
             inspected ? 'xl:col-span-8' : 'xl:col-span-12'
-          } min-w-0 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento`}
+          } min-w-0 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento`}
         >
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon="group_off"
+              title="طرف‌حسابی با این فیلتر پیدا نشد"
+              description="نام، کد تفصیلی یا محدوده اعتبار را بررسی کنید."
+              actionLabel="پاک کردن فیلترها"
+              onAction={() => {
+                setSearch('');
+                setTypeFilter('all');
+                setOnlyOverLimit(false);
+              }}
+            />
+          ) : (
+          <>
           {/* Mobile Card View (<md) */}
           <div className="md:hidden space-y-2.5">
             {filtered.map((row) => (
@@ -545,7 +574,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                     </div>
                   </button>
                   <span
-                    className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                       row.overCreditLimit
                         ? 'bg-light-error-container text-light-on-error-container'
                         : row.party.status === 'فعال'
@@ -654,13 +683,13 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 <th className="py-2 px-2">
                   <button type="button" onClick={() => toggleSort('code')} className="hover:text-light-primary cursor-pointer font-bold inline-flex items-center gap-0.5">
                     <span>کد</span>
-                    {sortField === 'code' && <span className="text-[10px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
+                    {sortField === 'code' && <span className="text-[11px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
                   </button>
                 </th>
                 <th className="py-2 px-2">
                   <button type="button" onClick={() => toggleSort('name')} className="hover:text-light-primary cursor-pointer font-bold inline-flex items-center gap-0.5">
                     <span>نام طرف‌حساب / شهر</span>
-                    {sortField === 'name' && <span className="text-[10px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
+                    {sortField === 'name' && <span className="text-[11px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
                   </button>
                 </th>
                 <th className="py-2 px-2">نوع / سطح قیمت</th>
@@ -668,13 +697,13 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 <th className="py-2 px-2 text-end">
                   <button type="button" onClick={() => toggleSort('creditLimit')} className="hover:text-light-primary cursor-pointer font-bold inline-flex items-center gap-0.5">
                     <span>سقف اعتبار</span>
-                    {sortField === 'creditLimit' && <span className="text-[10px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
+                    {sortField === 'creditLimit' && <span className="text-[11px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
                   </button>
                 </th>
                 <th className="py-2 px-2 text-end">
                   <button type="button" onClick={() => toggleSort('netBalanceIrr')} className="hover:text-light-primary cursor-pointer font-bold inline-flex items-center gap-0.5">
                     <span>مانده حساب</span>
-                    {sortField === 'netBalanceIrr' && <span className="text-[10px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
+                    {sortField === 'netBalanceIrr' && <span className="text-[11px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
                   </button>
                 </th>
                 <th className="py-2 px-2 text-end">عملیات</th>
@@ -797,7 +826,12 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                           <span className="font-bold">ویرایش سریع «{row.party.name}»:</span>
                           <label className="inline-flex items-center gap-1">
                             <span>سقف اعتبار (ریال):</span>
-                            <input type="number" dir="ltr" value={inlineCredit} onChange={(e) => setInlineCredit(e.target.value)} className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                            <AmountInput
+                              value={inlineCredit}
+                              onValueChange={setInlineCredit}
+                              ariaLabel="سقف اعتبار به ریال"
+                              className="w-32 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+                            />
                           </label>
                           <select value={inlineStatus} onChange={(e) => setInlineStatus(e.target.value as PartyRecord['status'])} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
                             <option value="فعال">فعال</option>
@@ -835,6 +869,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             </tbody>
           </table>
           </div>
+          </>
+          )}
           <LiveTableTotalsBar
             count={filtered.length}
             currencyUnit={currencyUnit}
@@ -878,7 +914,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         />
 
         {inspected && (
-          <aside className="xl:col-span-4 xl:sticky xl:top-[80px] self-start bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 text-[12px]">
+          <aside className="xl:col-span-4 xl:sticky xl:top-[80px] self-start bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 text-[12px]">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <div>
                 <h2 className="font-title text-[14px] font-bold">{inspected.party.name}</h2>
@@ -920,11 +956,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               {inspectedInvoices.map((inv) => (
                 <div
                   key={inv.id}
-                  className="p-2 rounded-lg bg-light-surface-container-low/75 dark:bg-dark-surface-container border border-light-outline-variant flex items-center justify-between"
+                  className="p-2 rounded-lg bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex items-center justify-between"
                 >
                   <div>
                     <div className="font-mono font-bold">{inv.invoiceNumber}</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">{inv.date} · {inv.status}</div>
+                    <div className="text-[11px] text-light-on-surface-variant">{inv.date} · {inv.status}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold sensitive-money">{formatMoney(inv.amount, currencyUnit, false)}</span>
@@ -952,6 +988,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           onClick={() => setModalOpen(false)}
         >
           <form
+            data-enter-nav
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={handleSave}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
@@ -962,7 +1000,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                   {editingId ? 'ویرایش پرونده طرف‌حساب' : 'تعریف طرف‌حساب جدید'}
                 </h2>
                 {isModalDirty && (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[11px] font-bold">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
                     تغییرات ذخیره‌نشده
                   </span>
@@ -1011,7 +1049,13 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سقف اعتبار (ریال)</span>
-                <input type="number" min={0} dir="ltr" value={creditLimit} onChange={(e) => setCreditLimit(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <AmountInput
+                  value={creditLimit}
+                  onValueChange={setCreditLimit}
+                  showWords
+                  ariaLabel="سقف اعتبار به ریال"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سطح قیمت پیش‌فرض</span>
@@ -1050,14 +1094,14 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-1.5 rounded-xl bg-light-surface-container font-semibold cursor-pointer">انصراف</button>
-              <button type="submit" className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">ذخیره طرف‌حساب</button>
+              <button type="button" onClick={() => setModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-light-surface-container font-semibold cursor-pointer">انصراف</button>
+              <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">ذخیره طرف‌حساب</button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Batch Party Excel/CSV Import Modal */}
+      {/* Batch Party Holoo / Excel / CSV Import Modal */}
       {batchImportOpen && onBulkImportParties && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
@@ -1065,10 +1109,23 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           aria-modal="true"
           onClick={() => setBatchImportOpen(false)}
         >
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-title text-[15px] font-bold">ورود گروهی طرف‌حساب‌ها از اکسل / CSV</h2>
               <div>
+                <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای طرف‌حساب‌ها از اکسل / هلو / CSV</h2>
+                <p className="text-[11px] text-light-on-surface-variant">
+                  پشتیبانی از فایل‌های خروجی هلو و اکسل فارسی بدون نیاز به جابجایی ستون‌ها
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void exportBulkImportTemplateXlsx('parties')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer"
+                >
+                  <Icon name="download" className="w-[15px] h-[15px]" />
+                  فایل نمونه اکسل (.xlsx)
+                </button>
                 <input
                   ref={partyFileRef}
                   type="file"
@@ -1080,7 +1137,12 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                     if (!file) return;
                     try {
                       const rows = await parseSpreadsheetOrCsvRows(file);
-                      if (rows.length > 0) setBatchPartyText(rows.map((r) => r.join(',')).join('\n'));
+                      if (rows.length > 0) {
+                        setUploadedPartyRows(rows);
+                        setBatchPartyText(rows.slice(0, 80).map((r) => r.join(',')).join('\n'));
+                      } else {
+                        onNotify('فایل انتخابی ردیف معتبری ندارد.');
+                      }
                     } catch {
                       onNotify('خطا در خواندن فایل انتخابی.');
                     }
@@ -1089,31 +1151,85 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => partyFileRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-tertiary text-white text-[11px] font-bold cursor-pointer"
                 >
                   <Icon name="upload_file" className="w-[15px] h-[15px]" />
-                  بارگذاری فایل Excel/CSV
+                  بارگذاری فایل اکسل / هلو
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-light-on-surface-variant">
-              ستون‌ها: کد تفصیلی، نام، نوع (مشتری/تامین‌کننده/هر دو/بازاریاب)، شناسه ملی، کد اقتصادی، تلفن، شهر، سقف اعتبار، مانده اول دوره
-            </p>
-            <textarea rows={5} dir="ltr" value={batchPartyText} onChange={(e) => setBatchPartyText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+
+            <textarea
+              rows={4}
+              dir="ltr"
+              value={batchPartyText}
+              onChange={(e) => {
+                setUploadedPartyRows(null);
+                setBatchPartyText(e.target.value);
+              }}
+              className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
+            />
+
+            <div className="rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant p-2.5 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                  {parsedBulkParties.usedHeaderMapping
+                    ? `تشخیص هوشمند ستون‌های هلو/اکسل (${parsedBulkParties.matchedColumns.join(' · ')})`
+                    : 'حالت ترتیب استاندارد ستون‌ها'}
+                </span>
+                <span className="tabular-nums font-semibold">
+                  آماده ثبت: <strong>{toPersianDigits(parsedBulkParties.items.length)}</strong> طرف‌حساب
+                  {parsedBulkParties.skippedCount > 0 && (
+                    <span className="text-amber-700 dark:text-amber-300 ms-2">
+                      ({toPersianDigits(parsedBulkParties.skippedCount)} ردیف ناقص نادیده گرفته شد)
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {parsedBulkParties.items.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-light-outline-variant/60">
+                  <table className="w-full text-right text-[11px]">
+                    <thead className="bg-light-surface-container dark:bg-dark-surface-container-high font-bold">
+                      <tr>
+                        <th className="px-2 py-1.5">کد</th>
+                        <th className="px-2 py-1.5">نام طرف‌حساب</th>
+                        <th className="px-2 py-1.5">نوع</th>
+                        <th className="px-2 py-1.5">موبایل / تلفن</th>
+                        <th className="px-2 py-1.5">سقف اعتبار</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant/40">
+                      {parsedBulkParties.items.slice(0, 5).map((p, idx) => (
+                        <tr key={`${p.code}-${idx}`}>
+                          <td className="px-2 py-1 font-mono">{p.code}</td>
+                          <td className="px-2 py-1 font-semibold">{p.name}</td>
+                          <td className="px-2 py-1">{PARTY_TYPE_LABELS[p.partyType]}</td>
+                          <td className="px-2 py-1 font-mono">{p.phone || '—'}</td>
+                          <td className="px-2 py-1 tabular-nums">{formatMoney(p.creditLimit, currencyUnit)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setBatchImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
+                disabled={parsedBulkParties.items.length === 0}
                 onClick={() => {
-                  const parsed = parseBatchPartiesRows(parseDelimitedTextRows(batchPartyText));
-                  if (parsed.length > 0) {
-                    onBulkImportParties(parsed);
+                  if (parsedBulkParties.items.length > 0) {
+                    onBulkImportParties(parsedBulkParties.items);
                   }
+                  setUploadedPartyRows(null);
                   setBatchImportOpen(false);
                 }}
-                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
-                افزودن {toPersianDigits(parseBatchPartiesRows(parseDelimitedTextRows(batchPartyText)).length)} طرف‌حساب
+                ثبت و به‌روزرسانی {toPersianDigits(parsedBulkParties.items.length)} طرف‌حساب
               </button>
             </div>
           </div>

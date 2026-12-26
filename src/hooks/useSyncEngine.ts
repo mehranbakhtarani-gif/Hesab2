@@ -41,11 +41,13 @@ export function useSyncEngine() {
     const res = await runSupabaseConnectionTest(override ? { config: override } : {});
     syncManager.setSupabaseConnectionStatus(
       res.status === 'pass',
-      res.status === 'pass' ? null : [res.summaryFa, res.explanationFa].filter(Boolean).join(' — ')
+      res.status === 'pass' ? null : [res.summaryFa, res.explanationFa].filter(Boolean).join(' — '),
+      res.latencyMs ?? null
     );
     return res;
   }, []);
   const syncWithSupabase = useCallback(() => syncManager.syncWithSupabase(), []);
+  const checkAndSyncLive = useCallback(() => syncManager.runHealthCheckAndSync({ syncIfConfigured: true }), []);
   const listCloudBackups = useCallback(() => syncManager.listCloudBackups(), []);
   const saveCloudBackup = useCallback((label?: string) => syncManager.saveCloudBackup(label), []);
   const restoreCloudBackup = useCallback((id: string) => syncManager.restoreCloudBackup(id), []);
@@ -72,6 +74,7 @@ export function useSyncEngine() {
     updateSupabaseConfig,
     testSupabaseConnection,
     syncWithSupabase,
+    checkAndSyncLive,
     listCloudBackups,
     saveCloudBackup,
     restoreCloudBackup,

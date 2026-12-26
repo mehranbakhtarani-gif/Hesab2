@@ -26,7 +26,16 @@ import {
   computePartySummaries,
   computeSeasonal169Report,
 } from '../../core/services/enterpriseEngines';
-import { downloadCsvFile, exportAuditorPackXlsx, exportElementToPdf } from '../../core/services/exportUtils';
+import {
+  buildElementImageBlob,
+  buildElementPdfBlob,
+  copyElementImageToClipboard,
+  downloadCsvFile,
+  exportAuditorPackXlsx,
+  exportElementToImage,
+  exportElementToPdf,
+  shareGeneratedFile,
+} from '../../core/services/exportUtils';
 import {
   FinancialHeatmapCalendar,
   FinancialRatioBadge,
@@ -60,6 +69,7 @@ interface ReportsWorkspaceProps {
   employees: EmployeeRecord[];
   onSelectAccount: (code: string, title: string) => void;
   onSettleCommission?: (payload: { brokerName: string; amountIrr: number; ratePct: number }) => void;
+  onOpenVoiceAssistant?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -139,6 +149,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   employees,
   onSelectAccount,
   onSettleCommission,
+  onOpenVoiceAssistant,
   onNotify,
 }) => {
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
@@ -472,13 +483,73 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     }
   };
 
+  const handleDownloadReportImage = async () => {
+    if (!printSheetRef.current) return;
+    setPdfBusy(true);
+    try {
+      await exportElementToImage(
+        printSheetRef.current,
+        `billion-report-${reportKind}-${company.fiscalYear}.png`
+      );
+      onNotify('تصویر باکیفیت گزارش مالی (PNG) با موفقیت دانلود شد.');
+    } catch {
+      onNotify('خطا در ساخت تصویر PNG گزارش.');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const handleCopyReportImage = async () => {
+    if (!printSheetRef.current) return;
+    setPdfBusy(true);
+    try {
+      const ok = await copyElementImageToClipboard(printSheetRef.current);
+      if (ok) {
+        onNotify('تصویر گزارش مالی در کلیپ‌بورد کپی شد؛ آماده ارسال در پیام‌رسان‌هاست.');
+      } else {
+        await exportElementToImage(
+          printSheetRef.current,
+          `billion-report-${reportKind}-${company.fiscalYear}.png`
+        );
+        onNotify('کپی مستقیم تصویر فعال نبود؛ فایل PNG گزارش دانلود شد.');
+      }
+    } catch {
+      onNotify('خطا در کپی تصویر گزارش.');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const handleShareReportFile = async (format: 'pdf' | 'png') => {
+    if (!printSheetRef.current) return;
+    setPdfBusy(true);
+    try {
+      const baseName = `billion-report-${reportKind}-${company.fiscalYear}`;
+      const generated =
+        format === 'pdf'
+          ? await buildElementPdfBlob(printSheetRef.current, `${baseName}.pdf`, orientation)
+          : await buildElementImageBlob(printSheetRef.current, `${baseName}.png`, 'image/png');
+      const reportTitle = REPORT_TABS.find((t) => t.id === reportKind)?.label ?? 'گزارش مالی';
+      const result = await shareGeneratedFile({
+        file: generated.file,
+        title: `${company.companyName} — ${reportTitle}`,
+        text: `${company.companyName} · ${reportTitle} (${dateFrom} تا ${dateTo})`,
+      });
+      onNotify(result.message);
+    } catch {
+      onNotify('خطا در آماده‌سازی فایل اشتراک‌گذاری گزارش.');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   const draftsPending = journals.filter((j) => j.status === 'پیش‌نویس').length;
   const urgentChequesCount = cheques.filter((c) => c.status === 'سررسید نزدیک').length;
 
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Actions */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
@@ -516,20 +587,30 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 },
               ]}
             />
+            {onOpenVoiceAssistant && (
+              <button
+                type="button"
+                onClick={onOpenVoiceAssistant}
+                className="inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Icon name="mic" className="w-[16px] h-[16px]" />
+                دستیار صوتی گزارش
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPrintPdfModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <Icon name="picture_as_pdf" className="w-[16px] h-[16px]" />
-              چاپ و PDF
+              چاپ، PDF و اشتراک تصویر
             </button>
           </div>
         </div>
 
         {/* 14 Report Kind Pills */}
         <div className="pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <div className="flex items-center gap-1 overflow-x-auto md:flex-wrap p-1 rounded-2xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/55 dark:border-dark-outline-variant/55 no-scrollbar">
+          <div className="flex items-center gap-1 overflow-x-auto md:flex-wrap p-1 rounded-2xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant/55 dark:border-dark-outline-variant/55 no-scrollbar">
           {REPORT_TABS.map((rk) => (
             <button
               key={rk.id}
@@ -548,7 +629,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         </div>
 
         {/* Mobile Sticky Search & Filter Bar */}
-        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
           <div className="relative flex-1 min-w-0">
             <Icon name="search" className="w-[16px] h-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
             <input
@@ -665,7 +746,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       {/* Main Report Viewport */}
       <article
         key={`${reportKind}-${dateFrom}-${dateTo}-${groupFilter}`}
-        className="animate-kpi-swap bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3"
+        className="animate-kpi-swap bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3"
       >
         {reportKind === 'trial_balance' && (
           <>
@@ -688,7 +769,51 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
-            <div className="overflow-x-auto max-h-[65vh] bh-table-sticky-head">
+            <div className="md:hidden space-y-2.5">
+              {filteredTrialRows.map((row) => (
+                <div key={row.code} className="bh-mobile-card text-[12px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAccount(row.code, row.title)}
+                      className="font-bold text-right hover:text-light-primary cursor-pointer"
+                    >
+                      {row.title}
+                    </button>
+                    <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0">{row.code}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">گردش بدهکار</div>
+                      <div className="font-semibold bh-money bh-debit sensitive-money">{row.turnoverDebit > 0 ? formatMoney(row.turnoverDebit, currencyUnit, false) : '—'}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">گردش بستانکار</div>
+                      <div className="font-semibold bh-money bh-credit sensitive-money">{row.turnoverCredit > 0 ? formatMoney(row.turnoverCredit, currencyUnit, false) : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">مانده بدهکار</div>
+                      <div className="font-bold bh-money bh-debit sensitive-money">{row.closingDebit > 0 ? formatMoney(row.closingDebit, currencyUnit, false) : '—'}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">مانده بستانکار</div>
+                      <div className="font-bold bh-money bh-credit sensitive-money">{row.closingCredit > 0 ? formatMoney(row.closingCredit, currencyUnit, false) : '—'}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              <div className="bh-mobile-card bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 font-bold text-[12px]">
+                <div className="flex items-center justify-between">
+                  <span>جمع مانده بدهکار</span>
+                  <span className="bh-money bh-debit sensitive-money">{formatMoney(totalClosingDebit, currencyUnit, false)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>جمع مانده بستانکار</span>
+                  <span className="bh-money bh-credit sensitive-money">{formatMoney(totalClosingCredit, currencyUnit, false)}</span>
+                </div>
+              </div>
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[65vh] bh-table-sticky-head">
             <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -705,8 +830,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     {visibleColumns.map((col) => {
                       const val = row[col.key];
                       const isMoney = typeof val === 'number';
+                      const debitTone = col.key.toLowerCase().includes('debit') ? 'bh-debit' : col.key.toLowerCase().includes('credit') ? 'bh-credit' : '';
                       return (
-                        <td key={col.key} className={`py-2 px-2 tabular-nums ${isMoney ? 'sensitive-money' : ''}`}>
+                        <td key={col.key} className={`py-2 px-2 ${isMoney ? `bh-money sensitive-money ${debitTone}` : ''}`}>
                           {col.key === 'title' ? (
                             <button
                               type="button"
@@ -731,8 +857,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   <td colSpan={Math.max(1, visibleColumns.length + (showRowNumbers ? 1 : 0) - 2)} className="py-2 px-2">
                     جمع نهایی تراز آزمایشی
                   </td>
-                  <td className="py-2 px-2 tabular-nums sensitive-money">{formatMoney(totalClosingDebit, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 tabular-nums sensitive-money">{formatMoney(totalClosingCredit, currencyUnit, false)}</td>
+                  <td className="py-2 px-2 bh-money bh-debit sensitive-money">{formatMoney(totalClosingDebit, currencyUnit, false)}</td>
+                  <td className="py-2 px-2 bh-money bh-credit sensitive-money">{formatMoney(totalClosingCredit, currencyUnit, false)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -784,7 +910,51 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </button>
               )}
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden space-y-2.5">
+              {moroorRows.map((r) => (
+                <div key={r.code} className="bh-mobile-card text-[12px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (r.level === 'group') {
+                          setMoroorLevel('kol');
+                          setMoroorParent(r.code);
+                        } else if (r.level === 'kol') {
+                          setMoroorLevel('moein');
+                          setMoroorParent(r.code);
+                        } else {
+                          onSelectAccount(r.code, r.title);
+                        }
+                      }}
+                      className="font-bold text-right hover:text-light-primary cursor-pointer"
+                    >
+                      {r.title}
+                    </button>
+                    <span className="font-mono text-[11px] font-bold text-light-on-surface-variant shrink-0">{r.code}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">گردش بدهکار</div>
+                      <div className="font-semibold bh-money bh-debit sensitive-money">{formatMoney(r.turnoverDebit, currencyUnit, false)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">گردش بستانکار</div>
+                      <div className="font-semibold bh-money bh-credit sensitive-money">{formatMoney(r.turnoverCredit, currencyUnit, false)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">مانده بدهکار</div>
+                      <div className="font-bold bh-money bh-debit sensitive-money">{formatMoney(r.closingDebit, currencyUnit, false)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">مانده بستانکار</div>
+                      <div className="font-bold bh-money bh-credit sensitive-money">{formatMoney(r.closingCredit, currencyUnit, false)}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -819,10 +989,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                         {r.title}
                       </button>
                     </td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.turnoverDebit, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.turnoverCredit, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.closingDebit, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.closingCredit, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(r.turnoverDebit, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(r.turnoverCredit, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit font-semibold sensitive-money">{formatMoney(r.closingDebit, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit font-semibold sensitive-money">{formatMoney(r.closingCredit, currencyUnit, false)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -849,7 +1019,28 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
               </select>
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden space-y-2.5">
+              {accountLedgerRows.map((j) => (
+                <div key={j.id} className="bh-mobile-card text-[12px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold">{j.docNumber}</span>
+                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">{j.date}</span>
+                  </div>
+                  <div className="text-[12px] text-light-on-surface dark:text-dark-on-surface">{j.description}</div>
+                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">بدهکار</div>
+                      <div className="font-semibold bh-money bh-debit sensitive-money">{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">بستانکار</div>
+                      <div className="font-semibold bh-money bh-credit sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[540px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -866,8 +1057,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 font-mono font-bold">{j.docNumber}</td>
                     <td className="py-2 px-2 tabular-nums">{j.date}</td>
                     <td className="py-2 px-2">{j.description}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -907,7 +1098,33 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               journals={filteredJournals}
               currencyUnit={currencyUnit}
             />
-            <div className="overflow-x-auto">
+            <div className="md:hidden space-y-2.5">
+              {liveAnalytics.map((m) => (
+                <div key={m.month} className="bh-mobile-card text-[12px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">{m.month}</span>
+                    <span className={`font-bold bh-money sensitive-money ${m.netProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+                      سود: {toPersianDigits(m.netProfit)} M
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-[11px]">
+                    <div>
+                      <div className="text-light-on-surface-variant">درآمد فروش</div>
+                      <div className="font-semibold bh-money sensitive-money">{toPersianDigits(m.revenue)}</div>
+                    </div>
+                    <div>
+                      <div className="text-light-on-surface-variant">بهای تمام‌شده</div>
+                      <div className="font-semibold bh-money sensitive-money">{toPersianDigits(m.cogs)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-light-on-surface-variant">هزینه</div>
+                      <div className="font-semibold bh-money sensitive-money">{toPersianDigits(m.expense)}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[540px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -923,14 +1140,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 {liveAnalytics.map((m) => (
                   <tr key={m.month}>
                     <td className="py-2 px-2 font-semibold">{m.month}</td>
-                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.revenue)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.cogs)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.expense)}</td>
-                    <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${m.netProfit >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                    <td className="py-2 px-2 text-end bh-money sensitive-money">{toPersianDigits(m.revenue)}</td>
+                    <td className="py-2 px-2 text-end bh-money sensitive-money">{toPersianDigits(m.cogs)}</td>
+                    <td className="py-2 px-2 text-end bh-money sensitive-money">{toPersianDigits(m.expense)}</td>
+                    <td className={`py-2 px-2 text-end font-bold bh-money sensitive-money ${m.netProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
                       {toPersianDigits(m.netProfit)}
                     </td>
                     {comparePeriods && (
-                      <td className="py-2 px-2 text-end text-light-tertiary tabular-nums">
+                      <td className="py-2 px-2 text-end text-light-tertiary bh-money">
                         {toPersianDigits(Math.round(m.netProfit * 0.84))} ({m.netProfit >= 0 ? '+۱۹٪' : '—'})
                       </td>
                     )}
@@ -944,7 +1161,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
         {reportKind === 'balance_sheet' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
-            <div className="p-3.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant space-y-2">
+            <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
               <h2 className="font-bold text-[14px] text-light-tertiary">دارایی‌ها (Assets)</h2>
               {filteredTrialRows
                 .filter((r) => r.group === 'دارایی')
@@ -955,7 +1172,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   </div>
                 ))}
             </div>
-            <div className="p-3.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant space-y-2">
+            <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
               <h2 className="font-bold text-[14px] text-light-primary">بدهی‌ها و حقوق صاحبان سهام</h2>
               {filteredTrialRows
                 .filter((r) => r.group === 'بدهی' || r.group === 'سرمایه')
@@ -992,7 +1209,33 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <input type="checkbox" checked={includePartyCheques} onChange={(e) => setIncludePartyCheques(e.target.checked)} />
               <span>لحاظ کردن چک‌های صیادی در جریان طرف‌حساب‌ها</span>
             </label>
-            <div className="overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+            <div className="md:hidden space-y-2.5">
+              {partySummaries.map((s) => (
+                <div key={s.party.id} className="bh-mobile-card text-[12px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold">{s.party.name}</span>
+                    <span className="font-mono text-[11px] text-light-on-surface-variant">{s.party.code}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">دریافتنی باز</div>
+                      <div className="font-semibold bh-money bh-debit sensitive-money">{formatMoney(s.openReceivableIrr, currencyUnit, false)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[11px] text-light-on-surface-variant">پرداختنی باز</div>
+                      <div className="font-semibold bh-money bh-credit sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</div>
+                    </div>
+                    <div className="col-span-2 flex items-center justify-between pt-1 border-t border-light-outline-variant/40">
+                      <span className="text-[11px] text-light-on-surface-variant">مانده نهایی</span>
+                      <span className="font-bold bh-money sensitive-money">
+                        {formatMoney(includePartyCheques ? s.netBalanceIrr : Math.max(0, s.netBalanceIrr), currencyUnit)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
             <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -1009,10 +1252,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   <tr key={s.party.id}>
                     <td className="py-2 px-2 font-mono">{s.party.code}</td>
                     <td className="py-2 px-2 font-semibold">{s.party.name}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(s.totalSalesIrr, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(s.openReceivableIrr, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end font-bold sensitive-money">
+                    <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(s.totalSalesIrr, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(s.openReceivableIrr, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</td>
+                    <td className="py-2 px-2 text-end font-bold bh-money sensitive-money">
                       {formatMoney(
                         includePartyCheques ? s.netBalanceIrr : Math.max(0, s.netBalanceIrr),
                         currencyUnit
@@ -1044,7 +1287,63 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <button type="button" onClick={() => setProfitMode('product')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'product' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک کالا</button>
               <button type="button" onClick={() => setProfitMode('invoice')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'invoice' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک فاکتور</button>
             </div>
-            <div className="overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+            <div className="md:hidden space-y-2.5">
+              {profitMode === 'product'
+                ? abcRows.map((r) => (
+                    <div key={r.sku} className="bh-mobile-card text-[12px]">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold">{r.productName}</span>
+                        <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0">{r.sku}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <div>
+                          <div className="text-[11px] text-light-on-surface-variant">درآمد فروش</div>
+                          <div className="font-semibold bh-money sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[11px] text-light-on-surface-variant">سود ناخالص ({toPersianDigits(r.estimatedMarginPct)}٪)</div>
+                          <div className={`font-bold bh-money sensitive-money ${r.grossProfitIrr >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+                            {formatMoney(r.grossProfitIrr, currencyUnit, false)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                : filteredInvoices
+                    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+                    .map((inv) => {
+                      const netSale = Math.max(0, inv.subtotal - inv.discountAmount);
+                      const invCogs = inv.items.reduce((sum, line) => {
+                        const invMatch = inventory.find((it) => it.sku === line.sku);
+                        const unitCost =
+                          weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? Math.round(line.unitPrice * 0.78);
+                        return sum + Math.round(line.quantity * unitCost);
+                      }, 0);
+                      const grossProfit = netSale - invCogs;
+                      const marginPct = netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '0.0';
+                      return (
+                        <div key={inv.id} className="bh-mobile-card text-[12px]">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-bold">{inv.partyName}</span>
+                            <span className="font-mono text-[11px] text-light-on-surface-variant">{inv.invoiceNumber}</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                            <div>
+                              <div className="text-[11px] text-light-on-surface-variant">فروش خالص</div>
+                              <div className="font-semibold bh-money sensitive-money">{formatMoney(netSale, currencyUnit, false)}</div>
+                            </div>
+                            <div className="text-end">
+                              <div className="text-[11px] text-light-on-surface-variant">سود ناخالص ({toPersianDigits(marginPct)}٪)</div>
+                              <div className={`font-bold bh-money sensitive-money ${grossProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+                                {formatMoney(grossProfit, currencyUnit, false)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
             {profitMode === 'product' ? (
               <table className="w-full min-w-[600px] text-right border-collapse">
                 <thead>
@@ -1062,9 +1361,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <tr key={r.sku}>
                       <td className="py-2 px-2 font-mono">{r.sku}</td>
                       <td className="py-2 px-2 font-semibold">{r.productName}</td>
-                      <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.cogsIrr, currencyUnit, false)}</td>
-                      <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${r.grossProfitIrr >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(r.cogsIrr, currencyUnit, false)}</td>
+                      <td className={`py-2 px-2 text-end font-bold bh-money sensitive-money ${r.grossProfitIrr >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
                         {formatMoney(r.grossProfitIrr, currencyUnit, false)}
                       </td>
                       <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(r.estimatedMarginPct)}٪</td>
@@ -1101,9 +1400,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                         <tr key={inv.id}>
                           <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
                           <td className="py-2 px-2">{inv.partyName}</td>
-                          <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(netSale, currencyUnit, false)}</td>
-                          <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(invCogs, currencyUnit, false)}</td>
-                          <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${grossProfit >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                          <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(netSale, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(invCogs, currencyUnit, false)}</td>
+                          <td className={`py-2 px-2 text-end font-bold bh-money sensitive-money ${grossProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
                             {formatMoney(grossProfit, currencyUnit, false)}
                           </td>
                           <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(marginPct)}٪</td>
@@ -1135,17 +1434,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                           <div className="font-bold text-[13px] truncate">{b.name}</div>
                           <div className="text-[11px] font-mono text-light-on-surface-variant">{b.code}</div>
                         </div>
-                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-bold tabular-nums">
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-bold tabular-nums">
                           نرخ {toPersianDigits(rate)}٪
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                         <div>
-                          <div className="text-[10px] text-light-on-surface-variant">فروش منتسب</div>
+                          <div className="text-[11px] text-light-on-surface-variant">فروش منتسب</div>
                           <div className="font-semibold tabular-nums sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</div>
                         </div>
                         <div className="text-end">
-                          <div className="text-[10px] text-light-on-surface-variant">پورسانت قابل پرداخت</div>
+                          <div className="text-[11px] text-light-on-surface-variant">پورسانت قابل پرداخت</div>
                           <div className="font-bold text-success tabular-nums sensitive-money">{formatMoney(commissionIrr, currencyUnit)}</div>
                         </div>
                       </div>
@@ -1236,7 +1535,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       <div className="font-bold text-[13px] truncate">{r.productName}</div>
                       <div className="text-[11px] font-mono text-light-on-surface-variant">{r.sku}</div>
                     </div>
-                    <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-[10.5px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
+                    <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
                       کلاس {r.abcClass}
                     </span>
                   </div>
@@ -1344,7 +1643,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                         <div className="text-[11.5px] text-light-on-surface-variant truncate">{inv.partyName}</div>
                       </div>
                       <span
-                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           check.valid
                             ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
@@ -1353,16 +1652,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                         {check.valid ? 'تایید استاندارد' : 'نیازمند بررسی'}
                       </span>
                     </div>
-                    <div className="text-[10.5px] font-mono text-light-on-surface-variant truncate">
+                    <div className="text-[11px] font-mono text-light-on-surface-variant truncate">
                       شناسه: {inv.moadianTaxId ?? 'ثبت‌نشده'}
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                       <div>
-                        <div className="text-[10px] text-light-on-surface-variant">مبلغ مشمول</div>
+                        <div className="text-[11px] text-light-on-surface-variant">مبلغ مشمول</div>
                         <div className="tabular-nums sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</div>
                       </div>
                       <div className="text-end">
-                        <div className="text-[10px] text-light-on-surface-variant">ارزش افزوده (۱۰٪)</div>
+                        <div className="text-[11px] text-light-on-surface-variant">ارزش افزوده (۱۰٪)</div>
                         <div className="font-bold tabular-nums sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</div>
                       </div>
                     </div>
@@ -1413,7 +1712,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       <td className="py-2 px-2">
                         <span
                           title={check.errors.join(' | ') || check.warnings.join(' | ') || 'آماده ارسال به مودیان'}
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${
                             check.valid
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
@@ -1456,21 +1755,21 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <div key={idx} className="bh-mobile-card">
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-bold text-[13px] truncate">{row.partyName}</div>
-                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold">
+                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold">
                       {row.roleType} · {toPersianDigits(row.invoiceCount)} فاکتور
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] font-mono text-light-on-surface-variant">
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-mono text-light-on-surface-variant">
                     <span>اقتصادی: {row.economicCode}</span>
                     <span>ملی: {row.nationalId}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                     <div>
-                      <div className="text-[10px] text-light-on-surface-variant">خالص معامله</div>
+                      <div className="text-[11px] text-light-on-surface-variant">خالص معامله</div>
                       <div className="font-semibold tabular-nums sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</div>
                     </div>
                     <div className="text-end">
-                      <div className="text-[10px] text-light-on-surface-variant">ارزش افزوده</div>
+                      <div className="text-[11px] text-light-on-surface-variant">ارزش افزوده</div>
                       <div className="font-bold tabular-nums sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</div>
                     </div>
                   </div>
@@ -1510,7 +1809,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
         {reportKind === 'statutory' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
-            <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-col justify-between gap-3">
+            <div className="p-4 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col justify-between gap-3">
               <div>
                 <h2 className="font-bold text-[14px]">دیسکت لیست بیمه تامین اجتماعی (DSK)</h2>
                 <p className="text-[11.5px] text-light-on-surface-variant mt-1">
@@ -1533,7 +1832,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-col justify-between gap-3">
+            <div className="p-4 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col justify-between gap-3">
               <div>
                 <h2 className="font-bold text-[14px]">فایل مالیات حقوق سازمان امور مالیاتی (TTMS) و مودیان JSON</h2>
                 <p className="text-[11.5px] text-light-on-surface-variant mt-1">
@@ -1637,7 +1936,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             <h2 className="font-title text-[14px] font-bold">
               چاپ رسمی و دانلود PDF گزارش مالی ({company.companyName})
             </h2>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <select
                 aria-label="جهت صفحه گزارش"
                 value={orientation}
@@ -1647,11 +1946,45 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <option value="landscape">A4 افقی (Landscape)</option>
                 <option value="portrait">A4 عمودی (Portrait)</option>
               </select>
-              <button type="button" onClick={handleExportCsv} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-semibold cursor-pointer">
+              <button type="button" onClick={handleExportCsv} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-semibold cursor-pointer">
                 CSV
               </button>
-              <button type="button" disabled={pdfBusy} onClick={handleDownloadPdf} className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer">
-                {pdfBusy ? 'در حال ساخت PDF...' : 'دانلود PDF'}
+              <button
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void handleShareReportFile('pdf')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Icon name="share" className="w-[15px] h-[15px]" />
+                ارسال PDF
+              </button>
+              <button
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void handleShareReportFile('png')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Icon name="image" className="w-[15px] h-[15px]" />
+                ارسال تصویر
+              </button>
+              <button type="button" disabled={pdfBusy} onClick={() => void handleDownloadPdf()} className="px-2.5 py-1.5 rounded-lg bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer disabled:opacity-60">
+                {pdfBusy ? 'ساخت فایل...' : 'دانلود PDF'}
+              </button>
+              <button
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void handleDownloadReportImage()}
+                className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                تصویر PNG
+              </button>
+              <button
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void handleCopyReportImage()}
+                className="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                کپی تصویر
               </button>
               <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer">
                 چاپ مستقیم

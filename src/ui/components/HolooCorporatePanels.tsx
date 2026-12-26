@@ -1,9 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatMoney,
   getTodayShamsi,
+  normalizeIranianPhoneForWhatsApp,
   toPersianDigits,
 } from '../../core/domain/accountingData';
+import {
+  buildElementImageBlob,
+  buildElementPdfBlob,
+  exportElementToPdf,
+  shareGeneratedFile,
+} from '../../core/services/exportUtils';
 import type {
   CashAccountKind,
   CashAccountRecord,
@@ -23,6 +30,7 @@ import {
   DEFAULT_CASH_ACCOUNTS,
 } from '../../core/services/holooCorporateEngine';
 import { Icon } from './Icon';
+import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
 
 const CASH_ACCOUNTS_STORAGE_KEY = 'bh_cash_accounts_v1';
 
@@ -111,7 +119,7 @@ export const CashAccountsRegistryPanel: React.FC<{
   const totalIrr = liveBalances.reduce((s, r) => s + r.balanceIrr, 0);
 
   return (
-    <article className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+    <article className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-title text-[13.5px] font-bold flex items-center gap-1.5">
@@ -135,7 +143,7 @@ export const CashAccountsRegistryPanel: React.FC<{
       </div>
 
       {formOpen && (
-        <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant text-[11.5px]">
+        <form data-enter-nav="true" onKeyDown={(e) => handleFormEnterKeyDown(e)} onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant text-[11.5px]">
           <select
             aria-label="نوع حساب خزانه"
             value={kind}
@@ -169,13 +177,12 @@ export const CashAccountsRegistryPanel: React.FC<{
             placeholder={kind === 'pos' ? 'نام بانک پایانه' : 'نام بانک'}
             className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
           />
-          <input
-            type="number"
-            dir="ltr"
+          <AmountInput
+            ariaLabel="مانده اول دوره"
             value={openingBal}
-            onChange={(e) => setOpeningBal(e.target.value)}
+            onValueChange={setOpeningBal}
             placeholder={`اول دوره (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`}
-            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
           />
           <input
             type="text"
@@ -200,7 +207,7 @@ export const CashAccountsRegistryPanel: React.FC<{
             key={account.id}
             className="p-3 rounded-xl border border-light-outline-variant/80 bg-white/70 dark:bg-dark-surface-container/60 flex flex-col gap-1"
           >
-            <div className="flex items-center justify-between gap-1 text-[10.5px]">
+            <div className="flex items-center justify-between gap-1 text-[11px]">
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-bold">
                 {CASH_ACCOUNT_KIND_LABELS[account.kind]}
               </span>
@@ -208,11 +215,11 @@ export const CashAccountsRegistryPanel: React.FC<{
             </div>
             <div className="font-bold text-[12px] truncate">{account.title}</div>
             {(account.terminalId || account.accountNumber) && (
-              <div className="text-[10px] font-mono text-light-on-surface-variant truncate" dir="ltr">
+              <div className="text-[11px] font-mono text-light-on-surface-variant truncate" dir="ltr">
                 {account.terminalId || account.accountNumber}
               </div>
             )}
-            <div className="text-[13px] font-extrabold font-mono sensitive-money text-emerald-700 dark:text-emerald-300 pt-0.5">
+            <div className="text-[13px] font-extrabold bh-money sensitive-money text-emerald-700 dark:text-emerald-300 pt-0.5">
               {formatMoney(balanceIrr, currencyUnit)}
             </div>
           </div>
@@ -312,15 +319,15 @@ export const EndorseChequeModal: React.FC<{
 
         {err && <div className="text-[11px] text-rose-600 font-semibold">{err}</div>}
 
-        <div className="text-[10.5px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg p-2">
+        <div className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg p-2">
           سند دوبل به‌صورت صحیح صادر می‌شود: حساب پرداختنی به نام <strong>گیرنده جدید</strong> بدهکار و اسناد دریافتنی از حساب <strong>{cheque.party}</strong> بستانکار می‌گردد.
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-light-outline-variant font-semibold cursor-pointer">
+          <button type="button" onClick={onClose} className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg border border-light-outline-variant font-semibold cursor-pointer">
             انصراف
           </button>
-          <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer">
+          <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer">
             تأیید خرج‌کرد و ثبت سند
           </button>
         </div>
@@ -344,6 +351,14 @@ export const PartyStatementModal: React.FC<{
 }> = ({ party, invoices, journals = [], currencyUnit, companyName = 'بیلیون حساب', onClose, onNotify }) => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState(party?.phone ?? '');
+  const [busyAction, setBusyAction] = useState<'image' | 'pdf-share' | 'pdf-download' | null>(null);
+  const offscreenSheetRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setRecipientPhone(party?.phone ?? '');
+    setBusyAction(null);
+  }, [party]);
 
   const statement = useMemo(() => {
     if (!party) return null;
@@ -351,6 +366,28 @@ export const PartyStatementModal: React.FC<{
   }, [party, invoices, journals, fromDate, toDate]);
 
   if (!party || !statement) return null;
+
+  const closingStatusLabel =
+    statement.closingBalance === 0
+      ? 'تسویه'
+      : `${formatMoney(Math.abs(statement.closingBalance), currencyUnit)} ${
+          statement.closingBalance > 0 ? '(بدهکار)' : '(بستانکار)'
+        }`;
+  const shortCaption = `${companyName} — صورت‌حساب ${party.name} · مانده نهایی: ${closingStatusLabel}`;
+  const cleanPhoneDigits = recipientPhone.replace(/[^\d+]/g, '');
+  const waDigits = normalizeIranianPhoneForWhatsApp(recipientPhone);
+  const whatsappUrl = waDigits
+    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(shortCaption)}`
+    : `https://wa.me/?text=${encodeURIComponent(shortCaption)}`;
+  const smsBody = [
+    `با سلام (${companyName})`,
+    `صورت‌حساب ${party.name} تا تاریخ ${getTodayShamsi()}:`,
+    `مانده نهایی: ${closingStatusLabel}`,
+    `جمع کل گردش بدهکار: ${formatMoney(statement.totalDebit, currencyUnit)}`,
+    `جمع کل گردش بستانکار: ${formatMoney(statement.totalCredit, currencyUnit)}`,
+  ].join('\n');
+  const smsHref = `sms:${cleanPhoneDigits}?body=${encodeURIComponent(smsBody)}`;
+  const safeBaseName = `statement-${party.code || party.id}`;
 
   const handleCopyText = async () => {
     const lines = [
@@ -362,13 +399,48 @@ export const PartyStatementModal: React.FC<{
           `${r.date} | ${r.docNumber} | ${r.description} | بد: ${toPersianDigits(r.debit.toLocaleString('en-US'))} | بس: ${toPersianDigits(r.credit.toLocaleString('en-US'))} | مانده: ${toPersianDigits(Math.abs(r.runningBalance).toLocaleString('en-US'))} ${r.runningBalance > 0 ? 'بد' : r.runningBalance < 0 ? 'بس' : ''}`
       ),
       '-----------------------------',
-      `مانده نهایی: ${formatMoney(Math.abs(statement.closingBalance), currencyUnit)} ${statement.closingBalance > 0 ? '(بدهکار)' : statement.closingBalance < 0 ? '(بستانکار)' : '(تسویه)'}`,
+      `مانده نهایی: ${closingStatusLabel}`,
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       onNotify?.('متن صورت‌حساب ریز گردش جهت ارسال به مشتری کپی شد.');
     } catch {
       onNotify?.('دسترسی به کلیپ‌بورد مسدود است.');
+    }
+  };
+
+  const handleShareStatementFile = async (format: 'png' | 'pdf') => {
+    if (!offscreenSheetRef.current) return;
+    setBusyAction(format === 'png' ? 'image' : 'pdf-share');
+    try {
+      const { file } =
+        format === 'png'
+          ? await buildElementImageBlob(offscreenSheetRef.current, `${safeBaseName}.png`, 'image/png')
+          : await buildElementPdfBlob(offscreenSheetRef.current, `${safeBaseName}.pdf`, 'portrait');
+      const result = await shareGeneratedFile({
+        file,
+        title: `صورت‌حساب ${party.name}`,
+        text: shortCaption,
+        fallbackMessengerUrl: whatsappUrl,
+      });
+      onNotify?.(result.message);
+    } catch {
+      onNotify?.(`خطا در تولید ${format === 'png' ? 'تصویر' : 'فایل PDF'} صورت‌حساب.`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!offscreenSheetRef.current) return;
+    setBusyAction('pdf-download');
+    try {
+      await exportElementToPdf(offscreenSheetRef.current, `${safeBaseName}.pdf`, 'portrait');
+      onNotify?.(`فایل PDF صورت‌حساب «${party.name}» دانلود شد.`);
+    } catch {
+      onNotify?.('خطا در ساخت فایل PDF صورت‌حساب.');
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -380,6 +452,86 @@ export const PartyStatementModal: React.FC<{
       aria-label="صورت‌حساب ریز گردش طرف حساب"
       onClick={onClose}
     >
+      {/* Crisp white A4 statement sheet for sharp PNG/PDF capture regardless of active theme */}
+      <div
+        aria-hidden="true"
+        className="fixed -left-[12000px] top-0 w-[820px] pointer-events-none z-[-1] opacity-100"
+      >
+        <div
+          ref={offscreenSheetRef}
+          dir="rtl"
+          className="bg-white text-slate-900 p-8 font-sans border border-slate-200"
+          style={{ width: '820px' }}
+        >
+          <div className="flex items-start justify-between gap-4 border-b-2 border-slate-800 pb-4 mb-4">
+            <div>
+              <div className="text-[18px] font-extrabold text-slate-900">{companyName}</div>
+              <div className="text-[13px] font-bold text-slate-700 mt-1">
+                صورت‌حساب ریز گردش مشتری / طرف‌حساب: {party.name}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                کد تفصیلی: {party.code || '—'} · موبایل: {recipientPhone || 'ثبت‌نشده'}
+              </div>
+            </div>
+            <div className="text-left text-[11px] text-slate-600 space-y-1">
+              <div>تاریخ صدور گزارش: {getTodayShamsi()}</div>
+              <div>
+                بازه گزارش: {fromDate || toDate ? `${fromDate || 'ابتدا'} تا ${toDate || 'امروز'}` : 'کل گردش ثبت‌شده'}
+              </div>
+            </div>
+          </div>
+
+          <table className="w-full text-right border-collapse text-[11px]">
+            <thead>
+              <tr className="bg-slate-100 text-slate-800 border-y border-slate-300">
+                <th className="py-2 px-2">تاریخ</th>
+                <th className="py-2 px-2">شماره سند</th>
+                <th className="py-2 px-2">شرح عملیات</th>
+                <th className="py-2 px-2 text-end">بدهکار</th>
+                <th className="py-2 px-2 text-end">بستانکار</th>
+                <th className="py-2 px-2 text-end">مانده</th>
+              </tr>
+            </thead>
+            <tbody>
+              {statement.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-500 border-b border-slate-200">
+                    هیچ گردشی در این بازه زمانی برای «{party.name}» ثبت نشده است.
+                  </td>
+                </tr>
+              ) : (
+                statement.rows.map((r, i) => (
+                  <tr key={`off-${r.docNumber}-${i}`} className="border-b border-slate-200">
+                    <td className="py-2 px-2 font-mono whitespace-nowrap">{r.date}</td>
+                    <td className="py-2 px-2 font-mono whitespace-nowrap">{r.docNumber}</td>
+                    <td className="py-2 px-2">{r.description}</td>
+                    <td className="py-2 px-2 text-end font-mono tabular-nums">
+                      {r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}
+                    </td>
+                    <td className="py-2 px-2 text-end font-mono tabular-nums">
+                      {r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}
+                    </td>
+                    <td className="py-2 px-2 text-end font-mono font-bold tabular-nums whitespace-nowrap">
+                      {r.runningBalance === 0
+                        ? '۰'
+                        : `${formatMoney(Math.abs(r.runningBalance), currencyUnit, false)} ${
+                            r.runningBalance > 0 ? 'بد' : 'بس'
+                          }`}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+
+          <div className="mt-5 p-3.5 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-between text-[12px] font-bold">
+            <span>جمع بدهکار: {formatMoney(statement.totalDebit, currencyUnit)}</span>
+            <span>جمع بستانکار: {formatMoney(statement.totalCredit, currencyUnit)}</span>
+            <span className="text-slate-900">مانده نهایی: {closingStatusLabel}</span>
+          </div>
+        </div>
+      </div>
+
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl bh-dialog-shell print-sheet"
@@ -406,24 +558,74 @@ export const PartyStatementModal: React.FC<{
               placeholder="تا ۱۴۰۴/۱۲/۲۹"
               className="w-28 px-2 py-1 rounded-lg border border-light-outline-variant text-[11px] font-mono bg-light-surface-container-low dark:bg-dark-surface-container"
             />
-            <button
-              type="button"
-              onClick={() => void handleCopyText()}
-              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
-            >
-              کپی برای مشتری
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="px-2.5 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer"
-            >
-              چاپ / PDF
-            </button>
-            <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer">
+            <input
+              type="text"
+              dir="ltr"
+              value={recipientPhone}
+              onChange={(e) => setRecipientPhone(e.target.value)}
+              placeholder="09123456789"
+              aria-label="شماره موبایل مشتری"
+              className="w-28 px-2 py-1 rounded-lg border border-light-outline-variant text-[11px] font-mono bg-light-surface-container-low dark:bg-dark-surface-container"
+            />
+            <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-light-surface-container cursor-pointer" aria-label="بستن">
               <Icon name="close" className="w-[17px] h-[17px]" />
             </button>
           </div>
+        </div>
+
+        {/* Rich Image / PDF / Messenger / SMS Action Strip */}
+        <div className="px-4 py-2.5 border-b border-light-outline-variant/70 bg-light-surface-container-low/45 dark:bg-dark-surface-container/45 flex flex-wrap items-center gap-2 no-print">
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleShareStatementFile('png')}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold disabled:opacity-60 cursor-pointer"
+          >
+            <Icon name="image" className="w-[15px] h-[15px]" />
+            <span>{busyAction === 'image' ? 'در حال ساخت تصویر...' : 'ارسال تصویر (واتساپ / تلگرام)'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleShareStatementFile('pdf')}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-light-primary hover:opacity-95 text-white text-[11.5px] font-bold disabled:opacity-60 cursor-pointer"
+          >
+            <Icon name="picture_as_pdf" className="w-[15px] h-[15px]" />
+            <span>{busyAction === 'pdf-share' ? 'در حال ساخت PDF...' : 'اشتراک فایل PDF'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleDownloadPdf()}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
+          >
+            <Icon name="download" className="w-[15px] h-[15px]" />
+            <span>{busyAction === 'pdf-download' ? 'دانلود...' : 'دانلود PDF'}</span>
+          </button>
+          <a
+            href={smsHref}
+            onClick={() => onNotify?.(`اپلیکیشن پیامک برای مانده حساب «${party.name}» باز شد.`)}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-semibold"
+          >
+            <Icon name="sms" className="w-[15px] h-[15px]" />
+            <span>پیامک مانده (SMS)</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => void handleCopyText()}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
+          >
+            <Icon name="content_copy" className="w-[15px] h-[15px]" />
+            <span>کپی متن</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
+          >
+            <Icon name="print" className="w-[15px] h-[15px]" />
+            <span>چاپ</span>
+          </button>
         </div>
 
         <div className="bh-dialog-body p-4 flex flex-col gap-3 text-[11.5px]">
@@ -476,12 +678,7 @@ export const PartyStatementModal: React.FC<{
             <span>جمع بدهکار: {formatMoney(statement.totalDebit, currencyUnit)}</span>
             <span>جمع بستانکار: {formatMoney(statement.totalCredit, currencyUnit)}</span>
             <span className="text-light-primary dark:text-dark-primary">
-              مانده نهایی:{' '}
-              {statement.closingBalance === 0
-                ? 'تسویه'
-                : `${formatMoney(Math.abs(statement.closingBalance), currencyUnit)} ${
-                    statement.closingBalance > 0 ? '(بدهکار)' : '(بستانکار)'
-                  }`}
+              مانده نهایی: {closingStatusLabel}
             </span>
           </div>
         </div>
@@ -564,7 +761,7 @@ export const OpeningBalanceWizardModal: React.FC<{
               className="w-32 px-2.5 py-1 rounded-lg border border-light-outline-variant font-mono bg-light-surface-container-low dark:bg-dark-surface-container"
             />
           </label>
-          <div className="p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-1">
+          <div className="p-3 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant space-y-1">
             <div>تعداد آرتیکل‌های سند: <strong>{toPersianDigits(previewJournal.lineItems?.length ?? 0)}</strong></div>
             <div>جمع کل بدهکار / بستانکار (تراز کامل): <strong className="font-mono">{formatMoney(previewJournal.debit, currencyUnit)}</strong></div>
           </div>
