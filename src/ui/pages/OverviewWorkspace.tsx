@@ -517,10 +517,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 type="button"
                 onClick={toggleExecutiveMode}
                 title={executiveMode ? 'بازگشت به نمای کامل داشبورد' : 'نمایش خلاصه مدیریتی (بدون شلوغی)'}
-                className={`inline-flex items-center gap-1 px-2.5 md:px-2 min-h-[36px] md:min-h-0 md:py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-2.5 min-h-[36px] md:min-h-[32px] rounded-xl text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
                   executiveMode
-                    ? 'bg-light-primary/12 border-light-primary/40 text-light-primary dark:text-dark-primary'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+                    ? 'bh-btn-primary'
+                    : 'bh-btn-secondary'
                 }`}
               >
                 <Icon name={executiveMode ? 'visibility' : 'filter_center_focus'} className="w-[14px] h-[14px] md:w-[13px] md:h-[13px]" aria-hidden="true" />
@@ -534,10 +534,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 }}
                 aria-pressed={editLayoutMode}
                 title={editLayoutMode ? 'پایان جابه‌جایی کارت‌ها' : 'جابه‌جایی مستقیم کارت‌ها با کشیدن و رها کردن'}
-                className={`inline-flex items-center gap-1 px-2.5 md:px-2 min-h-[36px] md:min-h-0 md:py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-2.5 min-h-[36px] md:min-h-[32px] rounded-xl text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
                   editLayoutMode
                     ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+                    : 'bh-btn-secondary'
                 }`}
               >
                 <Icon name={editLayoutMode ? 'check' : 'swap_vert'} className="w-[14px] h-[14px] md:w-[13px] md:h-[13px]" aria-hidden="true" />
@@ -549,9 +549,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 aria-expanded={layoutMenuOpen}
                 aria-label="تنظیم چیدمان داشبورد"
                 title="نمایش یا پنهان‌کردن کارت‌های داشبورد"
-                className="inline-flex items-center justify-center w-9 h-9 md:w-7 md:h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:border-light-primary cursor-pointer"
+                className="bh-btn-secondary inline-flex items-center justify-center w-9 h-9 md:w-8 md:h-8 rounded-xl cursor-pointer"
               >
-                <Icon name="dashboard_customize" className="w-[17px] h-[17px] md:w-[15px] md:h-[15px]" aria-hidden="true" />
+                <Icon name="dashboard_customize" className="w-[16px] h-[16px] md:w-[15px] md:h-[15px]" aria-hidden="true" />
               </button>
               {layoutMenuOpen && (
                 <ViewportPopover
@@ -606,7 +606,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab(baseRoleFocus.targetTab)}
-              className="min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer whitespace-nowrap"
+              className="bh-btn-primary min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               {baseRoleFocus.ctaLabel}
             </button>
@@ -614,17 +614,19 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenQuickCashflow('receipt_from_party')}
-                className="min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                className="bh-btn-secondary min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                + دریافت / هزینه ساده
+                <Icon name="payments" className="w-[15px] h-[15px] text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <span>دریافت / هزینه ساده</span>
               </button>
             )}
             <button
               type="button"
               onClick={onOpenNewJournal}
-              className="min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer whitespace-nowrap"
+              className="bh-btn-secondary min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              + سند دستی
+              <Icon name="add" className="w-[15px] h-[15px]" aria-hidden="true" />
+              <span>سند دستی</span>
             </button>
           </div>
         </article>
@@ -1231,7 +1233,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   const idx = Math.min(6, Math.max(0, Math.floor(rel * 7)));
                   if (idx !== selectedDayIdx) {
                     setSelectedDayIdx(idx);
-                    triggerHaptic('light');
                   }
                 }}
               >
@@ -1387,7 +1388,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 const idx = Math.min(count - 1, Math.max(0, Math.floor(rel * count)));
                 if (idx !== selectedTurnoverIdx) {
                   setSelectedTurnoverIdx(idx);
-                  triggerHaptic('light');
                 }
               }}
             >

@@ -215,9 +215,9 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
                       setChannel('cash');
                     }
                   }}
-                  className={`min-h-[42px] md:min-h-[34px] px-2 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate ${
+                  className={`min-h-[42px] md:min-h-[34px] px-2 rounded-lg text-[11.5px] font-bold transition-all duration-150 cursor-pointer whitespace-nowrap truncate ${
                     active
-                      ? 'bg-white dark:bg-dark-surface-container-lowest text-light-primary dark:text-dark-primary shadow-sm'
+                      ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-primary dark:text-dark-primary shadow-sm ring-1 ring-slate-900/5 dark:ring-slate-100/10'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >

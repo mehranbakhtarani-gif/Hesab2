@@ -313,7 +313,7 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
         ) : isDown ? (
           <Icon name="trending_down" className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
         ) : (
-          <span className="w-1.5 h-1.5 rounded-full bg-sky-500/80 shrink-0" aria-hidden="true" />
+          <Icon name="remove" className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
         )}
         <span className="text-[11px] font-semibold opacity-85 whitespace-nowrap">{item.label}:</span>
         <span className="font-bold tabular-nums text-[11.5px] whitespace-nowrap">

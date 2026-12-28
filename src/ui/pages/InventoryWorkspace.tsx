@@ -378,9 +378,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onOpenVoiceAssistant}
-                className="inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                className="bh-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3 rounded-xl text-[12px] font-semibold cursor-pointer whitespace-nowrap"
               >
-                <Icon name="mic" className="w-[16px] h-[16px]" aria-hidden="true" />
+                <Icon name="mic" className="w-[16px] h-[16px] text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
                 دستیار صوتی انبار
               </button>
             )}
@@ -391,7 +391,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 setSelectedItemId(items[0]?.id ?? '');
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               <Icon name="swap_vert" className="w-[16px] h-[16px]" />
               ثبت رسید / حواله

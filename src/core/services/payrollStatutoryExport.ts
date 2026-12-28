@@ -158,7 +158,10 @@ export function validateEmployeeStatutoryFields(
   return issues;
 }
 
-function summarizeTotals(employees: EmployeeRecord[]): PayrollStatutoryTotals {
+function summarizeTotals(
+  employees: EmployeeRecord[],
+  statutoryYear?: number
+): PayrollStatutoryTotals {
   let grossPayIrr = 0;
   let employeeInsuranceIrr = 0;
   let employerInsuranceIrr = 0;
@@ -166,7 +169,7 @@ function summarizeTotals(employees: EmployeeRecord[]): PayrollStatutoryTotals {
   let netPayIrr = 0;
 
   for (const emp of employees) {
-    const c = calculateIranPayrollItem(emp);
+    const c = calculateIranPayrollItem(emp, { statutoryYear });
     grossPayIrr += c.grossPayIrr;
     employeeInsuranceIrr += c.employeeInsuranceIrr;
     employerInsuranceIrr += c.employerInsuranceIrr;
@@ -186,8 +189,8 @@ function summarizeTotals(employees: EmployeeRecord[]): PayrollStatutoryTotals {
 }
 
 /**
- * Generates Iranian Social Security (Tamin Ejtemaei) DSK-style structured files:
- * DSKWOR00 (workshop summary) and DSKKAR00 (worker lines), plus validation report.
+ * Generates Iranian Social Security (Tamin Ejtemaei) DSK-style SUMMARY CSV exports
+ * (خلاصه — نه دیسکت باینری/ثابت DBF رسمی پرتال).
  */
 export function buildTaminDskExport(params: {
   companyName: string;
@@ -197,10 +200,12 @@ export function buildTaminDskExport(params: {
   periodMonth: number;
   employees: EmployeeRecord[];
   workDaysDefault?: number;
+  statutoryYear?: number;
 }): TaminDskExportResult {
   const activeEmps = params.employees.filter((e) => e.active !== false);
   const issues = validateEmployeeStatutoryFields(activeEmps);
   const workshopClean = normalizeAsciiDigits(params.workshopCode);
+  const statutoryYear = params.statutoryYear ?? params.periodYear;
 
   if (workshopClean.length < 8) {
     issues.unshift({
@@ -213,7 +218,7 @@ export function buildTaminDskExport(params: {
     });
   }
 
-  const totals = summarizeTotals(activeEmps);
+  const totals = summarizeTotals(activeEmps, statutoryYear);
   const workDaysDefault = Math.min(31, Math.max(1, Math.round(params.workDaysDefault ?? 30)));
   const mm = String(Math.min(12, Math.max(1, Math.round(params.periodMonth)))).padStart(2, '0');
   const yy = String(Math.round(params.periodYear)).slice(-2);
@@ -244,7 +249,11 @@ export function buildTaminDskExport(params: {
   ];
   const workshopContent =
     '\uFEFF' +
-    [workshopHeaders.map(csvSafeCell).join(','), workshopRow.map(csvSafeCell).join(',')].join('\r\n');
+    [
+      '# خلاصه کارگاه تأمین اجتماعی (DSKWOR00 Summary CSV — پیش از بارگذاری در سامانه رسمی تطبیق شود)',
+      workshopHeaders.map(csvSafeCell).join(','),
+      workshopRow.map(csvSafeCell).join(','),
+    ].join('\r\n');
 
   const workerHeaders = [
     'DSK_ID',
@@ -264,7 +273,7 @@ export function buildTaminDskExport(params: {
     'DSW_TOTAL30',
   ];
   const workerRows = activeEmps.map((emp) => {
-    const calc = calculateIranPayrollItem(emp);
+    const calc = calculateIranPayrollItem(emp, { statutoryYear });
     const dd = Math.max(0, workDaysDefault - Math.round(emp.absenceDays ?? 0));
     const dailyWage = Math.round(emp.baseMonthlySalaryIrr / workDaysDefault);
     const benefits =
@@ -281,7 +290,7 @@ export function buildTaminDskExport(params: {
       dailyWage,
       emp.baseMonthlySalaryIrr,
       benefits,
-      calc.grossPayIrr,
+      calc.insurableEarningsIrr,
       calc.employeeInsuranceIrr,
       calc.employerInsuranceIrr,
       calc.employeeInsuranceIrr + calc.employerInsuranceIrr,
@@ -291,6 +300,7 @@ export function buildTaminDskExport(params: {
   const workersContent =
     '\uFEFF' +
     [
+      '# خلاصه لیست بیمه کارکنان (DSKKAR00 Summary CSV — غیررسمی برای کنترل و ورود داده)',
       workerHeaders.map(csvSafeCell).join(','),
       ...workerRows.map((r) => r.map(csvSafeCell).join(',')),
     ].join('\r\n');
@@ -298,20 +308,20 @@ export function buildTaminDskExport(params: {
   const combinedContent =
     '\uFEFF' +
     [
-      '# DSKWOR00 (مشخصات کارگاه تأمین اجتماعی)',
+      '# DSKWOR00 — خلاصه مشخصات کارگاه تأمین اجتماعی (Summary CSV)',
       workshopHeaders.map(csvSafeCell).join(','),
       workshopRow.map(csvSafeCell).join(','),
       '',
-      '# DSKKAR00 (لیست بیمه کارکنان)',
+      '# DSKKAR00 — خلاصه لیست بیمه کارکنان (Summary CSV)',
       workerHeaders.map(csvSafeCell).join(','),
       ...workerRows.map((r) => r.map(csvSafeCell).join(',')),
     ].join('\r\n');
 
   const stamp = `${params.periodYear}-${mm}`;
   return {
-    filename: `DSK_${stamp}_COMBINED.csv`,
-    workshopFilename: `DSKWOR00_${stamp}.csv`,
-    workersFilename: `DSKKAR00_${stamp}.csv`,
+    filename: `DSK_${stamp}_SUMMARY_COMBINED.csv`,
+    workshopFilename: `DSKWOR00_${stamp}_SUMMARY.csv`,
+    workersFilename: `DSKKAR00_${stamp}_SUMMARY.csv`,
     workshopContent,
     workersContent,
     combinedContent,
@@ -322,7 +332,8 @@ export function buildTaminDskExport(params: {
 }
 
 /**
- * Generates Iranian Tax Organization Salary Tax (TTMS) structured monthly export CSV.
+ * Generates Iranian Tax Organization Salary Tax (TTMS) SUMMARY CSV export
+ * (خلاصه — برای کنترل مالیات حقوق ماهانه، نه فایل رسمی XML/DBF پرتال سازمان امور مالیاتی).
  */
 export function buildTtmsSalaryTaxExport(params: {
   companyName: string;
@@ -330,10 +341,12 @@ export function buildTtmsSalaryTaxExport(params: {
   periodYear: number;
   periodMonth: number;
   employees: EmployeeRecord[];
+  statutoryYear?: number;
 }): TtmsTaxExportResult {
   const activeEmps = params.employees.filter((e) => e.active !== false);
   const issues = validateEmployeeStatutoryFields(activeEmps);
-  const totals = summarizeTotals(activeEmps);
+  const statutoryYear = params.statutoryYear ?? params.periodYear;
+  const totals = summarizeTotals(activeEmps, statutoryYear);
   const mm = String(Math.min(12, Math.max(1, Math.round(params.periodMonth)))).padStart(2, '0');
 
   const headers = [
@@ -348,14 +361,14 @@ export function buildTtmsSalaryTaxExport(params: {
     'سمت',
     'حقوق پایه ماهانه (ریال)',
     'مزایا و مسکن و بن (ریال)',
-    'جمع ناخالص مشمول (ریال)',
+    'جمع ناخالص (ریال)',
     'حق بیمه سهم کارمند ۷٪ (ریال)',
     'مالیات حقوق ماهانه (ریال)',
     'خالص پرداختی (ریال)',
   ];
 
   const rows = activeEmps.map((emp) => {
-    const calc = calculateIranPayrollItem(emp);
+    const calc = calculateIranPayrollItem(emp, { statutoryYear });
     const benefits =
       (emp.housingAllowanceIrr || 0) + (emp.groceryBonusIrr || 0) + (emp.otherBenefitsIrr || 0);
     return [
@@ -379,12 +392,14 @@ export function buildTtmsSalaryTaxExport(params: {
 
   const content =
     '\uFEFF' +
-    [headers.map(csvSafeCell).join(','), ...rows.map((r) => r.map(csvSafeCell).join(','))].join(
-      '\r\n'
-    );
+    [
+      '# خلاصه مالیات حقوق ماهانه (TTMS Summary CSV — صرفاً جهت کنترل داخلی)',
+      headers.map(csvSafeCell).join(','),
+      ...rows.map((r) => r.map(csvSafeCell).join(',')),
+    ].join('\r\n');
 
   return {
-    filename: `TTMS_SALARY_TAX_${params.periodYear}-${mm}.csv`,
+    filename: `TTMS_SALARY_TAX_${params.periodYear}-${mm}_SUMMARY.csv`,
     content,
     totals,
     issues,

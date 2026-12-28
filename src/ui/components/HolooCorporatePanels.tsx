@@ -13,6 +13,8 @@ import {
   shareGeneratedFile,
 } from '../../core/services/exportUtils';
 import type {
+  AccountNode,
+  AutoAccountMapping,
   CashAccountKind,
   CashAccountRecord,
   ChequeItem,
@@ -238,12 +240,57 @@ export const CashAccountsRegistryPanel: React.FC<{
 export const EndorseChequeModal: React.FC<{
   cheque: ChequeItem | null;
   currencyUnit: CurrencyUnit;
-  onConfirm: (cheque: ChequeItem, recipientParty: string, recipientCode?: string, endorsedJournal?: JournalEntry) => void;
+  invoices?: InvoiceRecord[];
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
+  lockedPeriodUntilShamsi?: string;
+  onConfirm: (
+    cheque: ChequeItem,
+    recipientParty: string,
+    recipientCode?: string,
+    endorsedJournal?: JournalEntry,
+    meta?: { amountIrr: number; linkedInvoiceNumber?: string }
+  ) => void;
   onClose: () => void;
-}> = ({ cheque, currencyUnit, onConfirm, onClose }) => {
+}> = ({
+  cheque,
+  currencyUnit,
+  invoices = [],
+  accountMapping,
+  accounts,
+  lockedPeriodUntilShamsi,
+  onConfirm,
+  onClose,
+}) => {
   const [recipient, setRecipient] = useState('');
   const [recipientCode, setRecipientCode] = useState('');
+  const [partialAmount, setPartialAmount] = useState<number>(0);
+  const [linkedInvoiceNumber, setLinkedInvoiceNumber] = useState('');
   const [err, setErr] = useState('');
+
+  const availableAmount = cheque ? Math.max(0, Math.round(cheque.remainingAmount ?? cheque.amount)) : 0;
+
+  useEffect(() => {
+    if (cheque) {
+      setPartialAmount(Math.max(0, Math.round(cheque.remainingAmount ?? cheque.amount)));
+      setLinkedInvoiceNumber(cheque.linkedInvoiceNumber ?? '');
+      setRecipient(cheque.endorsedToParty ?? '');
+      setRecipientCode(cheque.endorsedToPartyCode ?? '');
+      setErr('');
+    }
+  }, [cheque]);
+
+  const openPurchaseInvoices = useMemo(
+    () =>
+      invoices.filter(
+        (inv) =>
+          inv.invoiceType === 'purchase' &&
+          inv.status !== 'ابطال‌شده' &&
+          inv.status !== 'پیش‌نویس' &&
+          inv.status !== 'تسویه شده'
+      ),
+    [invoices]
+  );
 
   if (!cheque) return null;
 
@@ -253,17 +300,31 @@ export const EndorseChequeModal: React.FC<{
       setErr('لطفاً نام تأمین‌کننده یا شخص ثالث گیرنده چک را وارد کنید.');
       return;
     }
-    const journal = buildEndorsedChequeJournal({
-      cheque,
-      recipientParty: recipient.trim(),
-      recipientPartyCode: recipientCode.trim() || undefined,
-      docNumber: `DOC-END-${String(Date.now()).slice(-4)}`,
-    });
-    onConfirm(cheque, recipient.trim(), recipientCode.trim() || undefined, journal);
-    setRecipient('');
-    setRecipientCode('');
-    setErr('');
-    onClose();
+    const cleanAmt = Math.round(Number(partialAmount) || availableAmount);
+    try {
+      const journal = buildEndorsedChequeJournal({
+        cheque,
+        recipientParty: recipient.trim(),
+        recipientPartyCode: recipientCode.trim() || undefined,
+        docNumber: `DOC-END-${String(Date.now()).slice(-4)}`,
+        amountIrr: cleanAmt,
+        linkedInvoiceNumber: linkedInvoiceNumber.trim() || undefined,
+        accountMapping,
+        accounts,
+        lockedPeriodUntilShamsi,
+      });
+      onConfirm(cheque, recipient.trim(), recipientCode.trim() || undefined, journal, {
+        amountIrr: cleanAmt,
+        linkedInvoiceNumber: linkedInvoiceNumber.trim() || undefined,
+      });
+      setRecipient('');
+      setRecipientCode('');
+      setLinkedInvoiceNumber('');
+      setErr('');
+      onClose();
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'ثبت خرج چک با خطا مواجه شد.');
+    }
   };
 
   const dialog = (
@@ -289,7 +350,14 @@ export const EndorseChequeModal: React.FC<{
         <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] space-y-0.5">
           <div>شماره چک: <strong className="font-mono">{cheque.chequeNumber}</strong> ({cheque.bank})</div>
           <div>صاحب اصلی چک (واگذارنده): <strong>{cheque.party}</strong></div>
-          <div>مبلغ: <strong className="font-mono sensitive-money">{formatMoney(cheque.amount, currencyUnit)}</strong></div>
+          <div>
+            مبلغ کل: <strong className="font-mono sensitive-money">{formatMoney(cheque.amount, currencyUnit)}</strong>
+            {availableAmount < cheque.amount && (
+              <span className="ms-2 text-amber-700 dark:text-amber-300 font-semibold">
+                (مانده قابل‌خرج: {formatMoney(availableAmount, currencyUnit)})
+              </span>
+            )}
+          </div>
         </div>
 
         <label className="flex flex-col gap-1">
@@ -307,16 +375,51 @@ export const EndorseChequeModal: React.FC<{
           />
         </label>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">کد تفصیلی گیرنده (اختیاری)</span>
+            <input
+              type="text"
+              dir="ltr"
+              value={recipientCode}
+              onChange={(e) => setRecipientCode(e.target.value)}
+              placeholder="مثلاً 20014"
+              className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">مبلغ خرج‌کرد (ریال)</span>
+            <AmountInput
+              ariaLabel="مبلغ خرج‌کرد چک"
+              value={partialAmount}
+              onValueChange={(raw) => {
+                setPartialAmount(Math.max(0, Number(raw) || 0));
+                setErr('');
+              }}
+              className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-end tabular-nums"
+            />
+          </label>
+        </div>
+
         <label className="flex flex-col gap-1">
-          <span className="font-semibold">کد تفصیلی گیرنده (اختیاری)</span>
-          <input
-            type="text"
-            dir="ltr"
-            value={recipientCode}
-            onChange={(e) => setRecipientCode(e.target.value)}
-            placeholder="مثلاً 20014"
-            className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-          />
+          <span className="font-semibold">اتصال به فاکتور خرید باز (اختیاری)</span>
+          <select
+            value={linkedInvoiceNumber}
+            onChange={(e) => {
+              const val = e.target.value;
+              setLinkedInvoiceNumber(val);
+              const inv = openPurchaseInvoices.find((i) => i.invoiceNumber === val);
+              if (inv && !recipient.trim()) setRecipient(inv.partyName);
+            }}
+            className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+          >
+            <option value="">بدون اتصال مستقیم به فاکتور خرید</option>
+            {openPurchaseInvoices.map((inv) => (
+              <option key={inv.id} value={inv.invoiceNumber}>
+                {inv.invoiceNumber} — {inv.partyName} ({formatMoney(Math.max(0, inv.amount - inv.paidAmount), currencyUnit, false)})
+              </option>
+            ))}
+          </select>
         </label>
 
         {err && <div className="text-[11px] text-rose-600 font-semibold">{err}</div>}

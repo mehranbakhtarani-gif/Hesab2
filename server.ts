@@ -8,6 +8,32 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { createCloudRouter } from './src/server/cloudRoutes.ts';
 import { createRatesRouter } from './src/server/ratesRoutes.ts';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+
+const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function aiRateLimit(maxPerMinute = 30) {
+  return (req: AuthRequest, res: Response, next: () => void) => {
+    const key = req.user?.uid || req.ip || 'anonymous';
+    const now = Date.now();
+    const bucket = aiRateBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      aiRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+      next();
+      return;
+    }
+    if (bucket.count >= maxPerMinute) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'تعداد درخواست‌های هوش مصنوعی در دقیقه بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.',
+      });
+      return;
+    }
+    bucket.count += 1;
+    next();
+  };
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,7 +151,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
   });
 
   // Real Server-Side Gemini AI Financial Copilot (Interactions API)
-  app.post('/api/ai/copilot', async (req: Request, res: Response) => {
+  app.post('/api/ai/copilot', requireAuth, aiRateLimit(30), async (req: AuthRequest, res: Response) => {
     const ai = createGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -363,7 +389,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
   });
 
   // Real Server-Side Gemini Vision Receipt / Invoice OCR Scanner
-  app.post('/api/ai/vision-scan', async (req: Request, res: Response) => {
+  app.post('/api/ai/vision-scan', requireAuth, aiRateLimit(20), async (req: AuthRequest, res: Response) => {
     const ai = createGeminiClient();
     if (!ai) {
       res.status(503).json({

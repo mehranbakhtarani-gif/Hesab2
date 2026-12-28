@@ -50,6 +50,12 @@ export function getFiscalYearEndDate(fiscalYearRaw: string): string {
   return `${year}/12/${isShamsiLeapYear(year) ? '30' : '29'}`;
 }
 
+export function getNextFiscalYearStartDate(nextFiscalYearRaw: string): string {
+  const y = parseInt(normalizeDigitsToAscii(nextFiscalYearRaw || '').replace(/\D/g, ''), 10);
+  const year = Number.isFinite(y) && y >= 1300 ? y : 1405;
+  return `${year}/01/01`;
+}
+
 export function isShamsiDateLocked(dateShamsi: string, lockedUntilShamsi?: string): boolean {
   if (!lockedUntilShamsi || !lockedUntilShamsi.trim()) return false;
   const d = normalizeShamsiDatePadded(dateShamsi);
@@ -60,6 +66,30 @@ export function isShamsiDateLocked(dateShamsi: string, lockedUntilShamsi?: strin
   return d <= lock;
 }
 
+export function isDateInLockedPeriod(dateShamsi: string, lockedUntilShamsi?: string): boolean {
+  return isShamsiDateLocked(dateShamsi, lockedUntilShamsi);
+}
+
+export function assertValidShamsiDate(dateShamsi: string, contextLabel = 'سند'): string {
+  const norm = normalizeShamsiDatePadded(dateShamsi);
+  if (!isValidShamsiDate(norm)) {
+    throw new Error(`تاریخ ${contextLabel} (${dateShamsi || 'خالی'}) از نظر تقویم شمسی معتبر نیست.`);
+  }
+  return norm;
+}
+
+export function assertPeriodUnlocked(
+  dateShamsi: string,
+  lockedUntilShamsi?: string,
+  contextLabel = 'سند'
+): void {
+  if (isShamsiDateLocked(dateShamsi, lockedUntilShamsi)) {
+    throw new Error(
+      `دوره مالی تا تاریخ ${lockedUntilShamsi} قفل است و امکان ثبت یا ویرایش ${contextLabel} در تاریخ ${dateShamsi} وجود ندارد.`
+    );
+  }
+}
+
 export function parseShamsiParts(dateStr: string): { year: number; month: number; day: number } {
   const norm = normalizeShamsiDatePadded(dateStr);
   const [y, m, d] = norm.split('/').map((n) => parseInt(n, 10));
@@ -68,6 +98,42 @@ export function parseShamsiParts(dateStr: string): { year: number; month: number
     month: Number.isFinite(m) && m >= 1 && m <= 12 ? m : 9,
     day: Number.isFinite(d) && d >= 1 && d <= 31 ? d : 1,
   };
+}
+
+/**
+ * Returns Persian weekday index for a Shamsi date: Saturday=0, Sunday=1, ..., Friday=6.
+ */
+export function getShamsiWeekdayIndex(dateStr: string): number {
+  const { year: jy, month: jm, day: jd } = parseShamsiParts(dateStr);
+  let gy = jy <= 979 ? 621 : 1600;
+  const ry = jy <= 979 ? jy : jy - 979;
+  let days =
+    365 * ry +
+    Math.floor(ry / 33) * 8 +
+    Math.floor(((ry % 33) + 3) / 4) +
+    78 +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  gy += 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * Math.floor(--days / 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const isLeap = (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0;
+  const monthDays = [0, 31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 0;
+  for (; gm < 13 && gd > monthDays[gm]; gm++) gd -= monthDays[gm];
+  const jsDay = new Date(Date.UTC(gy, gm - 1, gd)).getUTCDay(); // 0=Sun..6=Sat
+  return (jsDay + 1) % 7; // 0=Sat..6=Fri
 }
 
 export function normalizeBalancedLines(
@@ -259,6 +325,7 @@ export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   chequeReceivable: '10301',
   chequeInTransit: '10302',
   chequePayable: '30201',
+  guaranteeCheque: '10303',
   ar: '10401',
   ap: '30101',
   inventory: '10501',
@@ -266,6 +333,9 @@ export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   finishedGoodsInventory: '10504',
   fixedAssets: '20101',
   accumulatedDepreciation: '20199',
+  revaluationSurplus: '50103',
+  assetDisposalGain: '60208',
+  assetDisposalLoss: '70408',
   vatSale: '30401',
   vatPurchase: '10405',
   revenue: '60101',
@@ -273,16 +343,20 @@ export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   cogs: '70101',
   wasteExpense: '70204',
   freightExpense: '70205',
+  landedCostClearing: '30102',
   payrollExpense: '70301',
   payrollPayable: '30501',
   socialInsurancePayable: '30502',
   salaryTaxPayable: '30503',
+  employeeLoans: '10403',
   depreciationExpense: '70402',
   bankFeeExpense: '70405',
   retainedEarnings: '50102',
   capital: '50101',
   openingEquity: '50101',
   discountFeeExpense: '70406',
+  fxGain: '60210',
+  fxLoss: '70410',
 };
 
 export function resolveAccountCode(
@@ -290,4 +364,15 @@ export function resolveAccountCode(
   customMapping?: AutoAccountMapping
 ): string {
   return (customMapping?.[key] || DEFAULT_AUTO_ACCOUNT_MAPPING[key]).trim();
+}
+
+export function getAccountTitleFromChart(
+  code: string,
+  fallbackTitle: string,
+  accounts?: AccountNode[]
+): string {
+  if (!accounts || accounts.length === 0) return fallbackTitle;
+  const norm = normalizeDigitsToAscii(code).trim();
+  const match = accounts.find((a) => normalizeDigitsToAscii(a.code).trim() === norm);
+  return match?.title || fallbackTitle;
 }

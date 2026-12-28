@@ -158,6 +158,7 @@ export interface InvoiceItem {
   discountPct: number;
   vatPct: number;
   lineTotal: number;
+  recordedCogsIrr?: number;
 }
 
 export interface InvoiceRecord {
@@ -191,6 +192,7 @@ export interface InvoiceRecord {
   currencyCode: ForeignCurrencyCode;
   exchangeRate: number;
   foreignAmount?: number;
+  settledForeignAmount?: number;
   daysOverdue: number;
   status: InvoiceStatus;
   paymentTerms: string;
@@ -210,6 +212,7 @@ export interface InvoiceRecord {
     otherIrr: number;
     allocationMethod: 'value' | 'qty';
     totalLandedIrr: number;
+    counterparty?: 'clearing' | 'vendor_ap' | 'cash' | 'bank';
   };
   deliveryMeta?: {
     waybillNumber?: string;
@@ -368,6 +371,9 @@ export interface ChequeItem {
   linkedInvoiceNumber?: string;
   discountFeeIrr?: number;
   reminderDaysBefore?: number;
+  remainingAmount?: number;
+  replacesChequeId?: string;
+  replacedByChequeId?: string;
 }
 
 export interface FixedAsset {
@@ -585,6 +591,7 @@ export interface AutoAccountMapping {
   chequeReceivable?: string;
   chequeInTransit?: string;
   chequePayable?: string;
+  guaranteeCheque?: string;
   ar?: string;
   ap?: string;
   inventory?: string;
@@ -592,6 +599,9 @@ export interface AutoAccountMapping {
   finishedGoodsInventory?: string;
   fixedAssets?: string;
   accumulatedDepreciation?: string;
+  revaluationSurplus?: string;
+  assetDisposalGain?: string;
+  assetDisposalLoss?: string;
   vatSale?: string;
   vatPurchase?: string;
   revenue?: string;
@@ -599,16 +609,20 @@ export interface AutoAccountMapping {
   cogs?: string;
   wasteExpense?: string;
   freightExpense?: string;
+  landedCostClearing?: string;
   payrollExpense?: string;
   payrollPayable?: string;
   socialInsurancePayable?: string;
   salaryTaxPayable?: string;
+  employeeLoans?: string;
   depreciationExpense?: string;
   bankFeeExpense?: string;
   retainedEarnings?: string;
   capital?: string;
   openingEquity?: string;
   discountFeeExpense?: string;
+  fxGain?: string;
+  fxLoss?: string;
 }
 
 export interface CompanySettings {

@@ -5,13 +5,19 @@ import {
   toPersianDigits,
 } from '../domain/accountingData';
 import {
+  assertPeriodUnlocked,
+  assertValidShamsiDate,
+  getAccountTitleFromChart,
   getShamsiMonthDays,
   isShamsiDateLocked,
   isShamsiLeapYear,
   normalizeShamsiDatePadded,
   parseShamsiParts,
+  resolveAccountCode,
 } from '../domain/accountingPrimitives';
 import type {
+  AccountNode,
+  AutoAccountMapping,
   CashAccountKind,
   CashAccountRecord,
   ChequeItem,
@@ -122,42 +128,83 @@ export function buildEndorsedChequeJournal(params: {
   recipientPartyCode?: string;
   docNumber: string;
   date?: string;
+  amountIrr?: number;
+  linkedInvoiceNumber?: string;
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { cheque, recipientParty, recipientPartyCode, docNumber, date } = params;
+  const {
+    cheque,
+    recipientParty,
+    recipientPartyCode,
+    docNumber,
+    date,
+    amountIrr,
+    linkedInvoiceNumber,
+    accountMapping,
+    accounts,
+    lockedPeriodUntilShamsi,
+  } = params;
   const cleanRecipient = recipientParty.trim();
   if (!cleanRecipient) {
     throw new Error('نام شخص ثالث / تأمین‌کننده گیرنده چک برای خرج کردن الزامی است.');
   }
-  const amt = Math.max(0, Math.round(cheque.amount));
-  const title = `خرج / واگذاری چک دریافتنی ${cheque.chequeNumber} (از ${cheque.party}) به ${cleanRecipient}`;
+  const voucherDate = assertValidShamsiDate(date || getTodayShamsi(), 'خرج چک');
+  assertPeriodUnlocked(voucherDate, lockedPeriodUntilShamsi, 'خرج چک');
+
+  const remaining = Math.max(0, Math.round(cheque.remainingAmount ?? cheque.amount));
+  const amt = amountIrr !== undefined ? Math.round(amountIrr) : remaining;
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new Error('مبلغ خرج‌کرد چک باید عددی مثبت باشد.');
+  }
+  if (amt > remaining) {
+    throw new Error(
+      `مبلغ خرج‌کرد (${amt.toLocaleString('en-US')}) نمی‌تواند از مانده قابل‌خرج چک (${remaining.toLocaleString('en-US')}) بیشتر باشد.`
+    );
+  }
+
+  const accAp = resolveAccountCode('ap', accountMapping);
+  const accChequeRec = resolveAccountCode('chequeReceivable', accountMapping);
+  const apTitle = getAccountTitleFromChart(accAp, 'حساب‌های پرداختنی تجاری', accounts);
+  const chequeRecTitle = getAccountTitleFromChart(
+    accChequeRec,
+    'اسناد دریافتنی (چک صیادی)',
+    accounts
+  );
+  const invoiceSuffix = linkedInvoiceNumber?.trim()
+    ? ` — بابت فاکتور ${linkedInvoiceNumber.trim()}`
+    : '';
+  const partialTag = amt < cheque.amount ? ' (بخشی)' : '';
+  const title = `خرج / واگذاری${partialTag} چک دریافتنی ${cheque.chequeNumber} (از ${cheque.party}) به ${cleanRecipient}${invoiceSuffix}`;
 
   return {
     id: `j-end-${cheque.id}-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: voucherDate,
     description: title,
-    accountCode: '30101',
-    accountName: 'حساب‌های پرداختنی تجاری',
+    accountCode: accAp,
+    accountName: apTitle,
     partyName: cleanRecipient,
     costCenter: 'خزانه‌داری',
     voucherType: 'خزانه‌داری',
     debit: amt,
     credit: amt,
     status: 'قطعی',
-    reference: cheque.chequeNumber,
+    reference: linkedInvoiceNumber?.trim() || cheque.chequeNumber,
     lineItems: [
       {
-        accountCode: '30101',
-        accountName: `حساب‌های پرداختنی تجاری${recipientPartyCode ? ` (${recipientPartyCode})` : ''}`,
+        accountCode: accAp,
+        accountName: `${apTitle}${recipientPartyCode ? ` (${recipientPartyCode})` : ''}`,
         description: title,
         partyName: cleanRecipient,
         debit: amt,
         credit: 0,
       },
       {
-        accountCode: '10301',
-        accountName: 'اسناد دریافتنی (چک صیادی)',
-        description: `کاهش چک نزد صندوق واگذارشده به ${cleanRecipient}`,
+        accountCode: accChequeRec,
+        accountName: chequeRecTitle,
+        description: `کاهش چک نزد صندوق واگذارشده به ${cleanRecipient}${invoiceSuffix}`,
         partyName: cheque.party,
         debit: 0,
         credit: amt,

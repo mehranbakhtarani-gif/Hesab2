@@ -10,6 +10,7 @@ import {
 import { parseOfflineAiAppCommands } from '../services/enterpriseEngines';
 import {
   BACKGROUND_TEXTURE_OPTIONS,
+  buildDeviceMediaCssBlock,
   clampUiNumber,
   clearDeviceScopedOverrides,
   DEFAULT_HEADER_ACTIONS,
@@ -619,4 +620,84 @@ test('Expanded categorized Studio preferences clamp bounds, persist, and reset s
     (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
   }
 });
+
+test('Scoped floating header CSS and new width/tab dimension preferences work accurately', () => {
+  const floatingCss = buildDeviceMediaCssBlock('desktop', { headerStyle: 'floating' });
+  assert.ok(floatingCss.includes('--bh-header-radius: 26px;'));
+  assert.ok(floatingCss.includes('--bh-header-inset: 16px;'));
+  assert.ok(floatingCss.includes('--bh-header-top-gap: 8px;'));
+  assert.ok(floatingCss.includes('backdrop-filter: blur(18px)'));
+  assert.ok(floatingCss.includes('max-width: min(1584px, calc(100% - 32px))'));
+
+  const solidResetCss = buildDeviceMediaCssBlock('desktop', { headerStyle: 'solid' });
+  assert.ok(solidResetCss.includes('max-width: none !important;'));
+  assert.ok(solidResetCss.includes('backdrop-filter: none !important;'));
+
+  const store = new Map<string, string>();
+  const originalLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(k: string) {
+      return store.get(k) ?? null;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    },
+    setItem(k: string, v: string) {
+      store.set(k, String(v));
+    },
+  };
+
+  try {
+    const saved = saveUiLayoutPrefs({
+      ...DEFAULT_UI_LAYOUT_PREFS,
+      headerMaxWidthPx: 500, // clamped to 920
+      contentMaxWidthPx: 3000, // clamped to 1920
+      navTabHeightPx: 10, // clamped to 26
+      navTabPaddingPx: 40, // clamped to 22
+    });
+    assert.equal(saved.headerMaxWidthPx, 920);
+    assert.equal(saved.contentMaxWidthPx, 1920);
+    assert.equal(saved.navTabHeightPx, 26);
+    assert.equal(saved.navTabPaddingPx, 22);
+
+    const loaded = loadUiLayoutPrefs();
+    assert.equal(loaded.headerMaxWidthPx, 920);
+    assert.equal(loaded.contentMaxWidthPx, 1920);
+    assert.equal(loaded.navTabHeightPx, 26);
+    assert.equal(loaded.navTabPaddingPx, 22);
+
+    const scopedCss = buildDeviceMediaCssBlock(
+      'desktop',
+      {
+        headerMaxWidthPx: 1280,
+        contentMaxWidthPx: 1440,
+        navTabHeightPx: 38,
+        navTabPaddingPx: 14,
+      },
+      DEFAULT_UI_LAYOUT_PREFS
+    );
+    assert.ok(scopedCss.includes('--bh-header-max-w: 1280px;'));
+    assert.ok(scopedCss.includes('--bh-content-max-w: 1440px;'));
+    assert.ok(scopedCss.includes('--bh-nav-tab-h: 38px;'));
+    assert.ok(scopedCss.includes('--bh-nav-tab-px: 14px;'));
+
+    const reset = resetUiLayoutPrefs();
+    assert.equal(reset.headerMaxWidthPx, 1600);
+    assert.equal(reset.contentMaxWidthPx, 1600);
+    assert.equal(reset.navTabHeightPx, 32);
+    assert.equal(reset.navTabPaddingPx, 10);
+  } finally {
+    (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
+  }
+});
+
 

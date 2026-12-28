@@ -608,7 +608,7 @@ export function computeBrokerCommissionSettlements(
     const assignedShare = brokers.length === 1 ? 1 : idx === 0 ? 0.58 : 0.42 / Math.max(1, brokers.length - 1);
     const attributedSales = Math.round(salesTotal * assignedShare);
     const earned = Math.round((attributedSales * rate) / 100);
-    const settled = settledBrokerMap[b.id] ?? Math.max(0, Math.round(earned * 0.4));
+    const settled = Math.max(0, Math.round(settledBrokerMap[b.id] ?? 0));
     return {
       brokerId: b.id,
       brokerName: b.name,

@@ -304,6 +304,7 @@ test('price list resolver, live center rollup, and Iranian bank CSV auto-detect 
   const rollup = computeLiveCenterRollupIrr('r', centers, [
     {
       id: 'j1', docNumber: 'DOC-1', date: '۱۴۰۴/۰۹/۰۱', accountCode: '70101', accountName: 'هزینه',
+      costCenter: 'واحد تولید',
       description: 'هزینه برق واحد تولید', debit: 250, credit: 250, status: 'قطعی',
     },
   ]);

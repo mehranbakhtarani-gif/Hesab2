@@ -1,6 +1,7 @@
 import { Icon } from '../components/Icon';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
+import { authFetch } from '../../lib/firebase';
 import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
@@ -1022,7 +1023,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 type="button"
                 disabled={!permissions.canIssueInvoice}
                 onClick={() => setBulkExcelOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant hover:border-light-primary text-[12px] font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="bh-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3 rounded-xl text-[12px] font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 <Icon name="upload_file" className="w-[16px] h-[16px]" aria-hidden="true" />
                 ورود اکسل / هلو
@@ -1032,9 +1033,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenVoiceAssistant('voice')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                className="bh-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3 rounded-xl text-[12px] font-semibold cursor-pointer whitespace-nowrap"
               >
-                <Icon name="mic" className="w-[16px] h-[16px]" aria-hidden="true" />
+                <Icon name="mic" className="w-[16px] h-[16px] text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
                 دستیار صوتی فاکتور
               </button>
             )}
@@ -1042,7 +1043,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               type="button"
               disabled={!permissions.canIssueInvoice}
               onClick={() => setComposerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               <Icon name="add" className="w-[16px] h-[16px]" aria-hidden="true" />
               صدور فاکتور جدید
@@ -1978,9 +1979,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       setComposerOpen(false);
                       onOpenVoiceAssistant('voice');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold cursor-pointer"
+                    className="bh-btn-secondary inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                   >
-                    <Icon name="mic" className="w-[14px] h-[14px]" />
+                    <Icon name="mic" className="w-[14px] h-[14px] text-indigo-600 dark:text-indigo-400" />
                     <span>تکمیل صوتی فاکتور</span>
                   </button>
                 )}
@@ -2071,7 +2072,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     const reader = new FileReader();
                     reader.onload = async () => {
                       try {
-                        const resp = await fetch('/api/ai/vision-scan', {
+                        const resp = await authFetch('/api/ai/vision-scan', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
@@ -2889,13 +2890,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => submitInvoiceRecord(false, true)}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold cursor-pointer"
+                className="bh-btn-secondary min-h-[38px] md:min-h-[36px] px-4 rounded-xl text-[12px] font-semibold cursor-pointer whitespace-nowrap"
               >
                 ثبت و فاکتور بعدی (Alt+Enter)
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
+                className="bh-btn-primary min-h-[38px] md:min-h-[36px] px-5 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
               >
                 ثبت و صدور فاکتور
               </button>

@@ -377,7 +377,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const measureSlidingPills = useCallback(() => {
     const dTrack = desktopTrackRef.current;
     const dBtn = desktopBtnRefs.current[activeNavKey];
-    if (dTrack && dBtn && dTrack.offsetParent !== null) {
+    if (dTrack && dBtn && dTrack.offsetParent !== null && dTrack.contains(dBtn)) {
       const tr = dTrack.getBoundingClientRect();
       const br = dBtn.getBoundingClientRect();
       const nx = br.left - tr.left;
@@ -394,7 +394,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
     const mTrack = mobileTrackRef.current;
     const mBtn = mobileBtnRefs.current[activeMobileNavKey];
-    if (mTrack && mBtn && mTrack.offsetParent !== null) {
+    if (mTrack && mBtn && mTrack.offsetParent !== null && mTrack.contains(mBtn)) {
       const tr = mTrack.getBoundingClientRect();
       const br = mBtn.getBoundingClientRect();
       const nx = br.left - tr.left;
@@ -554,84 +554,87 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             : 'hidden lg:flex order-2 flex-1 min-w-0 justify-center px-0.5'
         }
       >
-        <div
-          role="tablist"
-          aria-label="بخش‌های اصلی سامانه"
-          className="relative inline-flex items-center p-1 min-h-[40px] rounded-full max-w-full overflow-visible bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 backdrop-blur-md shadow-md"
-        >
+        <div className="inline-flex items-center gap-1.5 max-w-full min-w-0">
           <div
-            ref={desktopTrackRef}
-            className="relative flex items-center gap-0.5 min-w-0 max-w-full"
+            role="tablist"
+            aria-label="بخش‌های اصلی سامانه"
+            className="relative inline-flex items-center p-1 min-h-[40px] rounded-full max-w-full overflow-hidden bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border border-slate-900/12 dark:border-slate-100/14 backdrop-blur-md shadow-sm min-w-0"
           >
-            {/* Single Persistent Sliding Pill Background */}
-            <span
-              aria-hidden="true"
-              className="bh-sliding-pill"
-              style={{
-                width: `${desktopPill.w}px`,
-                transform: `translate3d(${desktopPill.x}px, 0, 0)`,
-                opacity: desktopPill.visible ? 1 : 0,
-              }}
-            />
-
             <div
               onScroll={measureSlidingPills}
-              style={{ gap: 'var(--bh-nav-gap, 4px)' }}
-              className="flex items-center overflow-x-auto no-scrollbar rounded-full px-0.5 min-w-0"
+              className="flex items-center overflow-x-auto no-scrollbar rounded-full min-w-0 max-w-full"
             >
-              {visiblePrimaryNav.map((tab) => {
-                const active = activeTab === tab.id;
-                const iconOnlyTabs = compactHeaderNav || uiLayout.compactHeaderTabs;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={(el) => {
-                      desktopBtnRefs.current[tab.id] = el;
-                    }}
-                    role="tab"
-                    type="button"
-                    aria-selected={active}
-                    title={tab.label}
-                    onClick={() => onSelectTab(tab.id)}
-                    className={`relative z-10 inline-flex items-center gap-1 px-1.5 xl:px-2 h-8 rounded-full text-[10.5px] xl:text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-200 cursor-pointer ${
-                      active
-                        ? 'text-white'
-                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                    }`}
-                  >
-                    <Icon name={tab.icon} className="w-[13.5px] h-[13.5px] xl:w-[14.5px] xl:h-[14.5px]" aria-hidden="true" />
-                    {(!iconOnlyTabs || active) && <span>{tab.label}</span>}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Secondary Modules Trigger (outside scroll strip so dropdown never clips!) */}
-            <div className="relative z-10 shrink-0" ref={desktopMoreRef}>
-              <button
-                ref={(el) => {
-                  desktopBtnRefs.current['__more__'] = el;
-                }}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setNotifOpen(false);
-                  setRoleOpen(false);
-                  setToolsOpen(false);
-                  setMoreModulesOpen((v) => !v);
-                }}
-                aria-expanded={moreModulesOpen}
-                className={`inline-flex items-center gap-0.5 lg:gap-1 px-1.5 lg:px-2 xl:px-2.5 h-8 rounded-full text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-colors duration-200 cursor-pointer ${
-                  isSecondaryActive
-                    ? 'text-white'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
+              <div
+                ref={desktopTrackRef}
+                style={{ gap: 'var(--bh-nav-gap, 4px)' }}
+                className="relative inline-flex items-center px-0.5 shrink-0"
               >
-                <Icon name="apps" className="w-[13.5px] h-[13.5px] lg:w-[14px] lg:h-[14px] xl:w-[15px] xl:h-[15px]" aria-hidden="true" />
-                <span>سایر</span>
-                <span className="hidden xl:inline"> ماژول‌ها</span>
-                <Icon name="expand_more" className="w-[13px] h-[13px] xl:w-[14px] xl:h-[14px]" aria-hidden="true" />
-              </button>
+                {/* Single Persistent Sliding Pill Background */}
+                <span
+                  aria-hidden="true"
+                  className="bh-sliding-pill"
+                  style={{
+                    width: `${desktopPill.w}px`,
+                    transform: `translate3d(${desktopPill.x}px, 0, 0)`,
+                    opacity: desktopPill.visible ? 1 : 0,
+                  }}
+                />
+
+                {visiblePrimaryNav.map((tab) => {
+                  const active = activeTab === tab.id;
+                  const iconOnlyTabs = compactHeaderNav || uiLayout.compactHeaderTabs;
+                  return (
+                    <button
+                      key={tab.id}
+                      ref={(el) => {
+                        desktopBtnRefs.current[tab.id] = el;
+                      }}
+                      role="tab"
+                      type="button"
+                      aria-selected={active}
+                      title={tab.label}
+                      onClick={() => onSelectTab(tab.id)}
+                      className={`relative z-10 inline-flex items-center gap-1 px-1.5 xl:px-2 h-8 rounded-full text-[10.5px] xl:text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-200 cursor-pointer ${
+                        active
+                          ? 'text-white'
+                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      }`}
+                    >
+                      <Icon name={tab.icon} className="w-[13.5px] h-[13.5px] xl:w-[14.5px] xl:h-[14.5px]" aria-hidden="true" />
+                      {(!iconOnlyTabs || active) && <span>{tab.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Standalone Symmetric Secondary Modules Pill (never clips primary track or dropdown!) */}
+          <div className="relative z-10 shrink-0" ref={desktopMoreRef}>
+            <button
+              ref={(el) => {
+                desktopBtnRefs.current['__more__'] = el;
+              }}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setNotifOpen(false);
+                setRoleOpen(false);
+                setToolsOpen(false);
+                setMoreModulesOpen((v) => !v);
+              }}
+              aria-expanded={moreModulesOpen}
+              className={`inline-flex items-center gap-0.5 lg:gap-1 px-2.5 xl:px-3 min-h-[40px] rounded-full border backdrop-blur-md shadow-sm text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                isSecondaryActive
+                  ? 'bh-btn-primary'
+                  : 'bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border-slate-900/12 dark:border-slate-100/14 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:border-light-primary/40'
+              }`}
+            >
+              <Icon name="apps" className="w-[13.5px] h-[13.5px] lg:w-[14px] lg:h-[14px] xl:w-[15px] xl:h-[15px]" aria-hidden="true" />
+              <span>سایر</span>
+              <span className="hidden xl:inline"> ماژول‌ها</span>
+              <Icon name="expand_more" className="w-[13px] h-[13px] xl:w-[14px] xl:h-[14px]" aria-hidden="true" />
+            </button>
 
             {moreModulesOpen && (() => {
               const groups = [
@@ -710,7 +713,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </ViewportPopover>
               );
             })()}
-            </div>
           </div>
         </div>
       </nav>

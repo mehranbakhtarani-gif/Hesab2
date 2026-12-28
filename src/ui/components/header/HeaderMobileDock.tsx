@@ -60,61 +60,57 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
       }}
       className="flex lg:hidden fixed left-1/2 -translate-x-1/2 w-fit z-[60] bh-bottom-dock px-2.5 py-1.5 rounded-full items-center overflow-visible no-print transition-[bottom,max-width] duration-200"
     >
-      <div
-        ref={mobileTrackRef}
-        style={{ gap: 'var(--bh-nav-gap, 6px)' }}
-        className="relative flex items-center justify-center px-0.5 min-w-0"
-      >
-        <span
-          aria-hidden="true"
-          className="bh-sliding-pill"
-          style={{
-            width: `${mobilePill.w}px`,
-            transform: `translate3d(${mobilePill.x}px, 0, 0)`,
-            opacity: mobilePill.visible ? 1 : 0,
-          }}
-        />
+      <div className="flex items-center gap-1 min-w-0 max-w-full">
+        <div className="flex items-center overflow-x-auto no-scrollbar rounded-full min-w-0 max-w-full">
+          <div
+            ref={mobileTrackRef}
+            style={{ gap: 'var(--bh-nav-gap, 4px)' }}
+            className="relative inline-flex items-center px-0.5 shrink-0"
+          >
+            <span
+              aria-hidden="true"
+              className="bh-sliding-pill"
+              style={{
+                width: `${mobilePill.w}px`,
+                transform: `translate3d(${mobilePill.x}px, 0, 0)`,
+                opacity: mobilePill.visible ? 1 : 0,
+              }}
+            />
 
-        <div
-          onScroll={() => {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new Event('resize'));
-            }
-          }}
-          style={{ gap: 'var(--bh-nav-gap, 6px)' }}
-          className="flex items-center overflow-x-auto no-scrollbar rounded-full min-w-0"
-        >
-          {visibleMobileDockNav.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  mobileBtnRefs.current[tab.id] = el;
-                }}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                title={tab.label}
-                onClick={() => onSelectTab(tab.id)}
-                className={`relative z-10 flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color,flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[40px] md:px-2.5 ${
-                  active
-                    ? 'text-white px-2.5 sm:px-3'
-                    : 'px-2 sm:px-2.5 md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
-                }`}
-              >
-                <Icon name={tab.icon} className="w-[17px] h-[17px] md:w-[16px] md:h-[16px] shrink-0" aria-hidden="true" />
-                <span
-                  className={`bh-dock-label text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap overflow-hidden text-ellipsis transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
-                    active ? 'max-w-[58px] sm:max-w-[84px] opacity-100' : 'max-w-0 opacity-0'
+            {visibleMobileDockNav.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    mobileBtnRefs.current[tab.id] = el;
+                  }}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  title={tab.label}
+                  onClick={() => onSelectTab(tab.id)}
+                  className={`relative z-10 flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color,flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[40px] md:px-2.5 ${
+                    active
+                      ? 'text-white px-2.5 sm:px-3'
+                      : 'px-2 sm:px-2.5 md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
                   }`}
                 >
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
+                  <Icon name={tab.icon} className="w-[17px] h-[17px] md:w-[16px] md:h-[16px] shrink-0" aria-hidden="true" />
+                  <span
+                    className={`bh-dock-label text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap overflow-hidden text-ellipsis transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
+                      active ? 'max-w-[58px] sm:max-w-[84px] opacity-100' : 'max-w-0 opacity-0'
+                    }`}
+                  >
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        <span className="w-px h-5 bg-light-outline-variant/55 dark:bg-dark-outline-variant/55 shrink-0" aria-hidden="true" />
 
         {/* Secondary Modules Dropdown for Mobile & Tablet */}
         <div className="relative z-10 shrink-0" ref={mobileMoreRef}>
@@ -130,9 +126,9 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
             }}
             aria-expanded={moreModulesOpen}
             aria-label="سایر ماژول‌ها"
-            className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[40px] md:px-2.5 ${
+            className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[40px] md:px-2.5 ${
               isMobileMoreActive
-                ? 'text-white px-2.5 sm:px-3'
+                ? 'bg-light-primary text-white px-2.5 sm:px-3 shadow-sm'
                 : 'px-2 sm:px-2.5 md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
             }`}
           >

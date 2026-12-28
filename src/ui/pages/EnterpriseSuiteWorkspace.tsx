@@ -140,7 +140,7 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex flex-wrap items-center gap-1.5">
           {SUITE_TABS.map((t) => {
             const active = activeSubTab === t.id;
             return (
@@ -148,10 +148,10 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
                 key={t.id}
                 type="button"
                 onClick={() => setActiveSubTab(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-light-primary text-white'
-                    : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 text-light-on-surface-variant hover:text-light-on-surface border border-light-outline-variant/60'
+                    ? 'bh-btn-primary'
+                    : 'bh-btn-secondary'
                 }`}
               >
                 <Icon name={t.icon} className="w-4 h-4 shrink-0" />

@@ -168,7 +168,6 @@ import {
 } from '../core/domain/accountingCore';
 import {
   buildDepositChequeJournal,
-  computeWeightedAverageUnitCost,
   isDateInLockedPeriod,
 } from '../core/services/holooCorporateEngine';
 import { validateJournalForPosting } from '../core/domain/accountingPrimitives';
@@ -216,6 +215,7 @@ import type {
   RbacOperatorRecord,
   ThemeMode,
   UserRole,
+  WarehouseMovement,
 } from '../core/domain/types';
 
 export interface AuthenticatedAppShellProps {
@@ -1703,33 +1703,27 @@ export default function AuthenticatedAppShell({
                 movements,
                 fifoLayers,
               };
-              const fifoRes = applyManualInventoryMovementAndFifo({
-                item: target,
-                type,
-                qty,
-                cartons,
-                bobbins,
-                targetWarehouse,
-                unitCost,
-                referenceDoc,
-                fifoLayers,
-              });
-              const isWeightedAvg = (company.inventoryCostingMethod ?? 'fifo') === 'weighted_avg';
-              let finalUpdatedItem = fifoRes.updatedItem;
-              if (type === 'ورود' && isWeightedAvg) {
-                const avgUnitCost = computeWeightedAverageUnitCost({
-                  existingQty: target.qtyOnHand,
-                  existingUnitCost: target.fifoUnitCost,
-                  incomingQty: qty,
-                  incomingUnitCost: unitCost,
+              let fifoRes: ReturnType<typeof applyManualInventoryMovementAndFifo>;
+              try {
+                fifoRes = applyManualInventoryMovementAndFifo({
+                  item: target,
+                  type,
+                  qty,
+                  cartons,
+                  bobbins,
+                  targetWarehouse,
+                  unitCost,
+                  referenceDoc,
+                  fifoLayers,
+                  costingMethod: company.inventoryCostingMethod ?? 'fifo',
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
                 });
-                finalUpdatedItem = {
-                  ...fifoRes.updatedItem,
-                  fifoUnitCost: avgUnitCost,
-                  totalValue: Math.round(fifoRes.updatedItem.qtyOnHand * avgUnitCost),
-                };
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت گردش انبار مجاز نیست.');
+                return;
               }
-              const nextInv = inventory.map((i) => (i.id === itemId ? finalUpdatedItem : i));
+              const nextInv = inventory.map((i) => (i.id === itemId ? fifoRes.updatedItem : i));
               setInventory(nextInv);
               setFifoLayers(fifoRes.nextFifoLayers);
               setMovements((prev) => [fifoRes.movement, ...prev]);
@@ -1855,7 +1849,7 @@ export default function AuthenticatedAppShell({
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onNotify={showToast}
-            onEndorseCheque={(cheque, recipientParty, recipientCode, endorsedJournal) => {
+            onEndorseCheque={(cheque, recipientParty, recipientCode, endorsedJournal, meta) => {
               if (!assertCanMutate('manage_treasury')) return;
               const undoSnap: UndoPayload = {
                 label: `خرج کردن چک ${cheque.chequeNumber} به ${recipientParty}`,
@@ -1863,14 +1857,19 @@ export default function AuthenticatedAppShell({
                 invoices,
                 cheques,
               };
+              const available = Math.max(0, Math.round(cheque.remainingAmount ?? cheque.amount));
+              const usedAmt = Math.min(available, Math.max(0, Math.round(meta?.amountIrr ?? available)));
+              const nextRem = Math.max(0, available - usedAmt);
               setCheques((prev) =>
                 prev.map((c) =>
                   c.id === cheque.id
                     ? {
                         ...c,
-                        status: 'خرج شده',
+                        status: nextRem === 0 ? 'خرج شده' : c.status,
+                        remainingAmount: nextRem,
                         endorsedToParty: recipientParty,
                         endorsedToPartyCode: recipientCode,
+                        linkedInvoiceNumber: meta?.linkedInvoiceNumber || c.linkedInvoiceNumber,
                       }
                     : c
                 )
@@ -1884,10 +1883,15 @@ export default function AuthenticatedAppShell({
               appendAudit(
                 'خرج / واگذاری چک به شخص ثالث',
                 'خزانه و چک‌ها',
-                `چک ${cheque.chequeNumber} (${cheque.party}) ← ${recipientParty}`
+                `چک ${cheque.chequeNumber} (${cheque.party}) ← ${recipientParty}${nextRem > 0 ? ` · جزئی (${usedAmt.toLocaleString('en-US')})` : ''}`
               );
               playAudioCue('success', audioEnabled);
-              showToast(`چک ${cheque.chequeNumber} به «${recipientParty}» خرج شد و سند دوبل صحیح ثبت گردید.`, undoSnap);
+              showToast(
+                nextRem > 0
+                  ? `بخشی از چک ${cheque.chequeNumber} به «${recipientParty}» خرج شد (مانده: ${nextRem.toLocaleString('en-US')} ریال).`
+                  : `چک ${cheque.chequeNumber} به «${recipientParty}» خرج شد و سند دوبل صحیح ثبت گردید.`,
+                undoSnap
+              );
             }}
             onUpdateChequeStatus={(id, status) => {
               if (!assertCanMutate('manage_treasury')) return;
@@ -1992,6 +1996,9 @@ export default function AuthenticatedAppShell({
                 (company.lockedPeriodUntilShamsi &&
                   company.lockedPeriodUntilShamsi >= getTodayShamsi())
             )}
+            lockedPeriodUntilShamsi={company.lockedPeriodUntilShamsi}
+            accountMapping={company.autoAccountMapping}
+            accounts={accounts}
             nextDocNumber={generateNextDocNumber(journals)}
             onPostRevaluationJournal={(entry) => {
               if (!assertCanMutate('manage_treasury')) return;
@@ -2008,12 +2015,24 @@ export default function AuthenticatedAppShell({
               const target = assets.find((a) => a.id === assetId);
               if (!target || target.status === 'خارج از رده') return;
               const docNumber = generateNextDocNumber(journals);
-              const { journal, gainLossIrr } = buildAssetDisposalJournal({
-                asset: target,
-                disposalKind,
-                proceedsIrr,
-                docNumber,
-              });
+              let journal: JournalEntry;
+              let gainLossIrr = 0;
+              try {
+                const res = buildAssetDisposalJournal({
+                  asset: target,
+                  disposalKind,
+                  proceedsIrr,
+                  docNumber,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+                journal = res.journal;
+                gainLossIrr = res.gainLossIrr;
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت واگذاری دارایی مجاز نیست.');
+                return;
+              }
               setJournals((prev) => [journal, ...prev]);
               setAssets((prev) =>
                 prev.map((a) =>
@@ -2487,32 +2506,40 @@ export default function AuthenticatedAppShell({
             }}
             onAdjustInventory={(deltas) => {
               if (deltas.length === 0) return;
-              const nextInv = inventory.map((item) => {
-                const match = deltas.find((d) => d.sku === item.sku);
-                if (!match) return item;
-                const nextQty = Math.max(0, item.qtyOnHand + match.deltaQty);
-                return {
-                  ...item,
-                  qtyOnHand: nextQty,
-                  totalValue: Math.round(nextQty * item.fifoUnitCost),
-                };
-              });
-              const newMovs = deltas.map((d, idx) => {
-                const item = inventory.find((it) => it.sku === d.sku);
-                return {
-                  id: `mv-ent-${Date.now()}-${idx}`,
-                  date: getTodayShamsi(),
-                  type: d.deltaQty >= 0 ? ('ورود' as const) : ('خروج' as const),
-                  sku: d.sku,
-                  itemName: item?.name ?? d.sku,
-                  qty: Math.abs(d.deltaQty),
-                  unitCost: item?.fifoUnitCost ?? 0,
-                  warehouse: item?.warehouse ?? 'انبار مرکزی FIFO',
-                  referenceDoc: d.refDoc,
-                };
-              });
-              setInventory(nextInv);
-              setMovements((prev) => [...newMovs, ...prev]);
+              const costingMethod = company.inventoryCostingMethod ?? 'fifo';
+              let workingInv = inventory.map((it) => ({ ...it }));
+              let workingLayers = fifoLayers.map((l) => ({ ...l }));
+              const newMovs: WarehouseMovement[] = [];
+              try {
+                for (const d of deltas) {
+                  if (!d.deltaQty) continue;
+                  const idx = workingInv.findIndex((item) => item.sku === d.sku);
+                  if (idx < 0) continue;
+                  const res = applyManualInventoryMovementAndFifo({
+                    item: workingInv[idx],
+                    type: d.deltaQty >= 0 ? 'ورود' : 'خروج',
+                    qty: Math.abs(d.deltaQty),
+                    unitCost: workingInv[idx].fifoUnitCost,
+                    referenceDoc: d.refDoc,
+                    date: getTodayShamsi(),
+                    fifoLayers: workingLayers,
+                    costingMethod,
+                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                  });
+                  workingInv[idx] = res.updatedItem;
+                  workingLayers = res.nextFifoLayers;
+                  newMovs.push(res.movement);
+                }
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'تعدیل موجودی انبار مجاز نیست.');
+                return;
+              }
+              setInventory(workingInv);
+              setFifoLayers(workingLayers);
+              if (newMovs.length > 0) {
+                setMovements((prev) => [...newMovs, ...prev]);
+              }
               appendAudit('تعدیل خودکار انبار', 'انبار FIFO', deltas.map((d) => `${d.sku}: ${d.deltaQty > 0 ? '+' : ''}${d.deltaQty}`).join(' · '));
             }}
             onUpdateAsset={(assetCode, patch) => {
@@ -2653,6 +2680,20 @@ export default function AuthenticatedAppShell({
             }}
             onPayLoanInstallment={(id) => {
               const targetLoan = bankLoans.find((l) => l.id === id);
+              if (!targetLoan || targetLoan.paidInstallments >= targetLoan.totalInstallments) return;
+              let loanJournal: JournalEntry;
+              try {
+                loanJournal = buildLoanInstallmentJournal({
+                  loan: targetLoan,
+                  docNumber: generateNextDocNumber(journals),
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت قسط تسهیلات مجاز نیست.');
+                return;
+              }
               setBankLoans((prev) =>
                 prev.map((l) =>
                   l.id === id
@@ -2660,13 +2701,7 @@ export default function AuthenticatedAppShell({
                     : l
                 )
               );
-              if (targetLoan && targetLoan.paidInstallments < targetLoan.totalInstallments) {
-                const loanJournal = buildLoanInstallmentJournal({
-                  loan: targetLoan,
-                  docNumber: generateNextDocNumber(journals),
-                });
-                setJournals((prev) => [loanJournal, ...prev]);
-              }
+              setJournals((prev) => [loanJournal, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
@@ -2762,6 +2797,8 @@ export default function AuthenticatedAppShell({
                     referenceDoc: slip.slipNumber,
                     date: slip.date,
                     fifoLayers,
+                    costingMethod: company.inventoryCostingMethod ?? 'fifo',
+                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
                   });
                   setInventory((prev) =>
                     prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
@@ -3089,11 +3126,19 @@ export default function AuthenticatedAppShell({
           if (!tx) return;
           const undoSnap: UndoPayload = { label: 'تطبیق تراکنش بانکی', journals, invoices, cheques };
           if (autoAdjustmentKind === 'bank_fee' || autoAdjustmentKind === 'unmatched_clearing') {
-            const adj = buildBankReconciliationAdjustmentJournal({
-              tx,
-              adjustmentKind: autoAdjustmentKind,
-              docNumber: generateNextDocNumber(journals),
-            });
+            let adj: JournalEntry;
+            try {
+              adj = buildBankReconciliationAdjustmentJournal({
+                tx,
+                adjustmentKind: autoAdjustmentKind,
+                docNumber: generateNextDocNumber(journals),
+                lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+              });
+            } catch (err) {
+              playAudioCue('warning', audioEnabled);
+              showToast(err instanceof Error ? err.message : 'ثبت سند تعدیل بانکی مجاز نیست.');
+              return;
+            }
             setJournals((prev) => [adj, ...prev]);
             setBankTxs((prev) =>
               prev.map((bt) =>
@@ -3291,6 +3336,8 @@ export default function AuthenticatedAppShell({
               unitCost: targetItem.fifoUnitCost,
               referenceDoc: slipNum,
               fifoLayers,
+              costingMethod: company.inventoryCostingMethod ?? 'fifo',
+              lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
             });
             setInventory((prev) =>
               prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))

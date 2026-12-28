@@ -34,6 +34,8 @@ import {
 } from '../components/HolooCorporatePanels';
 import { getChequeDueAlerts } from '../../core/services/holooCorporateEngine';
 import {
+  AccountNode,
+  AutoAccountMapping,
   BankTransaction,
   ChequeItem,
   CurrencyRate,
@@ -62,7 +64,8 @@ interface AssetsWorkspaceProps {
     cheque: ChequeItem,
     recipientParty: string,
     recipientCode?: string,
-    endorsedJournal?: JournalEntry
+    endorsedJournal?: JournalEntry,
+    meta?: { amountIrr: number; linkedInvoiceNumber?: string }
   ) => void;
   onUpdateCheque?: (cheque: ChequeItem) => void;
   onAddCheque: (cheque: ChequeItem) => void;
@@ -78,6 +81,9 @@ interface AssetsWorkspaceProps {
   onBulkImportAssets?: (assets: FixedAsset[]) => void;
   fiscalYear?: string;
   isPeriodLocked?: boolean;
+  lockedPeriodUntilShamsi?: string;
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
   nextDocNumber?: string;
   onPostRevaluationJournal?: (entry: JournalEntry) => void;
 }
@@ -109,6 +115,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onBulkImportAssets,
   fiscalYear = '1404',
   isPeriodLocked = false,
+  lockedPeriodUntilShamsi,
+  accountMapping,
+  accounts,
   nextDocNumber = '1001',
   onPostRevaluationJournal,
 }) => {
@@ -177,6 +186,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [inspectedChequeId, setInspectedChequeId] = useState<string | null>(null);
   const [editSayadiId, setEditSayadiId] = useState('');
   const [editChequeNote, setEditChequeNote] = useState('');
+  const [editReplacesChequeId, setEditReplacesChequeId] = useState('');
+  const [editReplacedByChequeId, setEditReplacedByChequeId] = useState('');
   const [editSayadiErr, setEditSayadiErr] = useState('');
 
   const [smsOpen, setSmsOpen] = useState(false);
@@ -271,7 +282,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             مدیریت چک‌های دریافتنی و پرداختنی، نرخ لحظه‌ای ارز و محاسبه استهلاک دارایی‌ها
           </p>
         </div>
-        <div className="flex items-center gap-1 overflow-x-auto sm:flex-wrap no-scrollbar p-1 rounded-full bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
           <button
             type="button"
             onClick={() => setSubTab('cheques')}
@@ -358,7 +369,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   type="button"
                   disabled={!permissions.canManageTreasury}
                   onClick={() => setAddChequeOpen(true)}
-                  className="inline-flex items-center gap-1 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
                 >
                   <Icon name="add" className="w-[16px] h-[16px]" aria-hidden="true" />
                   ثبت چک صیادی
@@ -637,6 +648,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                           setInspectedChequeId(c.id);
                           setEditSayadiId(c.sayadiId ?? '');
                           setEditChequeNote(c.notes ?? c.reason ?? '');
+                          setEditReplacesChequeId(c.replacesChequeId ?? '');
+                          setEditReplacedByChequeId(c.replacedByChequeId ?? '');
                           setEditSayadiErr('');
                         }}
                         className="flex-1 py-2 px-2 rounded-lg bg-light-tertiary/12 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer"
@@ -730,6 +743,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                                 setInspectedChequeId(c.id);
                                 setEditSayadiId(c.sayadiId ?? '');
                                 setEditChequeNote(c.notes ?? c.reason ?? '');
+                                setEditReplacesChequeId(c.replacesChequeId ?? '');
+                                setEditReplacedByChequeId(c.replacedByChequeId ?? '');
                                 setEditSayadiErr('');
                               }}
                               title="جزئیات و ویرایش سریع چک"
@@ -1143,6 +1158,48 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     placeholder="بابت / یادداشت پیگیری چک..."
                     className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
                   />
+                  {typeof chk.remainingAmount === 'number' && chk.remainingAmount < chk.amount && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/12 border border-amber-500/35 text-amber-800 dark:text-amber-200 text-[11px] font-semibold">
+                      مانده قابل‌استفاده چک (پس از خرج/وصول جزئی):{' '}
+                      <span className="font-mono sensitive-money">{formatMoney(chk.remainingAmount, currencyUnit)}</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <label className="flex flex-col gap-0.5 text-[10.5px]">
+                      <span className="text-light-on-surface-variant">جایگزین چک قبلی</span>
+                      <select
+                        value={editReplacesChequeId}
+                        onChange={(e) => setEditReplacesChequeId(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                      >
+                        <option value="">ندارد</option>
+                        {cheques
+                          .filter((x) => x.id !== chk.id)
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.chequeNumber} — {x.party}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10.5px]">
+                      <span className="text-light-on-surface-variant">جایگزین‌شده با چک</span>
+                      <select
+                        value={editReplacedByChequeId}
+                        onChange={(e) => setEditReplacedByChequeId(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                      >
+                        <option value="">ندارد</option>
+                        {cheques
+                          .filter((x) => x.id !== chk.id)
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.chequeNumber} — {x.party}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  </div>
                   {editSayadiErr && (
                     <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
                       {editSayadiErr}
@@ -1166,6 +1223,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         sayadiId: normalizedSayadi,
                         notes: editChequeNote.trim(),
                         reason: editChequeNote.trim() || chk.reason,
+                        replacesChequeId: editReplacesChequeId || undefined,
+                        replacedByChequeId: editReplacedByChequeId || undefined,
                       });
                     }}
                     className="w-full py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
@@ -1415,17 +1474,26 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       <EndorseChequeModal
         cheque={endorseTarget}
         currencyUnit={currencyUnit}
-        onConfirm={(cheque, recipientParty, recipientCode, endorsedJournal) => {
+        invoices={invoices}
+        accountMapping={accountMapping}
+        accounts={accounts}
+        lockedPeriodUntilShamsi={lockedPeriodUntilShamsi}
+        onConfirm={(cheque, recipientParty, recipientCode, endorsedJournal, meta) => {
           if (onEndorseCheque) {
-            onEndorseCheque(cheque, recipientParty, recipientCode, endorsedJournal);
+            onEndorseCheque(cheque, recipientParty, recipientCode, endorsedJournal, meta);
           } else {
+            const available = Math.max(0, Math.round(cheque.remainingAmount ?? cheque.amount));
+            const usedAmt = Math.min(available, Math.max(0, Math.round(meta?.amountIrr ?? available)));
+            const nextRem = Math.max(0, available - usedAmt);
             onUpdateCheque?.({
               ...cheque,
-              status: 'خرج شده',
+              status: nextRem === 0 ? 'خرج شده' : cheque.status,
+              remainingAmount: nextRem,
               endorsedToParty: recipientParty,
               endorsedToPartyCode: recipientCode,
+              linkedInvoiceNumber: meta?.linkedInvoiceNumber || cheque.linkedInvoiceNumber,
             });
-            onUpdateChequeStatus(cheque.id, 'خرج شده');
+            if (nextRem === 0) onUpdateChequeStatus(cheque.id, 'خرج شده');
           }
         }}
         onClose={() => setEndorseTarget(null)}
@@ -1566,6 +1634,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           currencyUnit={currencyUnit}
           fiscalYear={fiscalYear}
           isPeriodLocked={isPeriodLocked}
+          lockedPeriodUntilShamsi={lockedPeriodUntilShamsi}
+          accountMapping={accountMapping}
+          accounts={accounts}
           nextDocNumber={nextDocNumber}
           onPostJournal={onPostRevaluationJournal}
           onNotify={onNotify}

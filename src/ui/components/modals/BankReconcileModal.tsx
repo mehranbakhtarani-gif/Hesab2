@@ -1,7 +1,10 @@
 import { Icon } from "../Icon";
 import React, { useMemo, useRef, useState } from "react";
 import { formatMoney, getTodayShamsi, toPersianDigits } from "../../../core/domain/accountingData";
-import { matchBankTransactionsToLedger } from "../../../core/domain/accountingCore";
+import {
+  computeBankReconciliationSummary,
+  matchBankTransactionsToLedger,
+} from "../../../core/domain/accountingBankReconcile";
 import { exportBulkImportTemplateXlsx, parseSpreadsheetOrCsvRows } from "../../../core/services/exportUtils";
 import { parseHolooBankTxRows } from "../../../core/services/holooExcelImport";
 import { BankTransaction, ChequeItem, CurrencyUnit, JournalEntry } from "../../../core/domain/types";
@@ -43,10 +46,30 @@ export const BankReconcileModal: React.FC<{
   const [importMsg, setImportMsg] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [bankAccountCode, setBankAccountCode] = useState('10201');
+  const [statementBalanceInput, setStatementBalanceInput] = useState('');
+
   const matchMap = useMemo(
-    () => matchBankTransactionsToLedger({ bankTxs: transactions, journals, cheques }),
-    [transactions, journals, cheques]
+    () =>
+      matchBankTransactionsToLedger({
+        bankTxs: transactions,
+        journals,
+        cheques,
+        bankAccountCode,
+      }),
+    [transactions, journals, cheques, bankAccountCode]
   );
+
+  const reconSummary = useMemo(() => {
+    const stmtBal = Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0;
+    return computeBankReconciliationSummary({
+      bankAccountCode,
+      statementEndingBalanceIrr: stmtBal,
+      bankTxs: transactions,
+      journals,
+      cheques,
+    });
+  }, [bankAccountCode, statementBalanceInput, transactions, journals, cheques]);
 
   const manualEligibleJournals = useMemo(() => {
     const settledDocs = new Set(
@@ -118,6 +141,35 @@ export const BankReconcileModal: React.FC<{
             <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
               {toPersianDigits(unmatchedCount)} تراکنش باز از {toPersianDigits(transactions.length)} مورد ·{' '}
               {toPersianDigits(highConfidenceMatches.length)} تطبیق با اطمینان بالا آماده ثبت
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <label className="inline-flex items-center gap-1">
+                <span className="text-light-on-surface-variant">حساب بانک (GL):</span>
+                <input
+                  value={bankAccountCode}
+                  onChange={(e) => setBankAccountCode(e.target.value)}
+                  className="w-20 px-2 py-1 rounded border border-light-outline-variant bg-transparent font-mono text-[11px]"
+                  aria-label="کد حساب بانک"
+                />
+              </label>
+              <label className="inline-flex items-center gap-1">
+                <span className="text-light-on-surface-variant">مانده صورتحساب:</span>
+                <input
+                  value={statementBalanceInput}
+                  onChange={(e) => setStatementBalanceInput(e.target.value)}
+                  placeholder="ریال"
+                  className="w-28 px-2 py-1 rounded border border-light-outline-variant bg-transparent font-mono text-[11px]"
+                  aria-label="مانده پایان دوره صورتحساب"
+                />
+              </label>
+              <span className="sensitive-money">مانده دفاتر: <strong>{formatMoney(reconSummary.bookEndingBalanceIrr, currencyUnit)}</strong></span>
+              <span className="sensitive-money">چک‌های در جریان: <strong>{formatMoney(reconSummary.outstandingChequesIrr, currencyUnit)}</strong></span>
+              <span className="sensitive-money">واریز در راه: <strong>{formatMoney(reconSummary.depositsInTransitIrr, currencyUnit)}</strong></span>
+              {statementBalanceInput.trim() && (
+                <span className={reconSummary.isMatched ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-amber-700 dark:text-amber-400 font-bold'}>
+                  {reconSummary.isMatched ? 'منطبق' : `اختلاف: ${formatMoney(reconSummary.differenceIrr, currencyUnit)}`}
+                </span>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">

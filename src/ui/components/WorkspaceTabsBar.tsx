@@ -111,7 +111,7 @@ export const WorkspaceTabsBar: React.FC<WorkspaceTabsBarProps> = ({
   return (
     <nav
       aria-label="تب‌های کاری باز"
-      className="no-print flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none -mx-0.5 px-0.5"
+      className="no-print flex flex-wrap items-center gap-1.5 pb-1"
     >
       {tabs.map((item) => {
         const meta = getTabMeta(item.tab);

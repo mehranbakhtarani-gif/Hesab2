@@ -26,6 +26,10 @@ import {
   TafsilAxis,
 } from '../../core/services/enterpriseEngines';
 import {
+  computeFinancialStatementsFromGL,
+  reconcileSubsidiaryControlAccounts,
+} from '../../core/services/enterpriseParityChecks';
+import {
   buildElementImageBlob,
   buildElementPdfBlob,
   copyElementImageToClipboard,
@@ -334,8 +338,30 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         dateFrom,
         dateTo,
         trialOverride: allLiveTrialRows,
+        accountMapping: company?.autoAccountMapping,
       }),
-    [filteredJournals, filteredInvoices, assets, includeDrafts, dateFrom, dateTo, allLiveTrialRows]
+    [filteredJournals, filteredInvoices, assets, includeDrafts, dateFrom, dateTo, allLiveTrialRows, company?.autoAccountMapping]
+  );
+  const glStatements = useMemo(
+    () =>
+      computeFinancialStatementsFromGL({
+        trialRows: allLiveTrialRows,
+        journals: filteredJournals,
+        includeDrafts,
+        accounts,
+        accountMapping: company?.autoAccountMapping,
+      }),
+    [allLiveTrialRows, filteredJournals, includeDrafts, accounts, company?.autoAccountMapping]
+  );
+  const subReconciliation = useMemo(
+    () =>
+      reconcileSubsidiaryControlAccounts({
+        parties,
+        journals: filteredJournals,
+        trialRows: allLiveTrialRows,
+        includeDrafts,
+      }),
+    [parties, filteredJournals, allLiveTrialRows, includeDrafts]
   );
   const abcRows = useMemo(
     () => computeAbcProductAnalysis(filteredInvoices, inventory, fifoLayers),
@@ -780,16 +806,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onOpenVoiceAssistant}
-                className="inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                className="bh-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3 rounded-xl text-[12px] font-semibold cursor-pointer whitespace-nowrap"
               >
-                <Icon name="mic" className="w-[16px] h-[16px]" />
+                <Icon name="mic" className="w-[16px] h-[16px] text-indigo-600 dark:text-indigo-400" />
                 دستیار صوتی گزارش
               </button>
             )}
             <button
               type="button"
               onClick={() => setPrintPdfModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+              className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               <Icon name="picture_as_pdf" className="w-[16px] h-[16px]" />
               چاپ، PDF و اشتراک تصویر
@@ -799,7 +825,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
         {/* 14 Report Kind Pills */}
         <div className="pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <div className="flex items-center gap-1 overflow-x-auto md:flex-wrap p-1 rounded-2xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant/55 dark:border-dark-outline-variant/55 no-scrollbar">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant/55 dark:border-dark-outline-variant/55">
           {REPORT_TABS.map((rk) => (
             <button
               key={rk.id}
@@ -1669,6 +1695,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             filteredJournals={filteredJournals}
             currencyUnit={currencyUnit}
             liveAnalytics={liveAnalytics}
+            glStatements={glStatements}
           />
         )}
 
@@ -1676,6 +1703,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           <ReportsBalanceSheetTab
             filteredTrialRows={filteredTrialRows}
             currencyUnit={currencyUnit}
+            glStatements={glStatements}
+            subReconciliation={subReconciliation}
           />
         )}
 
@@ -1729,14 +1758,21 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
                     .map((inv) => {
                       const netSale = Math.max(0, inv.subtotal - inv.discountAmount);
+                      let cogsMissing = false;
                       const invCogs = inv.items.reduce((sum, line) => {
+                        if (typeof line.recordedCogsIrr === 'number' && line.recordedCogsIrr >= 0) {
+                          return sum + Math.round(line.recordedCogsIrr);
+                        }
                         const invMatch = inventory.find((it) => it.sku === line.sku);
-                        const unitCost =
-                          weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? Math.round(line.unitPrice * 0.78);
+                        const unitCost = weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? 0;
+                        if (unitCost <= 0) {
+                          cogsMissing = true;
+                          return sum;
+                        }
                         return sum + Math.round(line.quantity * unitCost);
                       }, 0);
-                      const grossProfit = netSale - invCogs;
-                      const marginPct = netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '0.0';
+                      const grossProfit = cogsMissing ? 0 : netSale - invCogs;
+                      const marginPct = !cogsMissing && netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '—';
                       return (
                         <div key={inv.id} className="bh-mobile-card text-[12px]">
                           <div className="flex items-start justify-between gap-2">
@@ -1749,9 +1785,11 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                               <div className="font-semibold bh-money sensitive-money">{formatMoney(netSale, currencyUnit, false)}</div>
                             </div>
                             <div className="text-end">
-                              <div className="text-[11px] text-light-on-surface-variant">سود ناخالص ({toPersianDigits(marginPct)}٪)</div>
-                              <div className={`font-bold bh-money sensitive-money ${grossProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
-                                {formatMoney(grossProfit, currencyUnit, false)}
+                              <div className="text-[11px] text-light-on-surface-variant">
+                                {cogsMissing ? 'بهای تمام‌شده نامشخص' : `سود ناخالص (${toPersianDigits(marginPct)}٪)`}
+                              </div>
+                              <div className={`font-bold bh-money sensitive-money ${cogsMissing ? 'text-light-on-surface-variant' : grossProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+                                {cogsMissing ? 'نامشخص' : formatMoney(grossProfit, currencyUnit, false)}
                               </div>
                             </div>
                           </div>
@@ -1804,24 +1842,35 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
                     .map((inv) => {
                       const netSale = Math.max(0, inv.subtotal - inv.discountAmount);
+                      let cogsMissing = false;
                       const invCogs = inv.items.reduce((sum, line) => {
+                        if (typeof line.recordedCogsIrr === 'number' && line.recordedCogsIrr >= 0) {
+                          return sum + Math.round(line.recordedCogsIrr);
+                        }
                         const invMatch = inventory.find((it) => it.sku === line.sku);
-                        const unitCost =
-                          weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? Math.round(line.unitPrice * 0.78);
+                        const unitCost = weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? 0;
+                        if (unitCost <= 0) {
+                          cogsMissing = true;
+                          return sum;
+                        }
                         return sum + Math.round(line.quantity * unitCost);
                       }, 0);
-                      const grossProfit = netSale - invCogs;
-                      const marginPct = netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '0.0';
+                      const grossProfit = cogsMissing ? 0 : netSale - invCogs;
+                      const marginPct = !cogsMissing && netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '—';
                       return (
                         <tr key={inv.id}>
                           <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
                           <td className="py-2 px-2">{inv.partyName}</td>
                           <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(netSale, currencyUnit, false)}</td>
-                          <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(invCogs, currencyUnit, false)}</td>
-                          <td className={`py-2 px-2 text-end font-bold bh-money sensitive-money ${grossProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
-                            {formatMoney(grossProfit, currencyUnit, false)}
+                          <td className="py-2 px-2 text-end bh-money sensitive-money">
+                            {cogsMissing ? 'نامشخص' : formatMoney(invCogs, currencyUnit, false)}
                           </td>
-                          <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(marginPct)}٪</td>
+                          <td className={`py-2 px-2 text-end font-bold bh-money sensitive-money ${cogsMissing ? 'text-light-on-surface-variant' : grossProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+                            {cogsMissing ? 'نامشخص' : formatMoney(grossProfit, currencyUnit, false)}
+                          </td>
+                          <td className="py-2 px-2 text-end font-bold tabular-nums">
+                            {cogsMissing ? '—' : `${toPersianDigits(marginPct)}٪`}
+                          </td>
                         </tr>
                       );
                     })}

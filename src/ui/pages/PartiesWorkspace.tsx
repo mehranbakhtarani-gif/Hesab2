@@ -409,7 +409,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setBatchImportOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer whitespace-nowrap"
+                className="bh-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3 rounded-xl text-[12px] font-semibold cursor-pointer whitespace-nowrap"
               >
                 <Icon name="upload_file" className="w-[16px] h-[16px]" />
                 ورود گروهی Excel/CSV
@@ -418,7 +418,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             <button
               type="button"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
+              className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               <Icon name="person_add" className="w-[16px] h-[16px]" />
               تعریف طرف‌حساب جدید

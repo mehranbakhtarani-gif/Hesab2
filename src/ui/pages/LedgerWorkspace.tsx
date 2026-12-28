@@ -350,7 +350,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               type="button"
               disabled={!permissions.canCreateVoucher}
               onClick={() => onOpenNewJournal()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               <Icon name="add" className="w-[16px] h-[16px]" aria-hidden="true" />
               ثبت سند جدید
@@ -368,7 +368,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         )}
 
         {/* One-Click Custom Voucher Templates Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pt-2 px-1 pb-0.5 rounded-xl border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 px-1 pb-0.5 rounded-xl border-t border-light-outline-variant dark:border-dark-outline-variant">
           <span className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
             قالب سریع:
           </span>

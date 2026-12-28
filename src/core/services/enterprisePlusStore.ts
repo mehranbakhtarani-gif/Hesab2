@@ -1,5 +1,10 @@
 import { getTodayShamsi, normalizeFuzzyText } from '../domain/accountingData';
-import type { CurrencyRate, EmployeeRecord, ForeignCurrencyCode, InvoiceRecord, JournalEntry, PartyRecord, PriceTierKey } from '../domain/types';
+import {
+  assertPeriodUnlocked,
+  assertValidShamsiDate,
+  resolveAccountCode,
+} from '../domain/accountingPrimitives';
+import type { AutoAccountMapping, CurrencyRate, EmployeeRecord, ForeignCurrencyCode, InvoiceRecord, JournalEntry, PartyRecord, PriceTierKey } from '../domain/types';
 
 type JournalLineItem = NonNullable<JournalEntry['lineItems']>[number];
 
@@ -1205,8 +1210,15 @@ export function buildPayrollTimesheetJournal(params: {
   periodLabel: string;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
   const date = params.date ?? getTodayShamsi();
+  assertValidShamsiDate(date, 'سند حقوق و دستمزد کارکرد');
+  assertPeriodUnlocked(date, params.lockedPeriodUntilShamsi, 'سند حقوق و دستمزد کارکرد');
+  const accPayrollExp = resolveAccountCode('payrollExpense', params.accountMapping);
+  const accEmpLoans = resolveAccountCode('employeeLoans', params.accountMapping);
+  const accPayrollPay = resolveAccountCode('payrollPayable', params.accountMapping);
   const totalGross = params.rows.reduce((s, r) => s + computeTimesheetNetPay(r).grossIrr, 0);
   const totalLoan = params.rows.reduce((s, r) => s + Math.round(r.loanDeductionIrr), 0);
   const totalNet = Math.max(0, totalGross - totalLoan);
@@ -1218,9 +1230,9 @@ export function buildPayrollTimesheetJournal(params: {
     referenceDoc: params.periodLabel,
     sourceModule: 'حقوق و پایا',
     lines: [
-      { accountCode: '70101', accountName: 'هزینه حقوق، اضافه‌کاری و ماموریت', description: `کارکرد ${params.periodLabel}`, debit: totalGross, credit: 0 },
-      { accountCode: '10408', accountName: 'وام و مساعده کارکنان', description: 'کسر اقساط وام از حقوق', debit: 0, credit: totalLoan },
-      { accountCode: '30301', accountName: 'حقوق و دستمزد پرداختنی', description: `خالص قابل پرداخت پایا ${params.periodLabel}`, debit: 0, credit: totalNet },
+      { accountCode: accPayrollExp, accountName: 'هزینه حقوق، اضافه‌کاری و ماموریت', description: `کارکرد ${params.periodLabel}`, debit: totalGross, credit: 0 },
+      { accountCode: accEmpLoans, accountName: 'مساعده و وام کارکنان', description: 'کسر اقساط وام از حقوق', debit: 0, credit: totalLoan },
+      { accountCode: accPayrollPay, accountName: 'حقوق و دستمزد پرداختنی پرسنل', description: `خالص قابل پرداخت پایا ${params.periodLabel}`, debit: 0, credit: totalNet },
     ],
   });
 }
@@ -1228,9 +1240,15 @@ export function buildPayrollTimesheetJournal(params: {
 export function buildAssetLifecycleJournal(params: {
   event: AssetLifecycleEvent;
   docNumber: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry | null {
   const delta = Math.round(params.event.amountDeltaIrr ?? 0);
   if (delta <= 0) return null;
+  assertValidShamsiDate(params.event.date, 'سند رویداد دارایی ثابت');
+  assertPeriodUnlocked(params.event.date, params.lockedPeriodUntilShamsi, 'سند رویداد دارایی ثابت');
+  const accRevalSurplus = resolveAccountCode('revaluationSurplus', params.accountMapping);
+  const accBank = resolveAccountCode('bank', params.accountMapping);
   if (params.event.kind === 'تجدید ارزیابی') {
     return finalizeBalancedJournal({
       idPrefix: 'j-ast',
@@ -1241,7 +1259,7 @@ export function buildAssetLifecycleJournal(params: {
       sourceModule: 'اموال و دارایی',
       lines: [
         { accountCode: '20101', accountName: 'دارایی‌های ثابت مشهود', description: params.event.notes, debit: delta, credit: 0 },
-        { accountCode: '40201', accountName: 'مازاد تجدید ارزیابی دارایی‌ها', description: params.event.assetName, debit: 0, credit: delta },
+        { accountCode: accRevalSurplus, accountName: 'مازاد تجدید ارزیابی دارایی‌ها', description: params.event.assetName, debit: 0, credit: delta },
       ],
     });
   }
@@ -1255,11 +1273,70 @@ export function buildAssetLifecycleJournal(params: {
       sourceModule: 'اموال و دارایی',
       lines: [
         { accountCode: '20101', accountName: 'دارایی‌های ثابت مشهود', description: params.event.notes, debit: delta, credit: 0 },
-        { accountCode: '10201', accountName: 'بانک و نقدینگی', description: `پرداخت مخارج سرمایه‌ای ${params.event.assetName}`, debit: 0, credit: delta },
+        { accountCode: accBank, accountName: 'بانک و نقدینگی', description: `پرداخت مخارج سرمایه‌ای ${params.event.assetName}`, debit: 0, credit: delta },
       ],
     });
   }
   return null;
+}
+
+export function computeLiveCenterRollupDetailed(
+  nodeId: string,
+  nodes: MultiLevelCenterNode[],
+  journals: JournalEntry[]
+): { totalIrr: number; matchedJournalCount: number; unstructuredWarning: boolean } {
+  const self = nodes.find((n) => n.id === nodeId);
+  if (!self) return { totalIrr: 0, matchedJournalCount: 0, unstructuredWarning: false };
+  const selfCodeNorm = normalizeFuzzyText(self.code);
+  const selfNameNorm = normalizeFuzzyText(self.name);
+
+  let journalTotal = 0;
+  let matchedJournalCount = 0;
+  let hasUnstructuredCandidates = false;
+
+  for (const j of journals) {
+    if (j.status === 'پیش‌نویس') continue;
+    const headerCenterNorm = normalizeFuzzyText(j.costCenter ?? '');
+    const headerMatches =
+      Boolean(headerCenterNorm) &&
+      ((selfCodeNorm && headerCenterNorm === selfCodeNorm) ||
+        (selfNameNorm && headerCenterNorm === selfNameNorm));
+
+    if (headerMatches) {
+      matchedJournalCount += 1;
+      const lines = j.lineItems ?? [];
+      if (lines.length > 0) {
+        for (const line of lines) {
+          journalTotal += self.kind === 'cost' ? (line.debit || 0) : (line.credit || 0);
+        }
+      } else {
+        journalTotal += self.kind === 'cost' ? (j.debit || 0) : (j.credit || 0);
+      }
+      continue;
+    }
+
+    if (!headerCenterNorm) {
+      const descNorm = normalizeFuzzyText(j.description ?? '');
+      if (selfNameNorm && descNorm.includes(selfNameNorm)) {
+        hasUnstructuredCandidates = true;
+      }
+    }
+  }
+
+  const children = nodes.filter((n) => n.parentId === nodeId);
+  let childrenTotal = 0;
+  for (const child of children) {
+    const cr = computeLiveCenterRollupDetailed(child.id, nodes, journals);
+    childrenTotal += cr.totalIrr;
+    matchedJournalCount += cr.matchedJournalCount;
+    if (cr.unstructuredWarning) hasUnstructuredCandidates = true;
+  }
+
+  return {
+    totalIrr: self.directActualIrr + journalTotal + childrenTotal,
+    matchedJournalCount,
+    unstructuredWarning: hasUnstructuredCandidates,
+  };
 }
 
 export function computeLiveCenterRollupIrr(
@@ -1267,28 +1344,6 @@ export function computeLiveCenterRollupIrr(
   nodes: MultiLevelCenterNode[],
   journals: JournalEntry[]
 ): number {
-  const self = nodes.find((n) => n.id === nodeId);
-  if (!self) return 0;
-  const selfNameNorm = normalizeFuzzyText(self.name);
-  let journalTotal = 0;
-  for (const j of journals) {
-    const descNorm = normalizeFuzzyText(`${j.description} ${j.costCenter ?? ''}`);
-    if (selfNameNorm && descNorm.includes(selfNameNorm)) {
-      journalTotal += j.debit;
-      continue;
-    }
-    for (const line of j.lineItems ?? []) {
-      const lineNorm = normalizeFuzzyText(line.description ?? '');
-      if (selfNameNorm && lineNorm.includes(selfNameNorm)) {
-        journalTotal += self.kind === 'cost' ? line.debit : line.credit;
-      }
-    }
-  }
-  const children = nodes.filter((n) => n.parentId === nodeId);
-  const childrenTotal = children.reduce(
-    (sum, child) => sum + computeLiveCenterRollupIrr(child.id, nodes, journals),
-    0
-  );
-  return self.directActualIrr + journalTotal + childrenTotal;
+  return computeLiveCenterRollupDetailed(nodeId, nodes, journals).totalIrr;
 }
 

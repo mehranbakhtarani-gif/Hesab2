@@ -4,6 +4,7 @@ import {
   acceptPendingInvitationsForUser,
   addOrUpdateMemberByEmail,
   ALLOWED_CLOUD_ROLES,
+  CloudSyncValidationError,
   createWorkspaceBackup,
   createWorkspaceForUser,
   ensureUserDefaultWorkspace,
@@ -355,6 +356,10 @@ export function createCloudRouter(): Router {
         conflicts: result.conflicts,
       });
     } catch (error) {
+      if (error instanceof CloudSyncValidationError) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
       const msg = error instanceof Error ? error.message : 'ثبت تغییرات روی سرور مرکزی ناموفق بود.';
       res.status(500).json({ ok: false, error: msg });
     }

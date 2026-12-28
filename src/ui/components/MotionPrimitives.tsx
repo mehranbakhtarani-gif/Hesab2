@@ -5,9 +5,27 @@ import { Icon } from './Icon';
  * Trigger a subtle native haptic cue on supported touch devices.
  * Safely no-ops on desktop browsers or devices without vibration support.
  */
+let lastScrollAt = 0;
+let lastHapticAt = 0;
+let scrollGuardBound = false;
+
+function ensureScrollGuard(): void {
+  if (scrollGuardBound || typeof window === 'undefined') return;
+  scrollGuardBound = true;
+  const markScroll = () => {
+    lastScrollAt = Date.now();
+  };
+  window.addEventListener('scroll', markScroll, { passive: true, capture: true });
+}
+
 export function triggerHaptic(kind: 'light' | 'success' | 'error' = 'light'): void {
   try {
     if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    ensureScrollGuard();
+    const now = Date.now();
+    if (kind === 'light' && now - lastScrollAt < 180) return;
+    if (now - lastHapticAt < 90) return;
+    lastHapticAt = now;
     if (kind === 'success') {
       navigator.vibrate([12, 30, 18]);
     } else if (kind === 'error') {

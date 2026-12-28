@@ -552,16 +552,89 @@ export interface PushConflict {
   updatedAt: Date;
 }
 
+export class CloudSyncValidationError extends Error {
+  status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'CloudSyncValidationError';
+  }
+}
+
+const VALID_JOURNAL_STATUSES = new Set(['قطعی', 'پیش‌نویس', 'بررسی‌شده', 'موقتی']);
+
+function validateJournalsPayload(payload: unknown): void {
+  if (!Array.isArray(payload)) {
+    throw new CloudSyncValidationError('ساختار فهرست اسناد روزنامه نامعتبر است.');
+  }
+  for (const raw of payload) {
+    if (!raw || typeof raw !== 'object') {
+      throw new CloudSyncValidationError('یکی از ردیف‌های سند روزنامه نامعتبر است.');
+    }
+    const j = raw as Record<string, unknown>;
+    const docNum = typeof j.docNumber === 'string' && j.docNumber.trim() ? j.docNumber.trim() : 'نامشخص';
+    if (typeof j.status === 'string' && !VALID_JOURNAL_STATUSES.has(j.status.trim())) {
+      throw new CloudSyncValidationError(`وضعیت سند ${docNum} نامعتبر است.`);
+    }
+    const debit = Number(j.debit ?? 0);
+    const credit = Number(j.credit ?? 0);
+    if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0) {
+      throw new CloudSyncValidationError(`مبلغ بدهکار یا بستانکار سند ${docNum} نامعتبر است.`);
+    }
+    if (Math.abs(debit - credit) > 1) {
+      throw new CloudSyncValidationError(`سند ${docNum} تراز نیست (اختلاف بدهکار و بستانکار بیش از ۱ ریال).`);
+    }
+    if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
+      let lineD = 0;
+      let lineC = 0;
+      for (const ln of j.lineItems) {
+        if (!ln || typeof ln !== 'object') {
+          throw new CloudSyncValidationError(`آرتیکل نامعتبر در سند ${docNum}.`);
+        }
+        const l = ln as Record<string, unknown>;
+        const ld = Number(l.debit ?? 0);
+        const lc = Number(l.credit ?? 0);
+        if (!Number.isFinite(ld) || !Number.isFinite(lc) || ld < 0 || lc < 0) {
+          throw new CloudSyncValidationError(`مبلغ نامعتبر در آرتیکل سند ${docNum}.`);
+        }
+        lineD += ld;
+        lineC += lc;
+      }
+      if (Math.abs(lineD - lineC) > 1) {
+        throw new CloudSyncValidationError(`جمع آرتیکل‌های سند ${docNum} تراز نیست.`);
+      }
+      if (j.status === 'قطعی' && (Math.abs(lineD - debit) > 1 || Math.abs(lineC - credit) > 1)) {
+        throw new CloudSyncValidationError(`جمع سرسند با جمع آرتیکل‌های سند قطعی ${docNum} مطابقت ندارد.`);
+      }
+    }
+  }
+}
+
 export async function pushWorkspaceCollections(params: {
   workspaceId: number;
   actorUid: string;
   items: PushCollectionInput[];
 }) {
   try {
+    // Atomic pre-validation so invalid payloads never partially commit
+    for (const item of params.items) {
+      const key = item.storageKey.trim().toLowerCase();
+      if (key === 'journals' || key.endsWith(':journals') || key.endsWith('_journals')) {
+        validateJournalsPayload(item.payloadJson);
+      }
+    }
+
     const accepted: Array<{ storageKey: string; revision: number }> = [];
     const conflicts: PushConflict[] = [];
 
     await db.transaction(async (tx) => {
+      // Check conflicts across the whole batch first for atomic conflict handling
+      const resolvedRows: Array<{
+        item: PushCollectionInput;
+        key: string;
+        existing: typeof workspaceCollections.$inferSelect | undefined;
+        currentRev: number;
+      }> = [];
+
       for (const item of params.items) {
         const key = item.storageKey.trim().slice(0, 120);
         if (!key) continue;
@@ -585,9 +658,16 @@ export async function pushWorkspaceCollections(params: {
             serverPayloadJson: existing.payloadJson,
             updatedAt: existing.updatedAt,
           });
-          continue;
+        } else {
+          resolvedRows.push({ item, key, existing, currentRev });
         }
+      }
 
+      if (conflicts.length > 0) {
+        return;
+      }
+
+      for (const { item, key, existing, currentRev } of resolvedRows) {
         const nextRev = currentRev + 1;
         if (!existing) {
           await tx.insert(workspaceCollections).values({
@@ -632,6 +712,9 @@ export async function pushWorkspaceCollections(params: {
 
     return { accepted, conflicts };
   } catch (error) {
+    if (error instanceof CloudSyncValidationError) {
+      throw error;
+    }
     throw wrapDbError('pushWorkspaceCollections', error);
   }
 }

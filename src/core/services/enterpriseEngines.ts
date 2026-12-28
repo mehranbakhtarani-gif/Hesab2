@@ -1,5 +1,6 @@
 import {
   AccountNode,
+  AutoAccountMapping,
   BankLoanRecord,
   BomFormulaRecord,
   ChequeItem,
@@ -28,8 +29,15 @@ import {
   VoucherTemplateRecord,
   WarehouseSlipRecord,
 } from '../domain/types';
-import { computeLiveTrialBalance } from '../domain/accountingCore';
-import { normalizeShamsiDatePadded } from '../domain/accountingPrimitives';
+import {
+  computeLiveTrialBalance,
+  DEFAULT_PAYROLL_STATUTORY_1404,
+  type PayrollStatutoryTable,
+} from '../domain/accountingCore';
+import {
+  normalizeShamsiDatePadded,
+  resolveAccountCode,
+} from '../domain/accountingPrimitives';
 import {
   formatCompactRial,
   formatMoney,
@@ -194,17 +202,37 @@ export const SECONDARY_NAV_ITEMS: { id: NavTab; label: string; icon: string; des
  * WEB AUDIO SOUND FEEDBACK (Zero external files needed)
  * ============================================================================ */
 
+let sharedAudioCtx: AudioContext | null = null;
+let lastAudioCueAt = 0;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    void sharedAudioCtx.resume().catch(() => {
+      // Ignore autoplay resume blocks
+    });
+  }
+  return sharedAudioCtx;
+}
+
 export function playAudioCue(
   kind: 'success' | 'click' | 'warning' | 'settle' | 'error' | 'nav',
   enabled = true
 ): void {
   if (!enabled || typeof window === 'undefined') return;
+  const nowMs = Date.now();
+  if (nowMs - lastAudioCueAt < 55) return;
+  lastAudioCueAt = nowMs;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
@@ -423,6 +451,7 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '3', title: 'بدهی‌های جاری و غیرجاری', level: 'group', group: 'بدهی', normalSide: 'بس' },
   { code: '301', title: 'پرداختنی‌های تجاری', level: 'kol', parentCode: '3', group: 'بدهی', normalSide: 'بس', requiresParty: true },
   { code: '30101', title: 'حساب‌های پرداختنی تجاری', level: 'moein', parentCode: '301', group: 'بدهی', normalSide: 'بس', requiresParty: true },
+  { code: '30102', title: 'حساب واسط هزینه‌های جانبی خرید (کرایه، گمرک، بیمه)', level: 'moein', parentCode: '301', group: 'بدهی', normalSide: 'بس' },
   { code: '302', title: 'اسناد پرداختنی و چک‌ها', level: 'kol', parentCode: '3', group: 'بدهی', normalSide: 'بس', requiresParty: true },
   { code: '30201', title: 'اسناد پرداختنی (چک‌های صیادی)', level: 'moein', parentCode: '302', group: 'بدهی', normalSide: 'بس', requiresParty: true },
   { code: '303', title: 'تسهیلات مالی دریافتی', level: 'kol', parentCode: '3', group: 'بدهی', normalSide: 'بس' },
@@ -448,6 +477,7 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '602', title: 'سایر درآمدها', level: 'kol', parentCode: '6', group: 'درآمد', normalSide: 'بس' },
   { code: '60208', title: 'سود ناشی از فروش دارایی ثابت', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
   { code: '60209', title: 'مازاد و اضافی انبارگردانی', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
+  { code: '60210', title: 'سود ناشی از تسعیر ارز', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
   { code: '7', title: 'بهای تمام‌شده و هزینه‌ها', level: 'group', group: 'هزینه', normalSide: 'بد' },
   { code: '701', title: 'بهای تمام‌شده کالای فروش‌رفته', level: 'kol', parentCode: '7', group: 'هزینه', normalSide: 'بد' },
   { code: '70101', title: 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', level: 'moein', parentCode: '701', group: 'هزینه', normalSide: 'بد' },
@@ -466,6 +496,7 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '70405', title: 'هزینه سود و کارمزد بانکی و تسهیلات', level: 'moein', parentCode: '704', group: 'هزینه', normalSide: 'بد' },
   { code: '70406', title: 'هزینه تنزیل اسناد و چک‌ها', level: 'moein', parentCode: '704', group: 'هزینه', normalSide: 'بد' },
   { code: '70408', title: 'زیان ناشی از فروش یا اسقاط دارایی ثابت', level: 'moein', parentCode: '704', group: 'هزینه', normalSide: 'بد' },
+  { code: '70410', title: 'زیان ناشی از تسعیر ارز', level: 'moein', parentCode: '704', group: 'هزینه', normalSide: 'بد' },
 ];
 
 export const INITIAL_EMPLOYEES: EmployeeRecord[] = [
@@ -600,18 +631,44 @@ export const INITIAL_OPERATORS: RbacOperatorRecord[] = [
  * PAYROLL & IRANIAN STATUTORY EXPORTS (Tamin DSK, TTMS Salary Tax, Tax Ledger JSON)
  * ============================================================================ */
 
-export function calculateIranPayrollItem(emp: EmployeeRecord): {
+export const PAYROLL_STATUTORY_TABLES: Record<number, PayrollStatutoryTable> = {
+  1404: DEFAULT_PAYROLL_STATUTORY_1404,
+};
+
+export function resolvePayrollStatutoryTable(
+  year?: number,
+  override?: PayrollStatutoryTable
+): PayrollStatutoryTable {
+  if (override) return override;
+  if (year && PAYROLL_STATUTORY_TABLES[year]) return PAYROLL_STATUTORY_TABLES[year];
+  return DEFAULT_PAYROLL_STATUTORY_1404;
+}
+
+export function calculateIranPayrollItem(
+  emp: EmployeeRecord,
+  options?: {
+    statutoryYear?: number;
+    statutoryTable?: PayrollStatutoryTable;
+    excludeHousingFromInsurance?: boolean;
+    excludeGroceryFromInsurance?: boolean;
+  }
+): {
   grossPayIrr: number;
+  insurableEarningsIrr: number;
+  nonInsurableBenefitsIrr: number;
   employeeInsuranceIrr: number;
   employerInsuranceIrr: number;
   taxableIncomeIrr: number;
   incomeTaxIrr: number;
   netPayIrr: number;
 } {
-  const hourlyRate = emp.baseMonthlySalaryIrr / 220;
-  const overtimePay = Math.round((emp.overtimeHours ?? 0) * hourlyRate * 1.4);
-  const absenceDeduction = Math.round((emp.absenceDays ?? 0) * (emp.baseMonthlySalaryIrr / 30));
-  const childBenefit = emp.childrenCount * 10_300_000;
+  const table = resolvePayrollStatutoryTable(options?.statutoryYear, options?.statutoryTable);
+  const hourlyRate = emp.baseMonthlySalaryIrr / Math.max(1, table.monthlyWorkHours);
+  const overtimePay = Math.round((emp.overtimeHours ?? 0) * hourlyRate * table.overtimeMultiplier);
+  const absenceDeduction = Math.round(
+    (emp.absenceDays ?? 0) * (emp.baseMonthlySalaryIrr / Math.max(1, table.monthlyAbsenceDivisor))
+  );
+  const childBenefit = emp.childrenCount * table.childAllowancePerChildIrr;
   const otherBenefits = Math.round(emp.otherBenefitsIrr ?? 0);
   const grossPayIrr = Math.max(
     0,
@@ -625,41 +682,44 @@ export function calculateIranPayrollItem(emp: EmployeeRecord): {
         absenceDeduction
     )
   );
-  // 1404 Tamin Ejtemaei monthly insurable ceiling: 727,641,600 IRR
-  const insurableBase = Math.min(grossPayIrr, 727_641_600);
-  const employeeInsuranceIrr = Math.round(insurableBase * 0.07);
-  const employerInsuranceIrr = Math.round(insurableBase * 0.23);
+  // Child allowance is non-insurable by law; housing/grocery can be excluded via options when applicable
+  const nonInsurableBenefitsIrr =
+    childBenefit +
+    (options?.excludeHousingFromInsurance ? emp.housingAllowanceIrr : 0) +
+    (options?.excludeGroceryFromInsurance ? emp.groceryBonusIrr : 0);
+  const insurableEarningsIrr = Math.max(0, grossPayIrr - nonInsurableBenefitsIrr);
+  const insurableBase = Math.min(insurableEarningsIrr, table.monthlyInsuranceCeilingIrr);
+  const employeeInsuranceIrr = Math.round(insurableBase * table.employeeInsuranceRate);
+  const employerInsuranceIrr = Math.round(insurableBase * table.employerInsuranceRate);
   const taxableIncomeIrr = Math.max(0, grossPayIrr - employeeInsuranceIrr);
 
-  // 1404 progressive monthly brackets: 0-240M (0%), 240-300M (10%), 300-380M (15%), 380-500M (20%), >500M (30%)
-  const brackets: Array<{ upTo: number | null; rate: number }> = [
-    { upTo: 240_000_000, rate: 0 },
-    { upTo: 300_000_000, rate: 0.1 },
-    { upTo: 380_000_000, rate: 0.15 },
-    { upTo: 500_000_000, rate: 0.2 },
-    { upTo: null, rate: 0.3 },
-  ];
-  let incomeTaxIrr = 0;
-  if (emp.taxExemptionOverrideIrr !== undefined) {
-    incomeTaxIrr = Math.round(Math.max(0, taxableIncomeIrr - emp.taxExemptionOverrideIrr) * 0.1);
-  } else {
+  const computeProgressive = (amount: number): number => {
     let prev = 0;
     let rawTax = 0;
-    for (const b of brackets) {
-      if (taxableIncomeIrr <= prev) break;
-      const cap = b.upTo ?? Number.POSITIVE_INFINITY;
-      const slice = Math.min(taxableIncomeIrr, cap) - prev;
+    for (const b of table.taxBrackets) {
+      if (amount <= prev) break;
+      const cap = b.upToIrr ?? Number.POSITIVE_INFINITY;
+      const slice = Math.min(amount, cap) - prev;
       if (slice > 0) rawTax += slice * b.rate;
       prev = cap;
     }
-    incomeTaxIrr = Math.round(rawTax);
-  }
+    return Math.round(rawTax);
+  };
+
+  // Match buildPayrollRunJournal 1-to-1: apply progressive brackets even when taxExemptionOverrideIrr is specified
+  const incomeTaxIrr =
+    emp.taxExemptionOverrideIrr !== undefined
+      ? computeProgressive(Math.max(0, taxableIncomeIrr - emp.taxExemptionOverrideIrr))
+      : computeProgressive(taxableIncomeIrr);
+
   const loanAdvance = Math.round(
     (emp.loanInstallmentDeductionIrr ?? 0) + (emp.advanceDeductionIrr ?? 0)
   );
   const netPayIrr = Math.max(0, grossPayIrr - employeeInsuranceIrr - incomeTaxIrr - loanAdvance);
   return {
     grossPayIrr,
+    insurableEarningsIrr,
+    nonInsurableBenefitsIrr,
     employeeInsuranceIrr,
     employerInsuranceIrr,
     taxableIncomeIrr,
@@ -966,21 +1026,58 @@ export function computeFloatingTafsilSummary(
 }
 
 export interface CashFlowSection {
+  openingCashBalance: number;
   operatingCashIn: number;
   operatingCashOut: number;
   netOperatingCash: number;
+  investingCashIn: number;
   investingCashOut: number;
+  netInvestingCash: number;
   financingCashIn: number;
+  financingCashOut: number;
+  netFinancingCash: number;
   netCashChange: number;
   endingCashBalance: number;
+  reconciliationDiffIrr: number;
+  isReconciled: boolean;
 }
 
+/**
+ * Direct-method GL cash flow statement derived strictly from cash/bank/POS/petty-cash journal lines.
+ * Excludes opening/closing vouchers and internal cash<->bank transfers, classifying counterparts into
+ * Operating, Investing, and Financing activities. Reconciles openingCash + netCashChange === endingCashBalance.
+ */
 export function computeCashFlowStatement(
   journals: JournalEntry[],
-  invoices: InvoiceRecord[],
-  assets?: FixedAsset[],
-  options?: { includeDrafts?: boolean; dateFrom?: string; dateTo?: string; trialOverride?: TrialBalanceRow[] }
+  _invoices?: InvoiceRecord[],
+  _assets?: FixedAsset[],
+  options?: {
+    includeDrafts?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
+    trialOverride?: TrialBalanceRow[];
+    accountMapping?: AutoAccountMapping;
+    cashAccountCodes?: string[];
+  }
 ): CashFlowSection {
+  const cashCode = resolveAccountCode('cash', options?.accountMapping);
+  const bankCode = resolveAccountCode('bank', options?.accountMapping);
+  const explicitCashCodes = new Set(
+    (options?.cashAccountCodes ?? []).map((c) => normalizeDigitsToAscii(c).trim()).filter(Boolean)
+  );
+
+  const isCashAccount = (rawCode: string | undefined): boolean => {
+    const code = normalizeDigitsToAscii(rawCode || '').trim();
+    if (!code) return false;
+    if (explicitCashCodes.has(code)) return true;
+    return (
+      code === cashCode ||
+      code === bankCode ||
+      code.startsWith('101') ||
+      code.startsWith('102')
+    );
+  };
+
   const liveTrial =
     options?.trialOverride ??
     computeLiveTrialBalance(journals, {
@@ -988,54 +1085,133 @@ export function computeCashFlowStatement(
       dateFrom: options?.dateFrom,
       dateTo: options?.dateTo,
     });
-  const cashRow = liveTrial.find((r) => r.code === '10101');
-  const bankRow = liveTrial.find((r) => r.code === '10201');
-  const endingCashBalance =
-    (cashRow ? cashRow.closingDebit - cashRow.closingCredit : 0) +
-    (bankRow ? bankRow.closingDebit - bankRow.closingCredit : 0);
 
-  const collectedSales = invoices
-    .filter((i) => {
-      if (i.invoiceType !== 'sale' || i.status === 'ابطال‌شده') return false;
-      if (options?.dateFrom || options?.dateTo) {
-        return isDateInShamsiRange(i.date, options.dateFrom, options.dateTo);
+  let openingCashBalance = 0;
+  let endingCashBalance = 0;
+  for (const r of liveTrial) {
+    if (!isCashAccount(r.code)) continue;
+    openingCashBalance += (r.openingDebit || 0) - (r.openingCredit || 0);
+    endingCashBalance += (r.closingDebit || 0) - (r.closingCredit || 0);
+  }
+
+  let operatingCashIn = 0;
+  let operatingCashOut = 0;
+  let investingCashIn = 0;
+  let investingCashOut = 0;
+  let financingCashIn = 0;
+  let financingCashOut = 0;
+
+  const classifyCounterpart = (code: string): 'operating' | 'investing' | 'financing' => {
+    if (code.startsWith('201') || code.startsWith('106') || code.startsWith('2') || code === '60208' || code === '70408') {
+      return 'investing';
+    }
+    if (code.startsWith('303') || code.startsWith('4') || code.startsWith('50101') || code.startsWith('5')) {
+      return 'financing';
+    }
+    return 'operating';
+  };
+
+  for (const j of journals) {
+    if (!options?.includeDrafts && j.status === 'پیش‌نویس') continue;
+    if (j.isOpeningEntry || j.isClosingEntry) continue;
+    if (options?.dateFrom || options?.dateTo) {
+      if (!isDateInShamsiRange(j.date, options.dateFrom, options.dateTo)) continue;
+    }
+
+    const lines =
+      j.lineItems && j.lineItems.length > 0
+        ? j.lineItems
+        : [{ accountCode: j.accountCode, debit: j.debit, credit: j.credit }];
+
+    let cashDebitSum = 0;
+    let cashCreditSum = 0;
+    const nonCashLines: Array<{ code: string; debit: number; credit: number }> = [];
+
+    for (const l of lines) {
+      const code = normalizeDigitsToAscii(l.accountCode || '').trim();
+      const d = Math.max(0, Number(l.debit) || 0);
+      const c = Math.max(0, Number(l.credit) || 0);
+      if (isCashAccount(code)) {
+        cashDebitSum += d;
+        cashCreditSum += c;
+      } else if (d > 0 || c > 0) {
+        nonCashLines.push({ code, debit: d, credit: c });
       }
-      return true;
-    })
-    .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow =
-    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0);
-  const operatingCashIn = Math.max(collectedSales, voucherInflow);
+    }
 
-  const operatingCashOut = liveTrial
-    .filter((r) => r.code.startsWith('70'))
-    .reduce((s, r) => s + r.turnoverDebit, 0);
+    // Net cash flow of this journal skips internal cash<->bank transfers automatically
+    const netCashForVoucher = cashDebitSum - cashCreditSum;
+    if (Math.abs(netCashForVoucher) <= 0.001 || nonCashLines.length === 0) continue;
+
+    // Distribute net cash proportionally to counterpart lines opposing the cash movement
+    if (netCashForVoucher > 0) {
+      const creditWeights = nonCashLines.map((l) => ({
+        cat: classifyCounterpart(l.code),
+        w: l.credit,
+      }));
+      const totalW = creditWeights.reduce((s, x) => s + x.w, 0);
+      if (totalW > 0) {
+        for (const x of creditWeights) {
+          if (x.w <= 0) continue;
+          const share = (netCashForVoucher * x.w) / totalW;
+          if (x.cat === 'investing') investingCashIn += share;
+          else if (x.cat === 'financing') financingCashIn += share;
+          else operatingCashIn += share;
+        }
+      } else {
+        operatingCashIn += netCashForVoucher;
+      }
+    } else {
+      const outAmt = Math.abs(netCashForVoucher);
+      const debitWeights = nonCashLines.map((l) => ({
+        cat: classifyCounterpart(l.code),
+        w: l.debit,
+      }));
+      const totalW = debitWeights.reduce((s, x) => s + x.w, 0);
+      if (totalW > 0) {
+        for (const x of debitWeights) {
+          if (x.w <= 0) continue;
+          const share = (outAmt * x.w) / totalW;
+          if (x.cat === 'investing') investingCashOut += share;
+          else if (x.cat === 'financing') financingCashOut += share;
+          else operatingCashOut += share;
+        }
+      } else {
+        operatingCashOut += outAmt;
+      }
+    }
+  }
+
+  operatingCashIn = Math.round(operatingCashIn);
+  operatingCashOut = Math.round(operatingCashOut);
+  investingCashIn = Math.round(investingCashIn);
+  investingCashOut = Math.round(investingCashOut);
+  financingCashIn = Math.round(financingCashIn);
+  financingCashOut = Math.round(financingCashOut);
+  openingCashBalance = Math.round(openingCashBalance);
+  endingCashBalance = Math.round(endingCashBalance);
+
   const netOperatingCash = operatingCashIn - operatingCashOut;
+  const netInvestingCash = investingCashIn - investingCashOut;
+  const netFinancingCash = financingCashIn - financingCashOut;
+  const netCashChange = netOperatingCash + netInvestingCash + netFinancingCash;
+  const reconciliationDiffIrr = openingCashBalance + netCashChange - endingCashBalance;
 
-  const investingCashOut = (assets ?? [])
-    .filter((a) => {
-      const d = normalizeDigitsToAscii(a.acquisitionDate);
-      if (options?.dateFrom || options?.dateTo) {
-        return isDateInShamsiRange(d, options.dateFrom, options.dateTo);
-      }
-      return d.startsWith('1403') || d.startsWith('1404');
-    })
-    .reduce((s, a) => s + a.cost, 0);
-
-  const loanRow = liveTrial.find((r) => r.code === '30301');
-  const financingCashIn = loanRow
-    ? loanRow.turnoverCredit - loanRow.turnoverDebit
-    : 0;
-
-  const netCashChange = netOperatingCash - investingCashOut + financingCashIn;
   return {
+    openingCashBalance,
     operatingCashIn,
     operatingCashOut,
     netOperatingCash,
+    investingCashIn,
     investingCashOut,
+    netInvestingCash,
     financingCashIn,
+    financingCashOut,
+    netFinancingCash,
     netCashChange,
     endingCashBalance,
+    reconciliationDiffIrr,
+    isReconciled: Math.abs(reconciliationDiffIrr) <= 5,
   };
 }
 
@@ -1045,6 +1221,7 @@ export interface AbcProductRow {
   qtySold: number;
   revenueIrr: number;
   cogsIrr: number;
+  cogsAvailable: boolean;
   grossProfitIrr: number;
   sharePct: number;
   cumulativePct: number;
@@ -1052,6 +1229,10 @@ export interface AbcProductRow {
   estimatedMarginPct: number;
 }
 
+/**
+ * ABC analysis derived strictly from confirmed non-void sale invoices and recorded line COGS
+ * (falling back to FIFO/weighted layer cost ONLY when positive and recorded; never fabricating unsold sales or 0.78 margins).
+ */
 export function computeAbcProductAnalysis(
   invoices: InvoiceRecord[],
   inventory: InventoryItem[],
@@ -1072,29 +1253,35 @@ export function computeAbcProductAnalysis(
     }
   }
 
-  const revMap = new Map<string, { sku: string; name: string; revenue: number; qty: number }>();
+  const revMap = new Map<
+    string,
+    { sku: string; name: string; revenue: number; qty: number; recordedCogs: number; hasRecordedCogs: boolean; missingCogsLines: boolean }
+  >();
   for (const inv of invoices) {
     if (inv.invoiceType !== 'sale' || inv.status === 'ابطال‌شده') continue;
     for (const it of inv.items) {
-      const cur = revMap.get(it.sku) ?? { sku: it.sku, name: it.productName, revenue: 0, qty: 0 };
+      const cur = revMap.get(it.sku) ?? {
+        sku: it.sku,
+        name: it.productName,
+        revenue: 0,
+        qty: 0,
+        recordedCogs: 0,
+        hasRecordedCogs: false,
+        missingCogsLines: false,
+      };
       const lineNet = it.quantity * it.unitPrice * (1 - (it.discountPct || 0) / 100);
       cur.revenue += Math.round(lineNet > 0 ? lineNet : it.lineTotal);
       cur.qty += it.quantity;
+      if (typeof it.recordedCogsIrr === 'number' && it.recordedCogsIrr >= 0) {
+        cur.recordedCogs += Math.round(it.recordedCogsIrr);
+        cur.hasRecordedCogs = true;
+      } else {
+        cur.missingCogsLines = true;
+      }
       revMap.set(it.sku, cur);
     }
   }
-  for (const item of inventory) {
-    if (!revMap.has(item.sku)) {
-      const estQty = Math.max(1, Math.round(item.qtyOnHand * 0.25));
-      const estUnitPrice = item.salePriceWholesale || Math.round(item.fifoUnitCost * 1.2);
-      revMap.set(item.sku, {
-        sku: item.sku,
-        name: item.name,
-        revenue: Math.round(estQty * estUnitPrice),
-        qty: estQty,
-      });
-    }
-  }
+
   const sorted = Array.from(revMap.values()).sort((a, b) => b.revenue - a.revenue);
   const totalRev = sorted.reduce((s, x) => s + x.revenue, 0) || 1;
   let running = 0;
@@ -1104,19 +1291,32 @@ export function computeAbcProductAnalysis(
     const abcClass: 'A' | 'B' | 'C' = running <= 75 ? 'A' : running <= 93 ? 'B' : 'C';
     const invMatch = inventory.find((i) => i.sku === row.sku);
     const fifoUnitCost = weightedCostBySku.get(row.sku) ?? invMatch?.fifoUnitCost ?? 0;
-    const cogsIrr =
-      fifoUnitCost > 0 && row.qty > 0
-        ? Math.round(fifoUnitCost * row.qty)
-        : Math.round(row.revenue * 0.78);
-    const grossProfitIrr = row.revenue - cogsIrr;
+
+    let cogsIrr = 0;
+    let cogsAvailable = false;
+    if (row.hasRecordedCogs && !row.missingCogsLines) {
+      cogsIrr = row.recordedCogs;
+      cogsAvailable = true;
+    } else if (fifoUnitCost > 0 && row.qty > 0) {
+      cogsIrr = Math.round(fifoUnitCost * row.qty);
+      cogsAvailable = true;
+    } else if (row.hasRecordedCogs) {
+      cogsIrr = row.recordedCogs;
+      cogsAvailable = false;
+    }
+
+    const grossProfitIrr = cogsAvailable ? row.revenue - cogsIrr : 0;
     const estimatedMarginPct =
-      row.revenue > 0 ? Number(((grossProfitIrr / row.revenue) * 100).toFixed(1)) : 0;
+      cogsAvailable && row.revenue > 0
+        ? Number(((grossProfitIrr / row.revenue) * 100).toFixed(1))
+        : 0;
     return {
       sku: row.sku,
       productName: row.name,
       qtySold: row.qty,
       revenueIrr: row.revenue,
       cogsIrr,
+      cogsAvailable,
       grossProfitIrr,
       sharePct: Number(sharePct.toFixed(1)),
       cumulativePct: Number(Math.min(100, running).toFixed(1)),

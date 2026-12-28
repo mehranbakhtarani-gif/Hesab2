@@ -11,8 +11,12 @@ import {
   buildClosingRateMap,
   buildFxRevaluationJournal,
   previewFxRevaluation,
+  resolveFxAccounts,
 } from '../../core/services/fxRevaluationEngine';
+import { isDateInLockedPeriod } from '../../core/domain/accountingPrimitives';
 import type {
+  AccountNode,
+  AutoAccountMapping,
   CurrencyRate,
   CurrencyUnit,
   ForeignCurrencyCode,
@@ -29,6 +33,9 @@ interface FxRevaluationModalProps {
   currencyUnit: CurrencyUnit;
   fiscalYear: string;
   isPeriodLocked?: boolean;
+  lockedPeriodUntilShamsi?: string;
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
   nextDocNumber: string;
   onPostJournal: (entry: JournalEntry) => void;
   onNotify?: (msg: string) => void;
@@ -43,6 +50,9 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
   currencyUnit,
   fiscalYear,
   isPeriodLocked = false,
+  lockedPeriodUntilShamsi,
+  accountMapping,
+  accounts,
   nextDocNumber,
   onPostJournal,
   onNotify,
@@ -69,19 +79,32 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
     [invoices, journals, closingRates, fiscalYear]
   );
 
+  const fxAccounts = useMemo(
+    () => resolveFxAccounts(accountMapping, accounts),
+    [accountMapping, accounts]
+  );
+
+  const isEffectiveDateLocked = useMemo(
+    () => isPeriodLocked || isDateInLockedPeriod(voucherDate, lockedPeriodUntilShamsi),
+    [isPeriodLocked, voucherDate, lockedPeriodUntilShamsi]
+  );
+
   const draftVoucher = useMemo(() => {
-    if (preview.alreadyRevalued || isPeriodLocked) return null;
+    if (preview.alreadyRevalued || isEffectiveDateLocked) return null;
     try {
       return buildFxRevaluationJournal({
         preview,
         docNumber: nextDocNumber,
         date: voucherDate,
         isPeriodLocked: false,
+        lockedPeriodUntilShamsi,
+        accountMapping,
+        accounts,
       });
     } catch {
       return null;
     }
-  }, [preview, nextDocNumber, voucherDate, isPeriodLocked]);
+  }, [preview, nextDocNumber, voucherDate, isEffectiveDateLocked, lockedPeriodUntilShamsi, accountMapping, accounts]);
 
   if (!open) return null;
 
@@ -118,7 +141,10 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
         preview,
         docNumber: nextDocNumber,
         date: voucherDate,
-        isPeriodLocked,
+        isPeriodLocked: isEffectiveDateLocked,
+        lockedPeriodUntilShamsi,
+        accountMapping,
+        accounts,
       });
       if (!entry) {
         setErrorMsg('تفاوت تسعیری برای ثبت سند وجود ندارد (همه نرخ‌ها برابر با نرخ دفتری هستند).');
@@ -211,10 +237,12 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
             </div>
           )}
 
-          {isPeriodLocked && (
+          {isEffectiveDateLocked && (
             <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/40 text-rose-800 dark:text-rose-200 flex items-start gap-2">
               <Icon name="lock" className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>دوره مالی قفل است. برای صدور سند تسعیر ابتدا قفل دوره مالی را در تنظیمات باز کنید.</span>
+              <span>
+                دوره مالی برای تاریخ انتخاب‌شده ({toPersianDigits(voucherDate)}) قفل است. برای صدور سند تسعیر ابتدا تاریخ معتبر وارد کنید یا قفل دوره مالی را باز کنید.
+              </span>
             </div>
           )}
 
@@ -355,13 +383,17 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-                  <div className="text-[11px] text-emerald-800 dark:text-emerald-200">جمع سود تسعیر (۶۰۲۱۰)</div>
+                  <div className="text-[11px] text-emerald-800 dark:text-emerald-200">
+                    جمع سود تسعیر ({toPersianDigits(fxAccounts.gain.code)})
+                  </div>
                   <div className="font-bold text-[14px] text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
                     {formatMoney(preview.totalGainIrr, currencyUnit)}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">
-                  <div className="text-[11px] text-rose-800 dark:text-rose-200">جمع زیان تسعیر (۷۰۴۱۰)</div>
+                  <div className="text-[11px] text-rose-800 dark:text-rose-200">
+                    جمع زیان تسعیر ({toPersianDigits(fxAccounts.loss.code)})
+                  </div>
                   <div className="font-bold text-[14px] text-rose-700 dark:text-rose-300 tabular-nums mt-0.5">
                     {formatMoney(preview.totalLossIrr, currencyUnit)}
                   </div>
@@ -480,7 +512,7 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
           ) : (
             <button
               type="button"
-              disabled={!draftVoucher || preview.alreadyRevalued || isPeriodLocked}
+              disabled={!draftVoucher || preview.alreadyRevalued || isEffectiveDateLocked}
               onClick={handlePost}
               className="min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[12px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
             >

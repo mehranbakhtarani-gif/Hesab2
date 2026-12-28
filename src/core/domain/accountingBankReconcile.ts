@@ -1,6 +1,11 @@
 import { BankTransaction, ChequeItem, JournalEntry } from './types';
 import { getTodayShamsi, normalizeDigitsToAscii, normalizeFuzzyText } from './accountingData';
-import { normalizeBalancedLines, parseShamsiParts } from './accountingPrimitives';
+import {
+  assertPeriodUnlocked,
+  assertValidShamsiDate,
+  normalizeBalancedLines,
+  parseShamsiParts,
+} from './accountingPrimitives';
 
 /* ============================================================================
  * SMART BANK RECONCILIATION MATCHER & BANK STATEMENT PARSER
@@ -23,24 +28,44 @@ export interface BankTxMatchResult {
   bestMatch: BankMatchCandidate | null;
 }
 
+export interface BankReconciliationSummary {
+  bankAccountCode: string;
+  statementEndingBalanceIrr: number;
+  bookEndingBalanceIrr: number;
+  depositsInTransitIrr: number;
+  outstandingChequesIrr: number;
+  unreconciledBankDepositsIrr: number;
+  unreconciledBankWithdrawalsIrr: number;
+  adjustedStatementBalanceIrr: number;
+  adjustedBookBalanceIrr: number;
+  differenceIrr: number;
+  isMatched: boolean;
+}
+
 function shamsiSerialDay(dateStr: string): number {
   const p = parseShamsiParts(dateStr);
   return p.year * 372 + p.month * 31 + p.day;
 }
 
-function isBankAccountCode(accountCode: string | undefined): boolean {
-  return normalizeDigitsToAscii(accountCode ?? '').trim().startsWith('102');
+function isBankAccountCode(accountCode: string | undefined, targetBankCode?: string): boolean {
+  const norm = normalizeDigitsToAscii(accountCode ?? '').trim();
+  if (targetBankCode) {
+    const tNorm = normalizeDigitsToAscii(targetBankCode).trim();
+    return norm === tNorm || norm.startsWith(tNorm);
+  }
+  return norm.startsWith('102');
 }
 
 function extractDirectionalBankAmounts(
   j: JournalEntry,
-  txType: 'واریز' | 'برداشت'
+  txType: 'واریز' | 'برداشت',
+  targetBankCode?: string
 ): number[] {
   const lines = Array.isArray(j.lineItems) ? j.lineItems : [];
   if (lines.length > 0) {
     const flows: number[] = [];
     for (const l of lines) {
-      if (!isBankAccountCode(l.accountCode)) continue;
+      if (!isBankAccountCode(l.accountCode, targetBankCode)) continue;
       const debit = Math.max(0, Number(l.debit) || 0);
       const credit = Math.max(0, Number(l.credit) || 0);
       const flow = txType === 'واریز' ? debit - credit : credit - debit;
@@ -55,8 +80,8 @@ function extractDirectionalBankAmounts(
     return flows;
   }
 
-  // Legacy single-line fallback only if summary accountCode itself is a 102* bank account
-  if (!isBankAccountCode(j.accountCode)) return [];
+  // Legacy single-line fallback only if summary accountCode itself is a matching bank account
+  if (!isBankAccountCode(j.accountCode, targetBankCode)) return [];
   const debit = Math.max(0, Number(j.debit) || 0);
   const credit = Math.max(0, Number(j.credit) || 0);
   const flow = txType === 'واریز' ? debit - credit : credit - debit;
@@ -69,8 +94,22 @@ export function matchBankTransactionsToLedger(params: {
   bankTxs: BankTransaction[];
   journals: JournalEntry[];
   cheques: ChequeItem[];
+  /** Relative amount tolerance for fee-adjusted matching (default 0.025 = ±2.5%, pass 0 for exact match). */
+  amountTolerancePct?: number;
+  /** Maximum day distance allowed for a fuzzy (non-exact) amount match (default 10 days). */
+  maxDateGapDaysForFuzzy?: number;
+  /** Optional specific GL bank account code (e.g. '10201') to restrict matching. */
+  bankAccountCode?: string;
 }): Record<string, BankTxMatchResult> {
-  const { bankTxs, journals, cheques } = params;
+  const {
+    bankTxs,
+    journals,
+    cheques,
+    amountTolerancePct = 0.025,
+    maxDateGapDaysForFuzzy = 10,
+    bankAccountCode,
+  } = params;
+  const safeTolerance = Math.max(0, Math.min(0.25, amountTolerancePct));
   const results: Record<string, BankTxMatchResult> = {};
 
   const settledDocNumbers = new Set(
@@ -93,6 +132,8 @@ export function matchBankTransactionsToLedger(params: {
     const candidates: BankMatchCandidate[] = [];
     const txDescNorm = normalizeFuzzyText(`${tx.description} ${tx.bankName}`);
     const txDay = shamsiSerialDay(tx.date);
+    const txRefTokens = normalizeDigitsToAscii(`${tx.description} ${tx.matchedDocNumber ?? ''}`)
+      .match(/\d{4,}/g) ?? [];
 
     for (const j of journals) {
       // Exclude draft / non-finalized vouchers
@@ -102,8 +143,8 @@ export function matchBankTransactionsToLedger(params: {
       const docNorm = normalizeDigitsToAscii(j.docNumber).trim().toUpperCase();
       if (settledDocNumbers.has(docNorm)) continue;
 
-      // Compare strictly against 102* bank line(s) in matching deposit/withdrawal direction
-      const directionalAmounts = extractDirectionalBankAmounts(j, tx.type);
+      // Compare strictly against matching bank line(s) in deposit/withdrawal direction
+      const directionalAmounts = extractDirectionalBankAmounts(j, tx.type, bankAccountCode);
       if (directionalAmounts.length === 0) continue;
 
       let bestBankLineAmt = directionalAmounts[0];
@@ -118,22 +159,47 @@ export function matchBankTransactionsToLedger(params: {
       }
 
       const amtExact = bestDiff === 0;
-      const amtClose = !amtExact && tx.amount > 0 && bestDiff / tx.amount <= 0.025;
+      const amtClose =
+        !amtExact &&
+        safeTolerance > 0 &&
+        tx.amount > 0 &&
+        bestDiff / tx.amount <= safeTolerance;
       if (!amtExact && !amtClose) continue;
+
+      const dayDiff = Math.abs(shamsiSerialDay(j.date) - txDay);
+      const jRefNorm = normalizeDigitsToAscii(`${j.docNumber} ${j.reference ?? ''} ${j.description}`);
+      const hasConflictingRef =
+        txRefTokens.length > 0 &&
+        (jRefNorm.match(/\d{4,}/g) ?? []).length > 0 &&
+        !txRefTokens.some((tok) => jRefNorm.includes(tok)) &&
+        !normalizeFuzzyText(tx.description).includes(normalizeFuzzyText(j.docNumber));
+
+      // Guard against fuzzy amount matches with large date drift or conflicting reference numbers
+      if (amtClose && dayDiff > maxDateGapDaysForFuzzy) continue;
+      if (amtClose && hasConflictingRef && dayDiff > 4) continue;
 
       let score = amtExact ? 77 : 54;
       const reasons: string[] = [
-        amtExact ? 'تطابق دقیق خط بانکی (۱۰۲)' : 'مبلغ نزدیک خط بانکی (±۲.۵٪)',
-        tx.type === 'واریز' ? 'جهت واریز (بدهکار ۱۰۲)' : 'جهت برداشت (بستانکار ۱۰۲)',
+        amtExact
+          ? `تطابق دقیق خط بانکی (${bankAccountCode || '۱۰۲'})`
+          : `مبلغ نزدیک خط بانکی (±${(safeTolerance * 100).toFixed(1)}٪)`,
+        tx.type === 'واریز' ? 'جهت واریز (بدهکار بانک)' : 'جهت برداشت (بستانکار بانک)',
       ];
 
-      const dayDiff = Math.abs(shamsiSerialDay(j.date) - txDay);
       if (dayDiff === 0) {
         score += 15;
         reasons.push('هم‌تاریخ دقیق');
       } else if (dayDiff <= 4) {
         score += 9;
         reasons.push('بازه زمانی نزدیک');
+      } else if (dayDiff > 30) {
+        score -= 10;
+        reasons.push('فاصله تاریخی زیاد');
+      }
+
+      if (hasConflictingRef) {
+        score -= 15;
+        reasons.push('هشدار عدم تطابق شماره پیگیری');
       }
 
       const jWords = normalizeFuzzyText(`${j.description} ${j.partyName ?? ''} ${j.docNumber}`)
@@ -150,7 +216,7 @@ export function matchBankTransactionsToLedger(params: {
         title: `${j.docNumber} — ${j.description}`,
         date: j.date,
         amountIrr: bestBankLineAmt,
-        score: Math.min(100, score),
+        score: Math.max(0, Math.min(100, score)),
         reason: reasons.join(' · '),
       });
     }
@@ -207,6 +273,89 @@ export function matchBankTransactionsToLedger(params: {
   }
 
   return results;
+}
+
+/**
+ * Computes formal bank reconciliation summary (Statement vs. Book balance).
+ */
+export function computeBankReconciliationSummary(params: {
+  bankAccountCode?: string;
+  statementEndingBalanceIrr: number;
+  bankTxs: BankTransaction[];
+  journals: JournalEntry[];
+  cheques?: ChequeItem[];
+  includeDrafts?: boolean;
+}): BankReconciliationSummary {
+  const {
+    bankAccountCode = '10201',
+    statementEndingBalanceIrr,
+    bankTxs,
+    journals,
+    cheques = [],
+    includeDrafts = false,
+  } = params;
+  const targetCode = normalizeDigitsToAscii(bankAccountCode).trim() || '10201';
+
+  let bookEndingBalanceIrr = 0;
+  const matchedDocs = new Set(
+    bankTxs
+      .filter((t) => t.reconciled && t.matchedDocNumber)
+      .map((t) => normalizeDigitsToAscii(t.matchedDocNumber ?? '').trim().toUpperCase())
+  );
+
+  for (const j of journals) {
+    if (!includeDrafts && j.status !== 'قطعی') continue;
+    const lines =
+      j.lineItems && j.lineItems.length > 0
+        ? j.lineItems
+        : [{ accountCode: j.accountCode, debit: j.debit, credit: j.credit }];
+    for (const l of lines) {
+      if (isBankAccountCode(l.accountCode, targetCode)) {
+        bookEndingBalanceIrr += (l.debit || 0) - (l.credit || 0);
+      }
+    }
+  }
+
+  const unreconciledBankDepositsIrr = bankTxs
+    .filter((t) => !t.reconciled && t.type === 'واریز')
+    .reduce((s, t) => s + (t.amount || 0), 0);
+  const unreconciledBankWithdrawalsIrr = bankTxs
+    .filter((t) => !t.reconciled && t.type === 'برداشت')
+    .reduce((s, t) => s + (t.amount || 0), 0);
+
+  let depositsInTransitIrr = 0;
+  let outstandingChequesIrr = 0;
+  for (const ch of cheques) {
+    const chNorm = normalizeDigitsToAscii(ch.chequeNumber).trim().toUpperCase();
+    if (matchedDocs.has(chNorm)) continue;
+    if (ch.type === 'دریافتنی' && ch.status === 'در جریان') {
+      depositsInTransitIrr += ch.remainingAmount ?? ch.amount;
+    } else if (ch.type === 'پرداختنی' && (ch.status === 'نزد صندوق' || ch.status === 'در جریان')) {
+      outstandingChequesIrr += ch.remainingAmount ?? ch.amount;
+    }
+  }
+
+  const adjustedStatementBalanceIrr = Math.round(
+    statementEndingBalanceIrr + depositsInTransitIrr - outstandingChequesIrr
+  );
+  const adjustedBookBalanceIrr = Math.round(
+    bookEndingBalanceIrr + unreconciledBankDepositsIrr - unreconciledBankWithdrawalsIrr
+  );
+  const differenceIrr = adjustedStatementBalanceIrr - adjustedBookBalanceIrr;
+
+  return {
+    bankAccountCode: targetCode,
+    statementEndingBalanceIrr: Math.round(statementEndingBalanceIrr),
+    bookEndingBalanceIrr: Math.round(bookEndingBalanceIrr),
+    depositsInTransitIrr: Math.round(depositsInTransitIrr),
+    outstandingChequesIrr: Math.round(outstandingChequesIrr),
+    unreconciledBankDepositsIrr: Math.round(unreconciledBankDepositsIrr),
+    unreconciledBankWithdrawalsIrr: Math.round(unreconciledBankWithdrawalsIrr),
+    adjustedStatementBalanceIrr,
+    adjustedBookBalanceIrr,
+    differenceIrr,
+    isMatched: Math.abs(differenceIrr) <= 1,
+  };
 }
 
 const BANK_HEADER_PRESETS: Array<{ bankName: string; dateCol: string; descCol: string; debitCol: string; creditCol: string; refCol: string }> = [
@@ -334,8 +483,26 @@ export function buildBankReconciliationAdjustmentJournal(params: {
   docNumber: string;
   counterAccountCode?: string;
   counterAccountName?: string;
+  bankAccountCode?: string;
+  bankAccountTitle?: string;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { tx, adjustmentKind, docNumber, counterAccountCode, counterAccountName } = params;
+  const {
+    tx,
+    adjustmentKind,
+    docNumber,
+    counterAccountCode,
+    counterAccountName,
+    bankAccountCode,
+    bankAccountTitle,
+    lockedPeriodUntilShamsi,
+  } = params;
+  const dStr = tx.date || getTodayShamsi();
+  assertValidShamsiDate(dStr, 'سند تعدیل مغایرت بانکی');
+  assertPeriodUnlocked(dStr, lockedPeriodUntilShamsi, 'سند تعدیل مغایرت بانکی');
+
+  const resolvedBankCode = normalizeDigitsToAscii(bankAccountCode || '').trim() || '10201';
+  const resolvedBankTitle = bankAccountTitle?.trim() || tx.bankName;
   const amt = Math.max(0, Math.round(tx.amount));
   const isWithdrawal = tx.type === 'برداشت';
 
@@ -356,16 +523,16 @@ export function buildBankReconciliationAdjustmentJournal(params: {
 
   const desc =
     adjustmentKind === 'bank_fee'
-      ? `ثبت کارمزد / هزینه بانکی تطبیق مغایرت (${tx.bankName}) — ${tx.description}`
-      : `تسویه مغایرت صورتحساب بانکی (${tx.bankName}) — ${tx.description}`;
+      ? `ثبت کارمزد / هزینه بانکی تطبیق مغایرت (${resolvedBankTitle}) — ${tx.description}`
+      : `تسویه مغایرت صورتحساب بانکی (${resolvedBankTitle}) — ${tx.description}`;
 
   const rawLines = isWithdrawal
     ? [
         { accountCode: acctCode, accountName: acctName, description: desc, debit: amt, credit: 0 },
-        { accountCode: '10201', accountName: tx.bankName, description: desc, debit: 0, credit: amt },
+        { accountCode: resolvedBankCode, accountName: resolvedBankTitle, description: desc, debit: 0, credit: amt },
       ]
     : [
-        { accountCode: '10201', accountName: tx.bankName, description: desc, debit: amt, credit: 0 },
+        { accountCode: resolvedBankCode, accountName: resolvedBankTitle, description: desc, debit: amt, credit: 0 },
         { accountCode: acctCode, accountName: acctName, description: desc, debit: 0, credit: amt },
       ];
 
@@ -373,7 +540,7 @@ export function buildBankReconciliationAdjustmentJournal(params: {
   return {
     id: `j-brec-${tx.id}-${Date.now()}`,
     docNumber,
-    date: tx.date || getTodayShamsi(),
+    date: dStr,
     description: desc,
     accountCode: lines[0].accountCode,
     accountName: lines[0].accountName,

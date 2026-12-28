@@ -47,6 +47,11 @@ interface AgingBucketLike {
   percent: number;
 }
 
+import type {
+  FinancialStatementsFromGL,
+  SubsidiaryReconciliationReport,
+} from '../../../core/services/enterpriseParityChecks';
+
 export const ReportsProfitLossTab: React.FC<{
   liveRatios: { currentRatio: number; quickRatio: number; netMarginPct: number };
   comparePeriods: boolean;
@@ -55,6 +60,7 @@ export const ReportsProfitLossTab: React.FC<{
   filteredJournals: JournalEntry[];
   currencyUnit: CurrencyUnit;
   liveAnalytics: AnalyticsMonthLike[];
+  glStatements?: FinancialStatementsFromGL;
 }> = ({
   liveRatios,
   comparePeriods,
@@ -63,6 +69,7 @@ export const ReportsProfitLossTab: React.FC<{
   filteredJournals,
   currencyUnit,
   liveAnalytics,
+  glStatements,
 }) => (
   <div className="space-y-3 text-[12px]">
     <div className="flex flex-wrap justify-between items-center gap-2">
@@ -93,6 +100,60 @@ export const ReportsProfitLossTab: React.FC<{
         <span>مقایسه با دوره مشابه پارسال</span>
       </label>
     </div>
+    {glStatements && (
+      <div className="bh-surface-inset overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-[12.5px]">صورت سود و زیان رسمی (مبتنی بر دفتر کل)</span>
+          <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ارقام بر حسب {currencyUnit}</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x md:divide-x-reverse divide-light-outline-variant/55 dark:divide-dark-outline-variant/55">
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">درآمد فروش ناخالص</div>
+            <div className="text-[13.5px] font-bold bh-money sensitive-money">
+              {formatMoney(glStatements.profitAndLoss.grossRevenueIrr, currencyUnit)}
+            </div>
+          </div>
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">برگشت از فروش</div>
+            <div className="text-[13.5px] font-bold bh-money sensitive-money text-amber-700 dark:text-amber-300">
+              {formatMoney(glStatements.profitAndLoss.salesReturnsIrr, currencyUnit)}
+            </div>
+          </div>
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">درآمد خالص (GL)</div>
+            <div className="text-[13.5px] font-bold bh-money sensitive-money">
+              {formatMoney(glStatements.profitAndLoss.netRevenueIrr, currencyUnit)}
+            </div>
+          </div>
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">بهای تمام‌شده (COGS)</div>
+            <div className="text-[13.5px] font-bold bh-money sensitive-money">
+              {formatMoney(glStatements.profitAndLoss.cogsIrr, currencyUnit)}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 border-t border-light-outline-variant/55 dark:border-dark-outline-variant/55 divide-y md:divide-y-0 md:divide-x md:divide-x-reverse divide-light-outline-variant/55 dark:divide-dark-outline-variant/55">
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">سود ناخالص</div>
+            <div className={`text-[13.5px] font-bold bh-money sensitive-money ${glStatements.profitAndLoss.grossProfitIrr >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+              {formatMoney(glStatements.profitAndLoss.grossProfitIrr, currencyUnit)}
+            </div>
+          </div>
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">هزینه‌های عملیاتی (GL)</div>
+            <div className="text-[13.5px] font-bold bh-money sensitive-money">
+              {formatMoney(glStatements.profitAndLoss.operatingExpensesIrr, currencyUnit)}
+            </div>
+          </div>
+          <div className="col-span-2 p-3.5 flex items-center justify-between gap-3 bg-light-surface-container-lowest/55 dark:bg-dark-surface-container-low/45">
+            <span className="text-[11.5px] font-semibold text-light-on-surface-variant">سود / زیان خالص دوره (دفتر کل)</span>
+            <span className={`text-[15.5px] font-bold bh-money sensitive-money ${glStatements.profitAndLoss.netIncomeIrr >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
+              {formatMoney(glStatements.profitAndLoss.netIncomeIrr, currencyUnit)}
+            </span>
+          </div>
+        </div>
+      </div>
+    )}
     <FinancialHeatmapCalendar
       invoices={filteredInvoices}
       journals={filteredJournals}
@@ -137,7 +198,7 @@ export const ReportsProfitLossTab: React.FC<{
             <th className="py-2 px-2 text-end">بهای تمام‌شده (M)</th>
             <th className="py-2 px-2 text-end">هزینه عملیاتی (M)</th>
             <th className="py-2 px-2 text-end">سود خالص (M)</th>
-            {comparePeriods && <th className="py-2 px-2 text-end">پارسال (M) / تغییر</th>}
+            {comparePeriods && <th className="py-2 px-2 text-end">وضعیت سال قبل</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
@@ -155,8 +216,8 @@ export const ReportsProfitLossTab: React.FC<{
                 {toPersianDigits(m.netProfit)}
               </td>
               {comparePeriods && (
-                <td className="py-2 px-2 text-end text-light-tertiary bh-money">
-                  {toPersianDigits(Math.round(m.netProfit * 0.84))} ({m.netProfit >= 0 ? '+۱۹٪' : '—'})
+                <td className="py-2 px-2 text-end text-light-on-surface-variant text-[11px]">
+                  داده سال قبل ثبت نشده
                 </td>
               )}
             </tr>
@@ -170,62 +231,201 @@ export const ReportsProfitLossTab: React.FC<{
 export const ReportsBalanceSheetTab: React.FC<{
   filteredTrialRows: TrialRowLike[];
   currencyUnit: CurrencyUnit;
-}> = ({ filteredTrialRows, currencyUnit }) => (
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-[12px]">
-    <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
-      <h2 className="font-bold text-[14px] text-light-tertiary">دارایی‌ها (Assets)</h2>
-      {filteredTrialRows
-        .filter((r) => r.group === 'دارایی')
-        .map((r) => (
-          <div key={r.code} className="flex justify-between gap-2 border-b border-light-outline-variant/60 pb-1.5">
-            <span className="truncate">{r.title}</span>
-            <span className="font-bold sensitive-money shrink-0">
-              {formatMoney(r.closingDebit, currencyUnit, false)}
+  glStatements?: FinancialStatementsFromGL;
+  subReconciliation?: SubsidiaryReconciliationReport;
+}> = ({ filteredTrialRows, currencyUnit, glStatements, subReconciliation }) => (
+  <div className="space-y-3 text-[12px]">
+    {glStatements && (
+      <div className="space-y-3">
+        <div className="bh-surface-inset grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">جمع کل دارایی‌ها (دفتر کل)</div>
+            <div className="font-bold text-[15px] bh-money sensitive-money text-light-tertiary">
+              {formatMoney(glStatements.balanceSheet.totalAssetsIrr, currencyUnit)}
+            </div>
+            <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+              جاری: {formatMoney(glStatements.balanceSheet.currentAssetsIrr, currencyUnit, false)} · غیرجاری: {formatMoney(glStatements.balanceSheet.nonCurrentAssetsIrr, currencyUnit, false)}
+            </div>
+          </div>
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">بدهی + سرمایه + سود دوره</div>
+            <div className="font-bold text-[15px] bh-money sensitive-money text-light-primary">
+              {formatMoney(
+                glStatements.balanceSheet.totalLiabilitiesIrr +
+                  glStatements.balanceSheet.totalEquityWithIncomeIrr,
+                currencyUnit
+              )}
+            </div>
+            <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+              بدهی جاری: {formatMoney(glStatements.balanceSheet.currentLiabilitiesIrr, currencyUnit, false)} · غیرجاری: {formatMoney(glStatements.balanceSheet.nonCurrentLiabilitiesIrr, currencyUnit, false)} · حقوق صاحبان سهام: {formatMoney(glStatements.balanceSheet.equityBeforeIncomeIrr, currencyUnit, false)}
+            </div>
+          </div>
+          <div className="p-3.5 space-y-0.5">
+            <div className="text-[11px] text-light-on-surface-variant">کنترل معادله حسابداری و معین</div>
+            <div className={`font-bold text-[13px] ${glStatements.balanceSheet.isBalanced ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+              {glStatements.balanceSheet.isBalanced
+                ? 'ترازنامه کاملاً متوازن است'
+                : `مغایرت ترازنامه: ${formatMoney(glStatements.balanceSheet.differenceIrr, currencyUnit)}`}
+            </div>
+            {subReconciliation && (
+              <div className={`text-[10.5px] ${subReconciliation.isReconciled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                {subReconciliation.isReconciled
+                  ? `معین اشخاص با کل ${toPersianDigits(subReconciliation.arControlCode)} و ${toPersianDigits(subReconciliation.apControlCode)} منطبق است`
+                  : 'مغایرت بین کل و معین اشخاص مشاهده شد'}
+              </div>
+            )}
+          </div>
+        </div>
+        {subReconciliation && (
+          <div className="bh-surface-inset overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-[12px]">
+                گزارش تطبیق حساب‌های کل و معین اشخاص ({toPersianDigits(subReconciliation.arControlCode)} / {toPersianDigits(subReconciliation.apControlCode)})
+              </div>
+              <span
+                className={`text-[11px] font-bold ${
+                  subReconciliation.isReconciled
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                {subReconciliation.isReconciled ? '● منطبق' : '● نیاز به بررسی'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-light-outline-variant/55 dark:divide-dark-outline-variant/55 text-[11px]">
+              <div className="p-3 space-y-0.5">
+                <div className="text-light-on-surface-variant">کل دریافتنی ({toPersianDigits(subReconciliation.arControlCode)})</div>
+                <div className="font-bold text-[12.5px] bh-money sensitive-money">{formatMoney(subReconciliation.arGlNetDebitIrr, currencyUnit, false)}</div>
+              </div>
+              <div className="p-3 space-y-0.5">
+                <div className="text-light-on-surface-variant">کل پرداختنی ({toPersianDigits(subReconciliation.apControlCode)})</div>
+                <div className="font-bold text-[12.5px] bh-money sensitive-money">{formatMoney(subReconciliation.apGlNetCreditIrr, currencyUnit, false)}</div>
+              </div>
+              <div className="p-3 space-y-0.5">
+                <div className="text-light-on-surface-variant">خالص معین اشخاص</div>
+                <div className="font-bold text-[12.5px] bh-money sensitive-money">{formatMoney(subReconciliation.partySubLedgerNetDebitIrr, currencyUnit, false)}</div>
+              </div>
+              <div className="p-3 space-y-0.5">
+                <div className="text-light-on-surface-variant">دریافتنی بی‌نام</div>
+                <div className={`font-bold text-[12.5px] bh-money sensitive-money ${subReconciliation.unassignedArIrr !== 0 ? 'text-amber-700 dark:text-amber-300' : ''}`}>
+                  {formatMoney(subReconciliation.unassignedArIrr, currencyUnit, false)}
+                </div>
+              </div>
+              <div className="p-3 space-y-0.5">
+                <div className="text-light-on-surface-variant">پرداختنی بی‌نام</div>
+                <div className={`font-bold text-[12.5px] bh-money sensitive-money ${subReconciliation.unassignedApIrr !== 0 ? 'text-amber-700 dark:text-amber-300' : ''}`}>
+                  {formatMoney(subReconciliation.unassignedApIrr, currencyUnit, false)}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
+        <h2 className="font-bold text-[14px] text-light-tertiary">دارایی‌ها (Assets)</h2>
+        {filteredTrialRows
+          .filter((r) => r.group === 'دارایی')
+          .map((r) => (
+            <div key={r.code} className="flex justify-between gap-2 border-b border-light-outline-variant/60 pb-1.5">
+              <span className="truncate">{r.title}</span>
+              <span className="font-bold sensitive-money shrink-0">
+                {formatMoney(r.closingDebit - r.closingCredit, currencyUnit, false)}
+              </span>
+            </div>
+          ))}
+      </div>
+      <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
+        <h2 className="font-bold text-[14px] text-light-primary">بدهی‌ها و حقوق صاحبان سهام</h2>
+        {filteredTrialRows
+          .filter((r) => r.group === 'بدهی' || r.group === 'سرمایه')
+          .map((r) => (
+            <div key={r.code} className="flex justify-between gap-2 border-b border-light-outline-variant/60 pb-1.5">
+              <span className="truncate">{r.title}</span>
+              <span className="font-bold sensitive-money shrink-0">
+                {formatMoney(r.closingCredit - r.closingDebit, currencyUnit, false)}
+              </span>
+            </div>
+          ))}
+        {glStatements && glStatements.balanceSheet.netIncomeIrr !== 0 && (
+          <div className="flex justify-between gap-2 border-b border-light-outline-variant/60 pb-1.5 font-semibold text-light-primary">
+            <span>سود (زیان) خالص دوره جاری</span>
+            <span className="sensitive-money shrink-0">
+              {formatMoney(glStatements.balanceSheet.netIncomeIrr, currencyUnit, false)}
             </span>
           </div>
-        ))}
-    </div>
-    <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
-      <h2 className="font-bold text-[14px] text-light-primary">بدهی‌ها و حقوق صاحبان سهام</h2>
-      {filteredTrialRows
-        .filter((r) => r.group === 'بدهی' || r.group === 'سرمایه')
-        .map((r) => (
-          <div key={r.code} className="flex justify-between gap-2 border-b border-light-outline-variant/60 pb-1.5">
-            <span className="truncate">{r.title}</span>
-            <span className="font-bold sensitive-money shrink-0">
-              {formatMoney(r.closingCredit, currencyUnit, false)}
-            </span>
-          </div>
-        ))}
+        )}
+      </div>
     </div>
   </div>
 );
 
 export const ReportsCashflowTab: React.FC<{
   cashflow: {
+    openingCashBalance?: number;
+    operatingCashIn?: number;
+    operatingCashOut?: number;
     netOperatingCash: number;
+    investingCashIn?: number;
     investingCashOut: number;
+    netInvestingCash?: number;
+    financingCashIn?: number;
+    financingCashOut?: number;
+    netFinancingCash?: number;
+    netCashChange?: number;
     endingCashBalance: number;
+    reconciliationDiffIrr?: number;
+    isReconciled?: boolean;
   };
   currencyUnit: CurrencyUnit;
 }> = ({ cashflow, currencyUnit }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
-    <div className="p-3.5 sm:p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-      <div className="text-light-on-surface-variant">خالص جریان وجوه نقد عملیاتی</div>
-      <div className="text-[15px] sm:text-[16px] font-bold text-success sensitive-money">
-        {formatMoney(cashflow.netOperatingCash, currencyUnit)}
+  <div className="space-y-3 text-[12px]">
+    <div className="bh-surface-inset grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+      <div className="p-4 space-y-1">
+        <div className="text-[11px] text-light-on-surface-variant">خالص جریان نقد عملیاتی</div>
+        <div className={`text-[16px] font-bold bh-money sensitive-money ${cashflow.netOperatingCash >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+          {formatMoney(cashflow.netOperatingCash, currencyUnit)}
+        </div>
+        {(cashflow.operatingCashIn !== undefined || cashflow.operatingCashOut !== undefined) && (
+          <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+            ورود: {formatMoney(cashflow.operatingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.operatingCashOut ?? 0, currencyUnit, false)}
+          </div>
+        )}
       </div>
-    </div>
-    <div className="p-3.5 sm:p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-      <div className="text-light-on-surface-variant">جریان فعالیت‌های سرمایه‌گذاری</div>
-      <div className="text-[15px] sm:text-[16px] font-bold text-light-primary sensitive-money">
-        -{formatMoney(cashflow.investingCashOut, currencyUnit)}
+      <div className="p-4 space-y-1">
+        <div className="text-[11px] text-light-on-surface-variant">خالص جریان سرمایه‌گذاری</div>
+        <div className="text-[16px] font-bold text-light-primary bh-money sensitive-money">
+          {formatMoney(cashflow.netInvestingCash ?? -cashflow.investingCashOut, currencyUnit)}
+        </div>
+        <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+          ورود: {formatMoney(cashflow.investingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.investingCashOut, currencyUnit, false)}
+        </div>
       </div>
-    </div>
-    <div className="p-3.5 sm:p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-      <div className="text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
-      <div className="text-[15px] sm:text-[16px] font-bold sensitive-money">
-        {formatMoney(cashflow.endingCashBalance, currencyUnit)}
+      <div className="p-4 space-y-1">
+        <div className="text-[11px] text-light-on-surface-variant">خالص جریان تامین مالی</div>
+        <div className="text-[16px] font-bold bh-money sensitive-money">
+          {formatMoney(cashflow.netFinancingCash ?? cashflow.financingCashIn ?? 0, currencyUnit)}
+        </div>
+        <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+          ورود: {formatMoney(cashflow.financingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.financingCashOut ?? 0, currencyUnit, false)}
+        </div>
+      </div>
+      <div className="p-4 space-y-1 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/40">
+        <div className="text-[11px] text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
+        <div className="text-[16px] font-bold bh-money sensitive-money">
+          {formatMoney(cashflow.endingCashBalance, currencyUnit)}
+        </div>
+        <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+          ابتدای دوره: {formatMoney(cashflow.openingCashBalance ?? 0, currencyUnit, false)} · تغییر خالص: {formatMoney(cashflow.netCashChange ?? 0, currencyUnit, false)}
+        </div>
+        {cashflow.isReconciled !== undefined && (
+          <div className={`text-[10.5px] font-semibold ${cashflow.isReconciled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+            {cashflow.isReconciled
+              ? 'اول دوره + تغییرات = پایان دوره (منطبق)'
+              : `اختلاف تطبیق: ${formatMoney(cashflow.reconciliationDiffIrr ?? 0, currencyUnit)}`}
+          </div>
+        )}
       </div>
     </div>
   </div>
@@ -340,14 +540,11 @@ export const ReportsAgingTab: React.FC<{
   agingBreakdown: AgingBucketLike[];
   currencyUnit: CurrencyUnit;
 }> = ({ agingBreakdown, currencyUnit }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
+  <div className="bh-surface-inset grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-light-outline-variant/60 dark:divide-dark-outline-variant/60 text-[12px]">
     {agingBreakdown.map((b) => (
-      <div
-        key={b.key}
-        className="p-3.5 sm:p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5"
-      >
-        <div className="font-bold">{b.label}</div>
-        <div className="text-[15px] sm:text-[16px] font-bold text-light-primary sensitive-money">
+      <div key={b.key} className="p-4 space-y-1.5">
+        <div className="font-bold text-light-on-surface dark:text-dark-on-surface">{b.label}</div>
+        <div className="text-[16px] font-bold text-light-primary bh-money sensitive-money">
           {formatMoney(b.amount, currencyUnit)}
         </div>
         <div className="text-[11px] text-light-on-surface-variant">

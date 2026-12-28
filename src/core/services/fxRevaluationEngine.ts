@@ -1,9 +1,18 @@
 import type {
+  AccountNode,
+  AutoAccountMapping,
   CurrencyRate,
   ForeignCurrencyCode,
   InvoiceRecord,
   JournalEntry,
 } from '../domain/types';
+import {
+  assertPeriodUnlocked,
+  assertValidShamsiDate,
+  getAccountTitleFromChart,
+  resolveAccountCode,
+  validateJournalForPosting,
+} from '../domain/accountingPrimitives';
 
 export const FX_GAIN_ACCOUNT = {
   code: '60210',
@@ -16,14 +25,48 @@ export const FX_LOSS_ACCOUNT = {
 };
 
 export const FX_RECEIVABLE_ACCOUNT = {
-  code: '10301',
-  name: 'حساب‌های دریافتنی تجاری ارزی',
+  code: '10401',
+  name: 'حساب‌های دریافتنی تجاری',
 };
 
 export const FX_PAYABLE_ACCOUNT = {
   code: '30101',
-  name: 'حساب‌های پرداختنی تجاری ارزی',
+  name: 'حساب‌های پرداختنی تجاری',
 };
+
+export function resolveFxAccounts(
+  accountMapping?: AutoAccountMapping,
+  accounts?: AccountNode[]
+): {
+  receivable: { code: string; name: string };
+  payable: { code: string; name: string };
+  gain: { code: string; name: string };
+  loss: { code: string; name: string };
+} {
+  const arCode = resolveAccountCode('ar', accountMapping);
+  const apCode = resolveAccountCode('ap', accountMapping);
+  const gainCode = resolveAccountCode('fxGain', accountMapping);
+  const lossCode = resolveAccountCode('fxLoss', accountMapping);
+
+  return {
+    receivable: {
+      code: arCode,
+      name: getAccountTitleFromChart(arCode, FX_RECEIVABLE_ACCOUNT.name, accounts),
+    },
+    payable: {
+      code: apCode,
+      name: getAccountTitleFromChart(apCode, FX_PAYABLE_ACCOUNT.name, accounts),
+    },
+    gain: {
+      code: gainCode,
+      name: getAccountTitleFromChart(gainCode, FX_GAIN_ACCOUNT.name, accounts),
+    },
+    loss: {
+      code: lossCode,
+      name: getAccountTitleFromChart(lossCode, FX_LOSS_ACCOUNT.name, accounts),
+    },
+  };
+}
 
 export interface ForeignMonetaryPosition {
   id: string;
@@ -131,8 +174,10 @@ export function computeForeignMonetaryBalances(
         ? inv.foreignAmount
         : totalIrr / rate;
 
-    const unpaidRatio = totalIrr > 0 ? remainingIrr / totalIrr : 1;
-    const openForeignAmount = Math.round(totalForeign * unpaidRatio * 100) / 100;
+    const openForeignAmount =
+      typeof inv.settledForeignAmount === 'number' && Number.isFinite(inv.settledForeignAmount)
+        ? Math.round(Math.max(0, totalForeign - inv.settledForeignAmount) * 100) / 100
+        : Math.round(totalForeign * (totalIrr > 0 ? remainingIrr / totalIrr : 1) * 100) / 100;
     if (openForeignAmount <= 0) continue;
 
     positions.push({
@@ -143,12 +188,66 @@ export function computeForeignMonetaryBalances(
       partyName: inv.partyName,
       date: inv.date,
       openForeignAmount,
-      historicalRateToIrr: Math.round(remainingIrr / openForeignAmount),
+      historicalRateToIrr: Math.round(
+        typeof inv.settledForeignAmount === 'number' && Number.isFinite(inv.settledForeignAmount)
+          ? rate
+          : remainingIrr / openForeignAmount
+      ),
       carryingIrr: Math.round(remainingIrr),
     });
   }
 
   return positions;
+}
+
+export interface RealizedFxResult {
+  settledForeignAmount: number;
+  historicalIrr: number;
+  settlementIrr: number;
+  /** Positive = FX gain, Negative = FX loss */
+  realizedDiffIrr: number;
+  fxGainIrr: number;
+  fxLossIrr: number;
+}
+
+/**
+ * Computes realized FX gain/loss when settling a foreign-currency invoice at `settlementRate`.
+ * - Receivable (sale): higher settlement rate = gain (we receive more IRR).
+ * - Payable (purchase): higher settlement rate = loss (we pay more IRR).
+ */
+export function computeRealizedFxOnSettlement(params: {
+  invoiceType: InvoiceRecord['invoiceType'];
+  settlementIrr: number;
+  historicalRateToIrr: number;
+  settlementRateToIrr: number;
+}): RealizedFxResult {
+  const { invoiceType, settlementIrr, historicalRateToIrr, settlementRateToIrr } = params;
+  const cleanSettlementIrr = Math.max(0, Math.round(settlementIrr));
+  const histRate = Math.max(1, Number(historicalRateToIrr) || 1);
+  const settRate = Math.max(1, Number(settlementRateToIrr) || histRate);
+  if (cleanSettlementIrr <= 0 || histRate === settRate) {
+    return {
+      settledForeignAmount: Math.round((cleanSettlementIrr / settRate) * 100) / 100,
+      historicalIrr: cleanSettlementIrr,
+      settlementIrr: cleanSettlementIrr,
+      realizedDiffIrr: 0,
+      fxGainIrr: 0,
+      fxLossIrr: 0,
+    };
+  }
+  const settledForeignAmount = Math.round((cleanSettlementIrr / settRate) * 10000) / 10000;
+  const historicalIrr = Math.round(settledForeignAmount * histRate);
+  const rawDelta = cleanSettlementIrr - historicalIrr;
+  const isReceivable = invoiceType === 'sale' || invoiceType === 'purchase_return';
+  const realizedDiffIrr = isReceivable ? rawDelta : -rawDelta;
+  return {
+    settledForeignAmount: Math.round(settledForeignAmount * 100) / 100,
+    historicalIrr,
+    settlementIrr: cleanSettlementIrr,
+    realizedDiffIrr,
+    fxGainIrr: realizedDiffIrr > 0 ? realizedDiffIrr : 0,
+    fxLossIrr: realizedDiffIrr < 0 ? Math.abs(realizedDiffIrr) : 0,
+  };
 }
 
 export function buildClosingRateMap(
@@ -314,18 +413,34 @@ export function buildFxRevaluationJournal(params: {
   docNumber: string;
   date: string;
   isPeriodLocked?: boolean;
+  lockedPeriodUntilShamsi?: string;
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
+  requirePartyDimensions?: boolean;
 }): JournalEntry | null {
-  const { preview, docNumber, date, isPeriodLocked = false } = params;
+  const {
+    preview,
+    docNumber,
+    date,
+    isPeriodLocked = false,
+    lockedPeriodUntilShamsi,
+    accountMapping,
+    accounts,
+    requirePartyDimensions = true,
+  } = params;
 
+  const validDate = assertValidShamsiDate(date, 'سند تسعیر ارز');
   if (isPeriodLocked) {
     throw new Error('دوره مالی جاری قفل است. برای صدور سند تسعیر ارز پایان دوره ابتدا دوره را باز کنید.');
   }
+  assertPeriodUnlocked(validDate, lockedPeriodUntilShamsi, 'سند تسعیر ارز');
   if (preview.alreadyRevalued) {
     throw new Error(
       `سند تسعیر ارز پایان دوره سال مالی ${preview.fiscalYear} قبلاً با شماره ${preview.existingDocNumber || preview.reference} ثبت قطعی شده است.`
     );
   }
 
+  const fxAccounts = resolveFxAccounts(accountMapping, accounts);
   const lineItems: NonNullable<JournalEntry['lineItems']> = [];
 
   for (const line of preview.lines) {
@@ -336,16 +451,16 @@ export function buildFxRevaluationJournal(params: {
     if (line.direction === 'receivable') {
       if (line.gainIrr > 0) {
         lineItems.push({
-          accountCode: FX_RECEIVABLE_ACCOUNT.code,
-          accountName: FX_RECEIVABLE_ACCOUNT.name,
+          accountCode: fxAccounts.receivable.code,
+          accountName: fxAccounts.receivable.name,
           description: `تسعیر دریافتنی فاکتور ${line.invoiceNumber} (${fxLabel} · ${rateLabel})`,
           partyName: line.partyName,
           debit: line.gainIrr,
           credit: 0,
         });
         lineItems.push({
-          accountCode: FX_GAIN_ACCOUNT.code,
-          accountName: FX_GAIN_ACCOUNT.name,
+          accountCode: fxAccounts.gain.code,
+          accountName: fxAccounts.gain.name,
           description: `سود تسعیر ارز دریافتنی ${line.invoiceNumber} (${fxLabel})`,
           partyName: line.partyName,
           debit: 0,
@@ -353,16 +468,16 @@ export function buildFxRevaluationJournal(params: {
         });
       } else if (line.lossIrr > 0) {
         lineItems.push({
-          accountCode: FX_LOSS_ACCOUNT.code,
-          accountName: FX_LOSS_ACCOUNT.name,
+          accountCode: fxAccounts.loss.code,
+          accountName: fxAccounts.loss.name,
           description: `زیان تسعیر ارز دریافتنی ${line.invoiceNumber} (${fxLabel})`,
           partyName: line.partyName,
           debit: line.lossIrr,
           credit: 0,
         });
         lineItems.push({
-          accountCode: FX_RECEIVABLE_ACCOUNT.code,
-          accountName: FX_RECEIVABLE_ACCOUNT.name,
+          accountCode: fxAccounts.receivable.code,
+          accountName: fxAccounts.receivable.name,
           description: `کاهش ریالی دریافتنی فاکتور ${line.invoiceNumber} (${fxLabel} · ${rateLabel})`,
           partyName: line.partyName,
           debit: 0,
@@ -373,16 +488,16 @@ export function buildFxRevaluationJournal(params: {
       // Payable (liability)
       if (line.lossIrr > 0) {
         lineItems.push({
-          accountCode: FX_LOSS_ACCOUNT.code,
-          accountName: FX_LOSS_ACCOUNT.name,
+          accountCode: fxAccounts.loss.code,
+          accountName: fxAccounts.loss.name,
           description: `زیان تسعیر ارز پرداختنی ${line.invoiceNumber} (${fxLabel})`,
           partyName: line.partyName,
           debit: line.lossIrr,
           credit: 0,
         });
         lineItems.push({
-          accountCode: FX_PAYABLE_ACCOUNT.code,
-          accountName: FX_PAYABLE_ACCOUNT.name,
+          accountCode: fxAccounts.payable.code,
+          accountName: fxAccounts.payable.name,
           description: `افزایش ریالی بدهی ارزی فاکتور ${line.invoiceNumber} (${fxLabel} · ${rateLabel})`,
           partyName: line.partyName,
           debit: 0,
@@ -390,16 +505,16 @@ export function buildFxRevaluationJournal(params: {
         });
       } else if (line.gainIrr > 0) {
         lineItems.push({
-          accountCode: FX_PAYABLE_ACCOUNT.code,
-          accountName: FX_PAYABLE_ACCOUNT.name,
+          accountCode: fxAccounts.payable.code,
+          accountName: fxAccounts.payable.name,
           description: `کاهش ریالی بدهی ارزی فاکتور ${line.invoiceNumber} (${fxLabel} · ${rateLabel})`,
           partyName: line.partyName,
           debit: line.gainIrr,
           credit: 0,
         });
         lineItems.push({
-          accountCode: FX_GAIN_ACCOUNT.code,
-          accountName: FX_GAIN_ACCOUNT.name,
+          accountCode: fxAccounts.gain.code,
+          accountName: fxAccounts.gain.name,
           description: `سود تسعیر ارز پرداختنی ${line.invoiceNumber} (${fxLabel})`,
           partyName: line.partyName,
           debit: 0,
@@ -422,10 +537,10 @@ export function buildFxRevaluationJournal(params: {
     );
   }
 
-  return {
+  const entry: JournalEntry = {
     id: `j-fxrev-${Date.now()}`,
     docNumber,
-    date,
+    date: validDate,
     voucherType: 'عمومی',
     description: `سند تسعیر خودکار دارایی‌ها و بدهی‌های ارزی پایان دوره سال مالی ${preview.fiscalYear} (استاندارد ۱۶)`,
     accountCode: lineItems[0].accountCode,
@@ -436,4 +551,18 @@ export function buildFxRevaluationJournal(params: {
     reference: preview.reference,
     lineItems,
   };
+
+  if (accounts && accounts.length > 0) {
+    const check = validateJournalForPosting({
+      entry,
+      accounts,
+      lockedPeriodUntilShamsi,
+      requirePartyDimensions,
+    });
+    if (!check.valid) {
+      throw new Error(check.errors.join(' | '));
+    }
+  }
+
+  return entry;
 }

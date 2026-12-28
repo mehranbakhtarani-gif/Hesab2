@@ -5,7 +5,7 @@ import {
   buildAssetLifecycleJournal,
   buildProductionCompletionJournal,
   buildStocktakingAdjustmentJournal,
-  computeLiveCenterRollupIrr,
+  computeLiveCenterRollupDetailed,
   computeProductionVariance,
   computeStocktakingVariance,
   generateNextCategoryCode,
@@ -795,21 +795,26 @@ export const MultiLevelCentersPanel: React.FC<SharedProps> = ({
 
       <div className="divide-y divide-light-outline-variant/60 text-[12px]">
         {filtered.map((n) => {
-          const rollup = computeLiveCenterRollupIrr(n.id, state.centers, journals);
+          const rollup = computeLiveCenterRollupDetailed(n.id, state.centers, journals);
           return (
             <div
               key={n.id}
               className="py-2.5 flex flex-wrap items-center justify-between gap-2"
               style={{ paddingInlineStart: `${(n.level - 1) * 24}px` }}
             >
-              <div>
-                <span className="font-mono text-[11px] text-light-on-surface-variant me-2">{n.code}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] text-light-on-surface-variant">{n.code}</span>
                 <span className={n.level === 1 ? 'font-bold' : n.level === 2 ? 'font-semibold' : ''}>{n.name}</span>
+                {rollup.unstructuredWarning && (
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                    اسناد بدون مرکز هزینه ساختاریافته
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-4 tabular-nums sensitive-money text-[11.5px]">
                 <span className="text-light-on-surface-variant">بودجه: {formatMoney(n.budgetIrr, currencyUnit, false)}</span>
                 <strong className={kind === 'income' ? 'text-emerald-700 dark:text-emerald-400' : ''}>
-                  جمع تجمیعی: {formatMoney(rollup, currencyUnit)}
+                  جمع تجمیعی: {formatMoney(rollup.totalIrr, currencyUnit)}
                 </strong>
               </div>
             </div>

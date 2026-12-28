@@ -91,7 +91,7 @@ test('buildTtmsSalaryTaxExport outputs UTF-8 BOM CSV with formula neutralization
     employees,
   });
 
-  assert.equal(ttms.filename, 'TTMS_SALARY_TAX_1404-09.csv');
+  assert.equal(ttms.filename, 'TTMS_SALARY_TAX_1404-09_SUMMARY.csv');
   assert.equal(ttms.content.startsWith('\uFEFF'), true);
   assert.equal(ttms.blockingErrors, 0);
   assert.equal(ttms.content.includes(`"'=HYPERLINK`), true);

@@ -263,12 +263,24 @@ test('buildInvoiceAutoJournal and buildReversalJournalEntry produce balanced com
 });
 
 test('computeFiscalYearClosing closes 6*/7* accounts into 50102 and balances opening voucher', () => {
+  assert.throws(
+    () =>
+      computeFiscalYearClosing({
+        journals: INITIAL_JOURNAL_ENTRIES,
+        company: DEFAULT_COMPANY_SETTINGS,
+        nextFiscalYear: '۱۴۰۵',
+        closingDocNumber: 'CLOSE-1404-9999',
+        openingDocNumber: 'OPEN-1405-0001',
+      }),
+    /پیش‌نویس/
+  );
   const closing = computeFiscalYearClosing({
     journals: INITIAL_JOURNAL_ENTRIES,
     company: DEFAULT_COMPANY_SETTINGS,
     nextFiscalYear: '۱۴۰۵',
     closingDocNumber: 'CLOSE-1404-9999',
     openingDocNumber: 'OPEN-1405-0001',
+    allowDraftsPending: true,
   });
   assert.ok(closing.summary.tempAccountsClosed > 0);
   assert.equal(closing.closingTempVoucher.debit, closing.closingTempVoucher.credit);

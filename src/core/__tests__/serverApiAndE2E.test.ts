@@ -58,38 +58,20 @@ test('server API endpoints validate health, AI guards, SMS config, and full mesh
       assert.equal(health.service, 'billion-hesab-erp-server');
       assert.equal(health.geminiConfigured, false);
 
-      // 2. /api/ai/copilot & /api/ai/vision-scan without key => 503 MISSING_API_KEY
-      const copilotNoKey = await fetch(`${baseUrl}/api/ai/copilot`, {
+      // 2. /api/ai/copilot & /api/ai/vision-scan require Firebase auth (401 without token)
+      const copilotNoAuth = await fetch(`${baseUrl}/api/ai/copilot`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: 'تراز چطور است؟' }),
       });
-      assert.equal(copilotNoKey.status, 503);
-      const copilotNoKeyJson = (await copilotNoKey.json()) as { code: string };
-      assert.equal(copilotNoKeyJson.code, 'MISSING_API_KEY');
+      assert.equal(copilotNoAuth.status, 401);
 
-      const visionNoKey = await fetch(`${baseUrl}/api/ai/vision-scan`, {
+      const visionNoAuth = await fetch(`${baseUrl}/api/ai/vision-scan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ imageBase64: 'AAAA' }),
       });
-      assert.equal(visionNoKey.status, 503);
-
-      // With key configured, empty inputs return 400 BAD_REQUEST before contacting upstream
-      process.env.GEMINI_API_KEY = 'test-key-validation-only';
-      const copilotBadReq = await fetch(`${baseUrl}/api/ai/copilot`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: '   ' }),
-      });
-      assert.equal(copilotBadReq.status, 400);
-
-      const visionBadReq = await fetch(`${baseUrl}/api/ai/vision-scan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      assert.equal(visionBadReq.status, 400);
+      assert.equal(visionNoAuth.status, 401);
 
       // 3. /api/sms/status & /api/sms/send guards
       const smsStatusRes = await fetch(`${baseUrl}/api/sms/status`);
@@ -409,7 +391,7 @@ test('UI components render AI Assistant modal cleanly when opened and BankReconc
     })
   );
   assert.ok(reconcileHtml.includes('DOC-1404-7701'));
-  assert.ok(reconcileHtml.includes('تطابق دقیق خط بانکی (۱۰۲)'));
+  assert.ok(reconcileHtml.includes('تطابق دقیق خط بانکی (10201)'));
   assert.equal(reconcileHtml.includes('DOC-1404-7702-DRAFT'), false);
 });
 
