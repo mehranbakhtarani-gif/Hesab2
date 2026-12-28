@@ -40,6 +40,7 @@ import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
 import { QuickPeekCard } from '../components/QuickPeekCard';
 import { HoverPreviewAnchor } from '../components/HoverPreviewCard';
+import { TactileCopyButton } from '../components/MotionPrimitives';
 import { AmountInput, EmptyState, getSmartDefault, setSmartDefault } from '../components/UiPrimitives';
 import {
   InvoiceCompareModal,
@@ -1370,18 +1371,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           checked={isSelected}
                           onChange={() => toggleSelectOne(inv.id)}
                         />
-                        <button
-                          type="button"
-                          onClick={() => setInspectedInvoice(inv)}
-                          className="text-right min-w-0 cursor-pointer"
-                        >
-                          <div className="font-mono text-[12.5px] font-bold text-light-tertiary dark:text-dark-tertiary truncate" dir="ltr">
-                            {inv.invoiceNumber}
+                        <div className="min-w-0 flex flex-col items-start gap-0.5">
+                          <div className="flex items-center gap-1.5 max-w-full">
+                            <button
+                              type="button"
+                              onClick={() => setInspectedInvoice(inv)}
+                              className="font-mono text-[12.5px] font-bold text-light-tertiary dark:text-dark-tertiary truncate cursor-pointer hover:underline"
+                              dir="ltr"
+                            >
+                              {inv.invoiceNumber}
+                            </button>
+                            <TactileCopyButton value={inv.invoiceNumber} label="کپی شماره فاکتور" compact />
                           </div>
                           <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                             {INVOICE_TYPE_LABELS[inv.invoiceType]} · {inv.date}
                           </div>
-                        </button>
+                        </div>
                       </div>
                       <span
                         className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
@@ -1584,18 +1589,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           </div>
                         }
                       >
-                        <button
-                          type="button"
-                          onClick={() => setInspectedInvoice(inv)}
-                          className="text-right cursor-pointer group"
-                        >
-                          <div className="font-mono font-bold text-light-tertiary dark:text-dark-tertiary group-hover:underline" dir="ltr">
-                            {inv.invoiceNumber}
+                        <div className="text-right">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setInspectedInvoice(inv)}
+                              className="font-mono font-bold text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
+                              dir="ltr"
+                            >
+                              {inv.invoiceNumber}
+                            </button>
+                            <TactileCopyButton value={inv.invoiceNumber} label="کپی شماره فاکتور" compact />
                           </div>
                           <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                             {INVOICE_TYPE_LABELS[inv.invoiceType]}
                           </div>
-                        </button>
+                        </div>
                       </HoverPreviewAnchor>
                     </td>
                     <td className="py-2.5 px-2">

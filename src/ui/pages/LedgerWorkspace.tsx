@@ -24,6 +24,7 @@ import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
 import { AmountInput, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
 import { QuickPeekCard } from '../components/QuickPeekCard';
+import { TactileCopyButton } from '../components/MotionPrimitives';
 
 interface LedgerWorkspaceProps {
   journals: JournalEntry[];
@@ -668,19 +669,23 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               return (
                 <div key={j.id} className="bh-mobile-card">
                   <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(isExpanded ? null : j.id)}
-                      className="text-right min-w-0 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-1.5 font-mono text-[12.5px] font-bold text-light-tertiary dark:text-dark-tertiary" dir="ltr">
-                        <span>{j.docNumber}</span>
-                        <Icon name={isExpanded ? 'expand_less' : 'expand_more'} className="w-[15px] h-[15px]" aria-hidden="true" />
+                    <div className="text-right min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId(isExpanded ? null : j.id)}
+                          className="inline-flex items-center gap-1 font-mono text-[12.5px] font-bold text-light-tertiary dark:text-dark-tertiary cursor-pointer"
+                          dir="ltr"
+                        >
+                          <span>{j.docNumber}</span>
+                          <Icon name={isExpanded ? 'expand_less' : 'expand_more'} className="w-[15px] h-[15px]" aria-hidden="true" />
+                        </button>
+                        <TactileCopyButton value={j.docNumber} label="کپی شماره سند" compact />
                       </div>
                       <div className="text-[11px] text-light-on-surface-variant">
                         {j.date} · {j.voucherType ?? 'عمومی'}{j.costCenter ? ` · ${j.costCenter}` : ''}
                       </div>
-                    </button>
+                    </div>
                     <span
                       className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                         j.status === 'قطعی'
@@ -781,19 +786,22 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                       }`}
                     >
                       <td className="py-2.5 px-2 font-mono font-semibold bh-sticky-col-start" dir="ltr">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : j.id)}
-                          className="inline-flex items-center gap-1 text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
-                        >
-                          <Icon name={isExpanded ? 'expand_less' : 'expand_more'} className="w-[14px] h-[14px]" aria-hidden="true" />
-                          {j.docNumber}
-                          {j.lineItems && j.lineItems.length > 2 && (
-                            <span className="ms-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">
-                              {toPersianDigits(j.lineItems.length)} آرتیکل
-                            </span>
-                          )}
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(isExpanded ? null : j.id)}
+                            className="inline-flex items-center gap-1 text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
+                          >
+                            <Icon name={isExpanded ? 'expand_less' : 'expand_more'} className="w-[14px] h-[14px]" aria-hidden="true" />
+                            {j.docNumber}
+                            {j.lineItems && j.lineItems.length > 2 && (
+                              <span className="ms-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">
+                                {toPersianDigits(j.lineItems.length)} آرتیکل
+                              </span>
+                            )}
+                          </button>
+                          <TactileCopyButton value={j.docNumber} label="کپی شماره سند" compact />
+                        </div>
                       </td>
                       {colPrefs.date !== false && <td className="py-2.5 px-2 tabular-nums">{j.date}</td>}
                       {colPrefs.voucherType !== false && (

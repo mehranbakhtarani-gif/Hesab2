@@ -134,8 +134,8 @@ export const WorkspaceTabsBar: React.FC<WorkspaceTabsBarProps> = ({
             }}
             className={`group shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-2.5 h-8 text-[11.5px] font-semibold cursor-pointer transition-all select-none ${
               isActive
-                ? 'bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/95 border-light-primary/45 text-light-primary dark:text-dark-primary shadow-sm'
-                : 'bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-lowest/45 border-light-outline-variant/65 dark:border-dark-outline-variant/65 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-lowest/75 dark:hover:bg-dark-surface-container/75'
+                ? 'bg-light-surface-container-lowest/96 dark:bg-dark-surface-container/96 border-light-primary/55 text-light-primary dark:text-dark-primary shadow-sm'
+                : 'bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/84 border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-lowest/95 dark:hover:bg-dark-surface-container/95 shadow-xs'
             }`}
           >
             <Icon name={customIcons[item.tab] || meta.icon} className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />

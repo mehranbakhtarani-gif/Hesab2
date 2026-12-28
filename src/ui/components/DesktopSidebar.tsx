@@ -199,7 +199,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   return (
     <div
-      style={pinned ? { width: `${layoutPrefs.navWidthPx}px` } : undefined}
+      style={pinned ? { width: `var(--bh-sidebar-width, ${layoutPrefs.navWidthPx}px)` } : undefined}
       className={`hidden lg:block lg:self-stretch shrink-0 no-print relative transition-[width] duration-250 ease-out ${
         !pinned && hovered ? 'z-[45]' : 'z-30'
       } ${pinned ? '' : 'w-[60px]'}`}
@@ -207,7 +207,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       <aside
         aria-label="نوار کشویی ماژول‌های بیلیون حساب"
         style={{
-          ...(isExpanded ? { width: `${layoutPrefs.navWidthPx}px` } : {}),
+          ...(isExpanded ? { width: `var(--bh-sidebar-width, ${layoutPrefs.navWidthPx}px)` } : {}),
           top: 'calc(var(--bh-header-height, 56px) + var(--bh-header-top-gap, 0px) + var(--bh-header-bottom-gap, 10px) + 6px)',
           maxHeight:
             'calc(100vh - var(--bh-header-height, 56px) - var(--bh-header-top-gap, 0px) - var(--bh-header-bottom-gap, 10px) - 22px)',

@@ -8,6 +8,7 @@ import { OverviewWorkspace } from './pages/OverviewWorkspace';
 import { FloatingBottomActions } from './components/FloatingBottomActions';
 import { WorkspaceLoader } from './components/WorkspaceLoader';
 import { WorkspaceTabsBar } from './components/WorkspaceTabsBar';
+import { SmartFloatingDock } from './components/SmartFloatingDock';
 import { ActionReceiptCard, type ActionReceiptPayload } from './components/ActionReceiptCard';
 import {
   KeyboardChordHintBar,
@@ -453,6 +454,9 @@ export default function AuthenticatedAppShell({
   const [spotlightTourOpen, setSpotlightTourOpen] = useState(false);
   const [autoDayNight, setAutoDayNight] = useState<boolean>(() => loadUiLayoutPrefs().autoDayNight);
   const [showRatesTicker, setShowRatesTicker] = useState<boolean>(() => loadUiLayoutPrefs().showRatesTicker);
+  const [showFloatingDock, setShowFloatingDock] = useState<boolean>(
+    () => loadUiLayoutPrefs().showFloatingActionDock !== false
+  );
   const [actionReceipt, setActionReceipt] = useState<ActionReceiptPayload | null>(null);
 
   const prevActiveTabRef = useRef(activeTab);
@@ -489,6 +493,7 @@ export default function AuthenticatedAppShell({
       applyCustomUiTokens(latest);
       setAutoDayNight(latest.autoDayNight);
       setShowRatesTicker(latest.showRatesTicker);
+      setShowFloatingDock(latest.showFloatingActionDock !== false);
     };
     window.addEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChange);
     return () => window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChange);
@@ -1108,7 +1113,7 @@ export default function AuthenticatedAppShell({
           paddingBottom:
             'calc(var(--bh-dock-height, 54px) + var(--bh-dock-bottom-gap, 10px) + 2.5rem + env(safe-area-inset-bottom, 0px))',
         }}
-        className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : ''} md:pb-24 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}
+        className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : ''} md:pb-24 ${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-content-max-w,1600px)]'} w-full mx-auto min-w-0 no-print`}
       >
         {/* Optional Live Currency & Gold Rate Ticker Ribbon */}
         {!zenTableMode && showRatesTicker && (
@@ -3569,6 +3574,27 @@ export default function AuthenticatedAppShell({
 
       </Suspense>
 
+      {!zenTableMode && showFloatingDock && (
+        <SmartFloatingDock
+          onQuickInvoice={() => {
+            handleSelectTab('invoices');
+            setInvoiceComposerTypeSignal('sale');
+            setInvoiceComposerSignal((s) => s + 1);
+          }}
+          onQuickCashflow={() => setQuickCashflowOpen(true)}
+          onNewJournal={() => setNewJournalModalOpen(true)}
+          onQuickSearch={() => {
+            recordUserBehaviorEvent('search_action');
+            setQuickSearchOpen(true);
+          }}
+          onOpenCalculator={() => setCalculatorOpen((v) => !v)}
+          onOpenAi={() => setAiAssistantOpen((v) => !v)}
+          onOpenCustomizeStudio={() => {
+            recordUserBehaviorEvent('customize_ui');
+            setCustomizeStudioOpen(true);
+          }}
+        />
+      )}
       <SpotlightTourOverlay
         open={spotlightTourOpen}
         onClose={() => setSpotlightTourOpen(false)}

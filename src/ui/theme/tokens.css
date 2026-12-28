@@ -252,9 +252,7 @@ html[dir="rtl"] body {
   }
 
   .glass-bento-inner {
-    backdrop-filter: blur(calc(var(--bh-glass-blur, 4px) * 0.75)) saturate(108%);
-    -webkit-backdrop-filter: blur(calc(var(--bh-glass-blur, 4px) * 0.75)) saturate(108%);
-    border-color: rgba(15, 23, 42, 0.12);
+    border-color: rgba(15, 23, 42, 0.14);
     box-shadow: none;
   }
 
@@ -516,7 +514,7 @@ html.high-contrast .bh-search-bar {
   line-height: 1.25;
 }
 
-/* Day / Night / Aura Background Image Switching */
+/* Day / Night / Aura Background Image Switching & Scene Modes */
 .warehouse-day-img {
   display: block;
 }
@@ -536,6 +534,53 @@ html.dark .warehouse-bg-scrim {
 }
 html.aura .warehouse-bg-scrim {
   background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.16) 0%, rgba(15, 23, 42, 0.42) 62%, rgba(9, 13, 28, 0.62) 100%);
+}
+
+.bh-bg-stage {
+  background-color: var(--color-light-background);
+}
+html.dark .bh-bg-stage {
+  background-color: var(--color-dark-background);
+}
+html.aura .bh-bg-stage {
+  background: radial-gradient(circle at 50% 25%, #161d3a 0%, #090d1e 100%);
+}
+
+.bh-bg-photo {
+  opacity: var(--bh-bg-opacity, 1);
+  filter: blur(var(--bh-bg-blur, 0px));
+  transform: scale(1.025);
+  transform-origin: center;
+  transition: opacity 260ms ease, filter 260ms ease;
+}
+
+html[data-bg-scene="aurora-canvas"] .bh-bg-stage .warehouse-day-img,
+html[data-bg-scene="aurora-canvas"] .bh-bg-stage .warehouse-night-img,
+html[data-bg-scene="aurora-canvas"] .bh-bg-stage .warehouse-bg-scrim,
+html[data-bg-scene="studio-clean"] .bh-bg-stage .warehouse-day-img,
+html[data-bg-scene="studio-clean"] .bh-bg-stage .warehouse-night-img,
+html[data-bg-scene="studio-clean"] .bh-bg-stage .warehouse-bg-scrim {
+  display: none !important;
+}
+
+html[data-bg-scene="aurora-canvas"] .bh-bg-stage {
+  background: linear-gradient(145deg, #eef2f8 0%, #e1eaf6 52%, #dce8f2 100%);
+}
+html.dark[data-bg-scene="aurora-canvas"] .bh-bg-stage {
+  background: linear-gradient(145deg, #0b1120 0%, #111c33 52%, #0d192e 100%);
+}
+html.aura[data-bg-scene="aurora-canvas"] .bh-bg-stage {
+  background: linear-gradient(145deg, #0c1026 0%, #161f47 50%, #0d1636 100%);
+}
+
+html[data-bg-scene="studio-clean"] .bh-bg-stage {
+  background: #f1f5f9;
+}
+html.dark[data-bg-scene="studio-clean"] .bh-bg-stage {
+  background: #0b1120;
+}
+html.aura[data-bg-scene="studio-clean"] .bh-bg-stage {
+  background: #0c1024;
 }
 
 @keyframes livePulseSuccess {
@@ -871,19 +916,11 @@ html[data-motion="full"] .bh-viewport-popover > *:nth-child(6) { animation-delay
   will-change: transform, opacity;
 }
 
-/* Elevate cards/containers that currently host an open dropdown so popups never hide behind sibling cards */
+/* Elevate containers that directly host an open popover so popups stay above siblings */
 .relative:has(> .absolute.z-50),
 .relative:has(> .absolute.z-40),
-.relative:has(> .absolute.z-30),
 .relative:has(> .absolute.z-\[60\]),
 .relative:has(> .absolute.z-\[90\]) {
-  z-index: 45;
-}
-
-.glass-bento:has(.absolute.z-30),
-.glass-bento:has(.absolute.z-40),
-.glass-bento:has(.absolute.z-50),
-.glass-bento:has(.absolute.z-\[60\]) {
   z-index: 45;
 }
 
@@ -996,90 +1033,165 @@ html.aura:not(.high-contrast) .glass-bento-inner {
   background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) clamp(26%, calc(var(--bh-glass-opacity, 18%) + 20%), 96%), transparent);
   box-shadow: none;
 }
-html:not(.high-contrast) .glass-bento-callout {
-  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) clamp(22%, calc(var(--bh-glass-opacity, 18%) + 6%), 92%), transparent);
+html:not(.high-contrast) .glass-bento-callout:not(button):not(a):not([role="button"]) {
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) clamp(26%, calc(var(--bh-glass-opacity, 18%) + 10%), 94%), transparent);
   box-shadow: none;
 }
-html.dark:not(.high-contrast) .glass-bento-callout,
-html.aura:not(.high-contrast) .glass-bento-callout {
-  background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) clamp(24%, calc(var(--bh-glass-opacity, 18%) + 8%), 92%), transparent);
+html.dark:not(.high-contrast) .glass-bento-callout:not(button):not(a):not([role="button"]),
+html.aura:not(.high-contrast) .glass-bento-callout:not(button):not(a):not([role="button"]) {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) clamp(28%, calc(var(--bh-glass-opacity, 18%) + 12%), 94%), transparent);
   box-shadow: none;
 }
 
-/* Crisp legibility & contrast for glass buttons inside transparent bento cards and toolbars */
+/* Crisp legibility, high-contrast frosted separation & zero nested backdrop-filter GPU lag */
+.bh-quick-action-pill {
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 3px 10px -4px rgba(15, 23, 42, 0.18),
+    0 1px 2px rgba(15, 23, 42, 0.08);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 150ms ease;
+}
+.bh-quick-action-pill:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 14px -4px rgba(15, 23, 42, 0.22);
+}
+html.dark .bh-quick-action-pill,
+html.aura .bh-quick-action-pill {
+  background-color: color-mix(in srgb, var(--color-dark-surface-container) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 12px -4px rgba(2, 6, 23, 0.55);
+}
+html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-quick-action-pill {
+  background-color: rgba(253, 249, 241, 0.95);
+}
+html.dark[data-atmosphere="oled"] .bh-quick-action-pill,
+html.aura[data-atmosphere="oled"] .bh-quick-action-pill {
+  background-color: rgba(18, 20, 29, 0.94);
+}
+
 html:not(.high-contrast) :is(
   button.glass-bento-inner,
+  button.glass-bento-callout,
   a.glass-bento-inner,
+  a.glass-bento-callout,
   [role="button"].glass-bento-inner,
+  [role="button"].glass-bento-callout,
   .glass-bento button.glass-bento-inner,
   .bh-glass-btn,
-  .glass-bento button[class*="bg-light-surface-container"]:not(.bh-tab-chip),
-  .glass-bento button[class*="bg-white/"]:not(.bh-tab-chip)
+  .bh-header-pill-btn,
+  main button[class*="bg-light-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-light-primary"]),
+  main button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-light-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-light-primary"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"])
 ) {
-  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent);
-  backdrop-filter: blur(8px) saturate(135%);
-  -webkit-backdrop-filter: blur(8px) saturate(135%);
-  border-color: rgba(15, 23, 42, 0.24);
+  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 94%, transparent);
+  border-color: rgba(15, 23, 42, 0.28);
   color: #0F172A;
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 3px 10px -3px rgba(15, 23, 42, 0.16),
+    0 1px 2px rgba(15, 23, 42, 0.08);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 html:not(.high-contrast) :is(
   button.glass-bento-inner,
+  button.glass-bento-callout,
   a.glass-bento-inner,
+  a.glass-bento-callout,
   [role="button"].glass-bento-inner,
+  [role="button"].glass-bento-callout,
   .glass-bento button.glass-bento-inner,
   .bh-glass-btn,
-  .glass-bento button[class*="bg-light-surface-container"]:not(.bh-tab-chip),
-  .glass-bento button[class*="bg-white/"]:not(.bh-tab-chip)
+  .bh-header-pill-btn,
+  main button[class*="bg-light-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-light-primary"]),
+  main button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-light-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-light-primary"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"])
 ):hover {
-  background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 94%, transparent);
-  border-color: color-mix(in srgb, var(--accent-primary) 55%, rgba(15, 23, 42, 0.3));
+  background-color: #FFFFFF;
+  border-color: color-mix(in srgb, var(--accent-primary) 65%, rgba(15, 23, 42, 0.36));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 6px 14px -4px rgba(15, 23, 42, 0.22);
 }
 html.dark:not(.high-contrast) :is(
   button.glass-bento-inner,
+  button.glass-bento-callout,
   a.glass-bento-inner,
+  a.glass-bento-callout,
   [role="button"].glass-bento-inner,
+  [role="button"].glass-bento-callout,
   .glass-bento button.glass-bento-inner,
   .bh-glass-btn,
-  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+  .bh-header-pill-btn,
+  main button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  main button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"])
 ),
 html.aura:not(.high-contrast) :is(
   button.glass-bento-inner,
+  button.glass-bento-callout,
   a.glass-bento-inner,
+  a.glass-bento-callout,
   [role="button"].glass-bento-inner,
+  [role="button"].glass-bento-callout,
   .glass-bento button.glass-bento-inner,
   .bh-glass-btn,
-  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+  .bh-header-pill-btn,
+  main button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  main button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"])
 ) {
-  background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 84%, transparent);
-  backdrop-filter: blur(8px) saturate(135%);
-  -webkit-backdrop-filter: blur(8px) saturate(135%);
-  border-color: rgba(226, 232, 240, 0.28);
+  background-color: color-mix(in srgb, var(--color-dark-surface-container) 94%, transparent);
+  border-color: rgba(226, 232, 240, 0.36);
   color: #F8FAFC;
   font-weight: 600;
-  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.34);
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 12px -3px rgba(2, 6, 23, 0.56);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 html.dark:not(.high-contrast) :is(
   button.glass-bento-inner,
+  button.glass-bento-callout,
   a.glass-bento-inner,
+  a.glass-bento-callout,
   [role="button"].glass-bento-inner,
+  [role="button"].glass-bento-callout,
   .glass-bento button.glass-bento-inner,
   .bh-glass-btn,
-  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+  .bh-header-pill-btn,
+  main button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  main button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"])
 ):hover,
 html.aura:not(.high-contrast) :is(
   button.glass-bento-inner,
+  button.glass-bento-callout,
   a.glass-bento-inner,
+  a.glass-bento-callout,
   [role="button"].glass-bento-inner,
+  [role="button"].glass-bento-callout,
   .glass-bento button.glass-bento-inner,
   .bh-glass-btn,
-  .glass-bento button[class*="bg-dark-surface-container"]:not(.bh-tab-chip)
+  .bh-header-pill-btn,
+  main button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  main button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-dark-surface-container"]:not(.bh-tab-chip):not([role="tab"]):not([class*="bg-dark-primary"]),
+  [role="dialog"]:not(.bh-floating-widget) button[class*="bg-white/"]:not(.bh-tab-chip):not([role="tab"])
 ):hover {
-  background-color: color-mix(in srgb, var(--color-dark-surface-container-high) 94%, transparent);
-  border-color: color-mix(in srgb, var(--accent-primary) 65%, rgba(226, 232, 240, 0.38));
+  background-color: var(--color-dark-surface-container-high);
+  border-color: color-mix(in srgb, var(--accent-primary) 72%, rgba(226, 232, 240, 0.52));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 16px -4px rgba(2, 6, 23, 0.66);
 }
 
 /* Prominent, immediately discoverable close buttons across every modal, drawer, and sheet */
@@ -1235,6 +1347,15 @@ html.aura .bh-recessed-well {
   }
 }
 
+/* Guarantee smooth rounded corners on any recessed form input/select lacking rounded-xl/2xl/3xl/full */
+:is(main, [role="dialog"]):not(.bh-luxury-login) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
+  select:not(.bh-no-recessed),
+  textarea:not(.bh-no-recessed)
+):not([class*="rounded-full"]):not([class*="rounded-xl"]):not([class*="rounded-2xl"]):not([class*="rounded-3xl"]):not([class*="rounded-["]) {
+  border-radius: 0.75rem !important;
+}
+
 .bh-luxury-login .lux-input,
 .bh-luxury-login .lux-input:focus,
 .bh-ice-composer .bh-ice-input,
@@ -1245,7 +1366,7 @@ html.aura .bh-recessed-well {
   box-shadow: none !important;
 }
 
-html:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
@@ -1258,7 +1379,7 @@ html:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-
     inset 0 -1px 0 rgba(255, 255, 255, 0.72);
   transition: border-color 150ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
-html:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
@@ -1271,12 +1392,12 @@ html:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-
     0 0 0 2.5px color-mix(in srgb, var(--accent-primary, #B50C08) 15%, transparent);
 }
 
-html.dark:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html.dark:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
 ),
-html.aura:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html.aura:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
@@ -1289,12 +1410,12 @@ html.aura:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not
     inset 0 1px 2px rgba(2, 6, 23, 0.74),
     inset 0 -1px 0 rgba(226, 232, 240, 0.07);
 }
-html.dark:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html.dark:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
 ):focus,
-html.aura:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html.aura:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
@@ -1306,7 +1427,7 @@ html.aura:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not
     0 0 0 2.5px color-mix(in srgb, var(--accent-primary, #6366F1) 20%, transparent);
 }
 
-html[data-atmosphere="paper"]:not(.dark):not(.aura):not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html[data-atmosphere="paper"]:not(.dark):not(.aura):not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
@@ -1318,12 +1439,12 @@ html[data-atmosphere="paper"]:not(.dark):not(.aura):not(.high-contrast) :is(main
     inset 0 1px 1.5px rgba(92, 64, 32, 0.085),
     inset 0 -1px 0 rgba(255, 252, 244, 0.85);
 }
-html.dark[data-atmosphere="oled"]:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html.dark[data-atmosphere="oled"]:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
 ),
-html.aura[data-atmosphere="oled"]:not(.high-contrast) :is(main:not(.bh-luxury-login *), .glass-bento:not(.bh-luxury-login *), [role="dialog"]:not(.bh-luxury-login):not(.bh-luxury-login *)) :is(
+html.aura[data-atmosphere="oled"]:not(.high-contrast) :is(main, [role="dialog"]):not(.bh-luxury-login) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not(.bh-search-input):not(.lux-input):not(.bh-ice-input):not(.bh-no-recessed),
   select:not(.bh-no-recessed),
   textarea:not(.bh-no-recessed)
@@ -2920,16 +3041,22 @@ html.aura:not(.high-contrast):not(.render-performance) .glass-bento:not(.bh-open
 }
 
 .bh-stagger-1 {
-  animation: bhViewEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) 25ms both;
+  animation: bhViewEnter 280ms cubic-bezier(0.22, 1.24, 0.36, 1) 24ms both;
 }
 .bh-stagger-2 {
-  animation: bhViewEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) 65ms both;
+  animation: bhViewEnter 280ms cubic-bezier(0.22, 1.24, 0.36, 1) 56ms both;
 }
 .bh-stagger-3 {
-  animation: bhViewEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) 105ms both;
+  animation: bhViewEnter 280ms cubic-bezier(0.22, 1.24, 0.36, 1) 88ms both;
 }
 .bh-stagger-4 {
-  animation: bhViewEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) 145ms both;
+  animation: bhViewEnter 280ms cubic-bezier(0.22, 1.24, 0.36, 1) 120ms both;
+}
+.bh-stagger-5 {
+  animation: bhViewEnter 280ms cubic-bezier(0.22, 1.24, 0.36, 1) 152ms both;
+}
+.bh-stagger-6 {
+  animation: bhViewEnter 280ms cubic-bezier(0.22, 1.24, 0.36, 1) 184ms both;
 }
 
 /* AI-Studio-style Frosted Ice Composer & Search Spotlight */
@@ -2976,15 +3103,51 @@ html.aura:not(.high-contrast):not(.render-performance) .glass-bento:not(.bh-open
   z-index: 1;
 }
 
-/* 3D Glass Hover Tilt on Desktop Bento Cards (no overflow clip so popovers stay safe) */
+/* 3D Glass Hover Tilt + Cursor Spotlight Perimeter Glow on Desktop Bento Cards (no overflow clip) */
 @media (hover: hover) and (pointer: fine) {
   html[data-motion="full"] .bh-tilt-card {
+    position: relative;
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 220ms ease;
     transform: perspective(1200px) rotateX(var(--bh-rx, 0deg)) rotateY(var(--bh-ry, 0deg));
+  }
+  html[data-motion="full"] .bh-tilt-card:hover::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    z-index: 2;
+    opacity: var(--bh-spot-active, 0);
+    background: radial-gradient(
+      240px circle at var(--bh-px, 50%) var(--bh-py, 50%),
+      color-mix(in srgb, var(--accent-primary, #4F46E5) 68%, #38BDF8 32%),
+      rgba(56, 189, 248, 0.25) 45%,
+      transparent 75%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    transition: opacity 200ms ease;
   }
   html[data-motion="full"] .bh-tilt-card:hover {
     border-color: color-mix(in srgb, var(--accent-primary, #B50C08) 38%, rgba(148, 163, 184, 0.38));
   }
+}
+
+@keyframes bhDockItemsEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.bh-dock-items-enter {
+  animation: bhDockItemsEnter 240ms cubic-bezier(0.22, 1.24, 0.36, 1) both;
 }
 
 /* Confirmation Halo Spark around ActionReceipt checkmark */
@@ -3148,13 +3311,15 @@ html.aura .bh-pro-row:hover {
   transform: scale(0.985) translate3d(0, 0, 0);
 }
 
-/* Smooth reduced-motion fallback for new keyframes */
 @media (prefers-reduced-motion: reduce) {
   .bh-view-enter,
   .bh-stagger-1,
   .bh-stagger-2,
   .bh-stagger-3,
   .bh-stagger-4,
+  .bh-stagger-5,
+  .bh-stagger-6,
+  .bh-dock-items-enter,
   .bh-drawer-in,
   .bh-dialog-pop,
   .bh-bottom-sheet,
@@ -3177,7 +3342,9 @@ html[data-motion="off"] *::after {
 html[data-motion="subtle"] .bh-stagger-1,
 html[data-motion="subtle"] .bh-stagger-2,
 html[data-motion="subtle"] .bh-stagger-3,
-html[data-motion="subtle"] .bh-stagger-4 {
+html[data-motion="subtle"] .bh-stagger-4,
+html[data-motion="subtle"] .bh-stagger-5,
+html[data-motion="subtle"] .bh-stagger-6 {
   animation-duration: 140ms !important;
   animation-delay: 0ms !important;
 }
@@ -3190,93 +3357,229 @@ html[data-motion="subtle"] .bh-card-interactive:hover {
 
 /* =====================================================================
    Ambient Adaptive Atmospheres (paper / oled / calm-aurora / ocean-mist)
-   Harmonized safely across light, dark, and aura themes on all viewports
+   Rendered directly on .bh-atmosphere-layer inside BackgroundScene so washes
+   & living aurora orbs remain clearly visible across light, dark, and aura!
    ===================================================================== */
+@keyframes bhAuroraOrbDriftOne {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(38px, 24px, 0) scale(1.08);
+  }
+}
+@keyframes bhAuroraOrbDriftTwo {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-34px, -22px, 0) scale(1.1);
+  }
+}
+
+.bh-atmosphere-layer {
+  transition: background 320ms ease, opacity 280ms ease;
+}
+
+.bh-aurora-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(56px);
+  opacity: 0.48;
+  will-change: transform;
+}
+.bh-aurora-orb-1 {
+  width: min(52vw, 480px);
+  height: min(52vw, 480px);
+  top: -8%;
+  inset-inline-start: -6%;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.24) 0%, transparent 70%);
+  animation: bhAuroraOrbDriftOne 18s ease-in-out infinite;
+}
+.bh-aurora-orb-2 {
+  width: min(48vw, 440px);
+  height: min(48vw, 440px);
+  bottom: -10%;
+  inset-inline-end: -6%;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.2) 0%, transparent 70%);
+  animation: bhAuroraOrbDriftTwo 22s ease-in-out infinite;
+}
+
+html.dark .bh-aurora-orb-1,
+html.aura .bh-aurora-orb-1 {
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.34) 0%, transparent 70%);
+}
+html.dark .bh-aurora-orb-2,
+html.aura .bh-aurora-orb-2 {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.26) 0%, transparent 70%);
+}
+
+html[data-ambient-orbs="false"] .bh-aurora-orb,
+html[data-motion="off"] .bh-aurora-orb {
+  display: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bh-aurora-orb {
+    animation: none !important;
+  }
+}
+
+/* 1. Paper (Warm cream in Light, Cozy Espresso Slate in Dark/Aura) */
 html[data-atmosphere="paper"]:not(.dark):not(.aura) body {
-  background-color: #f6f1e7;
+  background-color: #f6efe0;
+}
+html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-atmosphere-layer {
+  background:
+    radial-gradient(75% 60% at 15% 15%, rgba(245, 158, 11, 0.17), transparent 72%),
+    linear-gradient(180deg, rgba(252, 245, 230, 0.44) 0%, rgba(246, 235, 212, 0.56) 100%);
+}
+html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-aurora-orb-1 {
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, transparent 70%);
+}
+html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-aurora-orb-2 {
+  background: radial-gradient(circle, rgba(217, 119, 6, 0.2) 0%, transparent 70%);
 }
 html[data-atmosphere="paper"]:not(.dark):not(.aura) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
-  background-color: rgba(252, 248, 239, 0.72) !important;
-  border-color: rgba(168, 144, 108, 0.28) !important;
+  background-color: rgba(252, 247, 236, 0.78) !important;
+  border-color: rgba(168, 140, 98, 0.3) !important;
 }
 html[data-atmosphere="paper"]:not(.dark):not(.aura) .glass-bento-inner,
 html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-mobile-card {
-  background-color: rgba(254, 251, 244, 0.82) !important;
-  border-color: rgba(168, 144, 108, 0.26) !important;
+  background-color: rgba(254, 250, 241, 0.86) !important;
+  border-color: rgba(168, 140, 98, 0.28) !important;
 }
 html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-header-scrolled {
-  background-color: rgba(249, 244, 233, 0.88) !important;
-  border-bottom-color: rgba(168, 144, 108, 0.28) !important;
+  background-color: rgba(249, 242, 228, 0.9) !important;
+  border-bottom-color: rgba(168, 140, 98, 0.3) !important;
 }
 html[data-atmosphere="paper"]:not(.dark):not(.aura) .bh-bottom-dock {
-  background-color: rgba(252, 248, 239, 0.9) !important;
-  border-color: rgba(168, 144, 108, 0.3) !important;
+  background-color: rgba(252, 247, 236, 0.92) !important;
+  border-color: rgba(168, 140, 98, 0.34) !important;
 }
 
-/* OLED pitch-black strictly scoped to dark & aura modes (never breaks light mode text) */
+html.dark[data-atmosphere="paper"] .bh-atmosphere-layer,
+html.aura[data-atmosphere="paper"] .bh-atmosphere-layer {
+  background:
+    radial-gradient(70% 55% at 20% 18%, rgba(217, 119, 6, 0.16), transparent 72%),
+    linear-gradient(180deg, rgba(28, 22, 16, 0.42) 0%, rgba(18, 14, 10, 0.56) 100%);
+}
+html.dark[data-atmosphere="paper"] .bh-aurora-orb-1,
+html.aura[data-atmosphere="paper"] .bh-aurora-orb-1 {
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.24) 0%, transparent 70%);
+}
+html.dark[data-atmosphere="paper"] .bh-aurora-orb-2,
+html.aura[data-atmosphere="paper"] .bh-aurora-orb-2 {
+  background: radial-gradient(circle, rgba(180, 83, 9, 0.22) 0%, transparent 70%);
+}
+html.dark[data-atmosphere="paper"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock),
+html.aura[data-atmosphere="paper"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  background-color: rgba(31, 25, 20, 0.78) !important;
+  border-color: rgba(217, 167, 104, 0.22) !important;
+}
+
+/* 2. OLED High Contrast (Pitch-black in Dark/Aura, Crisp Contrast Frame in Light) */
 html.dark[data-atmosphere="oled"] body,
 html.aura[data-atmosphere="oled"] body {
-  background-color: #030305;
+  background-color: #020305;
+}
+html.dark[data-atmosphere="oled"] .bh-atmosphere-layer,
+html.aura[data-atmosphere="oled"] .bh-atmosphere-layer {
+  background: rgba(2, 3, 6, 0.62);
+}
+html.dark[data-atmosphere="oled"] .bh-aurora-orb-1,
+html.aura[data-atmosphere="oled"] .bh-aurora-orb-1 {
+  opacity: 0.22;
+}
+html.dark[data-atmosphere="oled"] .bh-aurora-orb-2,
+html.aura[data-atmosphere="oled"] .bh-aurora-orb-2 {
+  opacity: 0.18;
 }
 html.dark[data-atmosphere="oled"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock),
 html.aura[data-atmosphere="oled"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
-  background-color: rgba(9, 9, 13, 0.86) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(7, 8, 12, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
 }
 html.dark[data-atmosphere="oled"] .glass-bento-inner,
 html.aura[data-atmosphere="oled"] .glass-bento-inner,
 html.dark[data-atmosphere="oled"] .bh-mobile-card,
 html.aura[data-atmosphere="oled"] .bh-mobile-card {
-  background-color: rgba(16, 16, 22, 0.88) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(14, 15, 22, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
 }
 html.dark[data-atmosphere="oled"] .bh-header-scrolled,
 html.aura[data-atmosphere="oled"] .bh-header-scrolled {
-  background-color: rgba(5, 5, 8, 0.92) !important;
-  border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(4, 5, 8, 0.94) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.14) !important;
 }
 html.dark[data-atmosphere="oled"] .bh-bottom-dock,
 html.aura[data-atmosphere="oled"] .bh-bottom-dock {
-  background-color: rgba(10, 10, 15, 0.92) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
+  background-color: rgba(8, 9, 14, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+html[data-atmosphere="oled"]:not(.dark):not(.aura) .bh-atmosphere-layer {
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.25) 0%, rgba(226, 232, 240, 0.38) 100%);
+}
+html[data-atmosphere="oled"]:not(.dark):not(.aura) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.26) !important;
 }
 
-/* Calm Aurora — balanced glow for both light and dark/aura */
-html[data-atmosphere="calm-aurora"] body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
+/* 3. Calm Aurora (Luminous Indigo + Emerald Glow in Light, Dark, and Aura) */
+html[data-atmosphere="calm-aurora"] .bh-atmosphere-layer {
   background:
-    radial-gradient(60% 45% at 15% 10%, rgba(99, 102, 241, 0.14), transparent 70%),
-    radial-gradient(50% 40% at 85% 20%, rgba(16, 185, 129, 0.11), transparent 72%),
-    radial-gradient(55% 45% at 50% 90%, rgba(14, 165, 233, 0.1), transparent 70%);
+    radial-gradient(62% 48% at 15% 12%, rgba(99, 102, 241, 0.24), transparent 70%),
+    radial-gradient(52% 44% at 85% 22%, rgba(16, 185, 129, 0.2), transparent 72%),
+    radial-gradient(58% 48% at 48% 92%, rgba(14, 165, 233, 0.2), transparent 72%);
 }
-html.dark[data-atmosphere="calm-aurora"] body::before,
-html.aura[data-atmosphere="calm-aurora"] body::before {
+html[data-atmosphere="calm-aurora"] .bh-aurora-orb-1 {
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.38) 0%, transparent 70%);
+}
+html[data-atmosphere="calm-aurora"] .bh-aurora-orb-2 {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.32) 0%, transparent 70%);
+}
+html[data-atmosphere="calm-aurora"]:not(.dark):not(.aura) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  border-color: rgba(99, 102, 241, 0.22) !important;
+}
+html.dark[data-atmosphere="calm-aurora"] .bh-atmosphere-layer,
+html.aura[data-atmosphere="calm-aurora"] .bh-atmosphere-layer {
   background:
-    radial-gradient(60% 45% at 15% 10%, rgba(99, 102, 241, 0.2), transparent 70%),
-    radial-gradient(50% 40% at 85% 20%, rgba(16, 185, 129, 0.14), transparent 72%),
-    radial-gradient(55% 45% at 50% 90%, rgba(14, 165, 233, 0.14), transparent 70%);
+    radial-gradient(62% 48% at 15% 12%, rgba(99, 102, 241, 0.32), transparent 70%),
+    radial-gradient(52% 44% at 85% 22%, rgba(16, 185, 129, 0.24), transparent 72%),
+    radial-gradient(58% 48% at 48% 92%, rgba(14, 165, 233, 0.22), transparent 72%);
+}
+html.dark[data-atmosphere="calm-aurora"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock),
+html.aura[data-atmosphere="calm-aurora"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  border-color: rgba(129, 140, 248, 0.24) !important;
 }
 
-/* Ocean Mist — crisp coastal tint harmonized across light and dark/aura */
-html[data-atmosphere="ocean-mist"] body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
+/* 4. Ocean Mist (Crisp Cyan + Teal Wash in Light, Dark, and Aura) */
+html[data-atmosphere="ocean-mist"] .bh-atmosphere-layer {
   background:
-    radial-gradient(65% 50% at 80% 10%, rgba(6, 182, 212, 0.14), transparent 70%),
-    radial-gradient(55% 45% at 20% 85%, rgba(20, 184, 166, 0.12), transparent 72%);
+    radial-gradient(68% 52% at 80% 12%, rgba(6, 182, 212, 0.26), transparent 70%),
+    radial-gradient(58% 48% at 18% 85%, rgba(20, 184, 166, 0.22), transparent 72%),
+    linear-gradient(180deg, rgba(224, 242, 254, 0.22) 0%, rgba(204, 251, 241, 0.22) 100%);
 }
-html.dark[data-atmosphere="ocean-mist"] body::before,
-html.aura[data-atmosphere="ocean-mist"] body::before {
+html[data-atmosphere="ocean-mist"] .bh-aurora-orb-1 {
+  background: radial-gradient(circle, rgba(6, 182, 212, 0.38) 0%, transparent 70%);
+}
+html[data-atmosphere="ocean-mist"] .bh-aurora-orb-2 {
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.34) 0%, transparent 70%);
+}
+html[data-atmosphere="ocean-mist"]:not(.dark):not(.aura) .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  border-color: rgba(6, 182, 212, 0.24) !important;
+}
+html.dark[data-atmosphere="ocean-mist"] .bh-atmosphere-layer,
+html.aura[data-atmosphere="ocean-mist"] .bh-atmosphere-layer {
   background:
-    radial-gradient(65% 50% at 80% 10%, rgba(6, 182, 212, 0.19), transparent 70%),
-    radial-gradient(55% 45% at 20% 85%, rgba(20, 184, 166, 0.16), transparent 72%);
+    radial-gradient(68% 52% at 80% 12%, rgba(6, 182, 212, 0.32), transparent 70%),
+    radial-gradient(58% 48% at 18% 85%, rgba(20, 184, 166, 0.26), transparent 72%);
+}
+html.dark[data-atmosphere="ocean-mist"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock),
+html.aura[data-atmosphere="ocean-mist"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  border-color: rgba(34, 211, 238, 0.24) !important;
 }
 
 /* Aura mode header & dock gentle indigo tint unification */
@@ -3406,8 +3709,11 @@ html.aura .bh-bottom-dock {
   --bh-header-top-gap: 0px;
   --bh-header-bottom-gap: 10px;
   --bh-header-inset: 0px;
+  --bh-header-max-w: 1600px;
   --bh-sidebar-width: 248px;
   --bh-nav-gap: 4px;
+  --bh-nav-tab-h: 32px;
+  --bh-nav-tab-px: 10px;
   --bh-card-radius: 20px;
   --bh-dock-radius: 28px;
   --bh-dock-height: 54px;
@@ -3415,8 +3721,16 @@ html.aura .bh-bottom-dock {
   --bh-dock-bottom-gap: 10px;
   --bh-section-gap: 14px;
   --bh-page-px: 16px;
+  --bh-content-max-w: 1600px;
   --bh-glass-blur: 4px;
   --bh-glass-opacity: 18%;
+  --bh-bg-opacity: 1;
+  --bh-bg-blur: 0px;
+  --bh-ticker-duration: 34s;
+}
+
+.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(.rounded-t-3xl):not(.rounded-none) {
+  border-radius: var(--bh-card-radius, 20px);
 }
 
 .bh-header-shell {
@@ -3424,12 +3738,32 @@ html.aura .bh-bottom-dock {
   margin-top: var(--bh-header-top-gap, 0px);
   margin-bottom: var(--bh-header-bottom-gap, 10px);
   width: calc(100% - var(--bh-header-inset, 0px) * 2);
+  max-width: var(--bh-header-max-w, none);
   margin-inline: auto;
   border-radius: var(--bh-header-radius, 0px);
+  transition: width 180ms ease, max-width 180ms ease, border-radius 180ms ease, margin 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
 
 .bh-header-shell > div {
   min-height: var(--bh-header-height);
+}
+
+html[data-header-sticky="false"] .bh-header-shell {
+  position: static !important;
+}
+
+html[data-header-shadow="none"] .bh-header-shell {
+  box-shadow: none !important;
+}
+html[data-header-shadow="soft"] .bh-header-shell.bh-header-scrolled {
+  box-shadow: 0 8px 24px -16px rgba(15, 23, 42, 0.22);
+}
+html[data-header-shadow="strong"] .bh-header-shell {
+  box-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.28) !important;
+}
+html.dark[data-header-shadow="strong"] .bh-header-shell,
+html.aura[data-header-shadow="strong"] .bh-header-shell {
+  box-shadow: 0 16px 40px -14px rgba(2, 6, 23, 0.72) !important;
 }
 
 html[data-header-style="solid"] .bh-header-shell {
@@ -3446,7 +3780,7 @@ html.aura[data-header-style="solid"] .bh-header-shell {
 
 html[data-header-rounded="true"] .bh-header-shell,
 html[data-header-style="floating"] .bh-header-shell {
-  max-width: 1584px;
+  max-width: min(var(--bh-header-max-w, 1584px), 1584px);
   background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 88%, transparent) !important;
   backdrop-filter: blur(18px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
@@ -3478,43 +3812,59 @@ html.aura[data-header-style="minimal"] .bh-header-scrolled {
   border-bottom-color: rgba(226, 232, 240, 0.14) !important;
 }
 
-/* Subtle App Skin Textures (mesh / dots) */
-html[data-bg-texture="mesh"] body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
+/* Subtle App Skin Textures rendered cleanly inside BackgroundScene (.bh-texture-layer) */
+html[data-bg-texture="mesh"] .bh-texture-layer {
   background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
-  background-size: 32px 32px;
+    linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
-html.dark[data-bg-texture="mesh"] body::after,
-html.aura[data-bg-texture="mesh"] body::after {
+html.dark[data-bg-texture="mesh"] .bh-texture-layer,
+html.aura[data-bg-texture="mesh"] .bh-texture-layer {
   background-image:
-    linear-gradient(to right, rgba(226, 232, 240, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(226, 232, 240, 0.04) 1px, transparent 1px);
+    linear-gradient(to right, rgba(226, 232, 240, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.06) 1px, transparent 1px);
 }
-html[data-bg-texture="dots"] body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image: radial-gradient(rgba(15, 23, 42, 0.11) 1px, transparent 1px);
-  background-size: 18px 18px;
+html[data-bg-texture="dots"] .bh-texture-layer {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.14) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
-html.dark[data-bg-texture="dots"] body::after,
-html.aura[data-bg-texture="dots"] body::after {
-  background-image: radial-gradient(rgba(226, 232, 240, 0.09) 1px, transparent 1px);
+html.dark[data-bg-texture="dots"] .bh-texture-layer,
+html.aura[data-bg-texture="dots"] .bh-texture-layer {
+  background-image: radial-gradient(rgba(226, 232, 240, 0.12) 1px, transparent 1px);
+}
+html[data-bg-texture="diagonal"] .bh-texture-layer {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(15, 23, 42, 0.045) 0,
+    rgba(15, 23, 42, 0.045) 1px,
+    transparent 1px,
+    transparent 14px
+  );
+}
+html.dark[data-bg-texture="diagonal"] .bh-texture-layer,
+html.aura[data-bg-texture="diagonal"] .bh-texture-layer {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(226, 232, 240, 0.05) 0,
+    rgba(226, 232, 240, 0.05) 1px,
+    transparent 1px,
+    transparent 14px
+  );
 }
 
-/* Mobile & Tablet Floating Dock dynamic radius, height, width & label visibility */
+/* Mobile & Tablet Floating Dock dynamic radius, height, width, alignment & label visibility */
 .bh-bottom-dock {
   border-radius: var(--bh-dock-radius) !important;
   min-height: var(--bh-dock-height);
   max-width: min(calc(var(--bh-dock-width, 92) * 1vw), 760px);
+}
+html[data-dock-align="spread"] .bh-bottom-dock {
+  width: min(calc(var(--bh-dock-width, 92) * 1vw), 760px);
+}
+html[data-dock-align="spread"] .bh-bottom-dock > div {
+  width: 100%;
+  justify-content: space-between;
 }
 .bh-bottom-dock [role="tab"] {
   min-height: max(36px, calc(var(--bh-dock-height, 54px) - 12px));
@@ -3526,6 +3876,18 @@ html[data-dock-labels="always"] .bh-bottom-dock .bh-dock-label {
 html[data-dock-labels="icons"] .bh-bottom-dock .bh-dock-label {
   max-width: 0 !important;
   opacity: 0 !important;
+}
+
+/* Nav icon sizing across header tabs & bottom dock */
+html[data-nav-icon-size="sm"] .bh-header-shell nav svg,
+html[data-nav-icon-size="sm"] .bh-bottom-dock [role="tab"] svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+html[data-nav-icon-size="lg"] .bh-header-shell nav svg,
+html[data-nav-icon-size="lg"] .bh-bottom-dock [role="tab"] svg {
+  width: 19px !important;
+  height: 19px !important;
 }
 
 /* Animated Live FX Ticker Marquee */
@@ -3549,7 +3911,7 @@ html[data-dock-labels="icons"] .bh-bottom-dock .bh-dock-label {
   align-items: center;
   width: max-content;
   will-change: transform;
-  animation: bhFxTickerScroll 34s linear infinite;
+  animation: bhFxTickerScroll var(--bh-ticker-duration, 34s) linear infinite;
 }
 
 .bh-fx-marquee-mask:hover .bh-fx-marquee-track,
@@ -3606,19 +3968,20 @@ html[data-nav-style="boxed"] .bh-bottom-dock .bh-sliding-pill {
   border-radius: 0.65rem !important;
 }
 
-/* Nav item size variants */
+/* Header nav tab height & padding driven by Studio geometry vars (preset sizes refine typography) */
+.bh-header-shell [role="tab"] {
+  min-height: var(--bh-nav-tab-h, 32px);
+  height: var(--bh-nav-tab-h, 32px);
+  padding-inline: var(--bh-nav-tab-px, 10px);
+}
 html[data-nav-size="sm"] .bh-header-shell [role="tab"] {
-  height: 1.75rem;
   font-size: 10.5px;
-  padding-inline: 0.45rem;
 }
 html[data-nav-size="lg"] .bh-header-shell [role="tab"] {
-  height: 2.35rem;
   font-size: 12.5px;
-  padding-inline: 0.85rem;
 }
 
-/* Card style & density variants (harmonized across light / dark / aura) */
+/* Card style, shadow depth, interactive tilt & density variants (harmonized across light / dark / aura) */
 html[data-card-style="bordered"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
   background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent) !important;
   border-width: 1.5px !important;
@@ -3655,10 +4018,42 @@ html.aura[data-card-style="flat"] .glass-bento:not(.bh-open-stage):not(.bh-botto
   background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 86%, transparent) !important;
 }
 
+html[data-card-depth="flat"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  box-shadow: none !important;
+}
+html[data-card-depth="deep"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  box-shadow: 0 20px 44px -18px rgba(15, 23, 42, 0.28), 0 4px 12px -4px rgba(15, 23, 42, 0.12) !important;
+}
+html.dark[data-card-depth="deep"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock),
+html.aura[data-card-depth="deep"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) {
+  box-shadow: 0 24px 48px -18px rgba(2, 6, 23, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-interactive-tilt="false"] .bh-tilt-card,
+html[data-interactive-tilt="false"] .bh-tilt-card:hover {
+  transform: none !important;
+}
+html[data-interactive-tilt="false"] .bh-tilt-card:hover::before {
+  display: none !important;
+}
+
 html[data-card-density="compact"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) {
   padding: 0.65rem !important;
 }
 html[data-card-density="spacious"] .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) {
   padding: 1.35rem !important;
 }
+
+/* Optional subtle data-table grid dividers */
+html[data-table-grid="lines"] main table th,
+html[data-table-grid="lines"] main table td {
+  border-inline-end: 1px solid rgba(100, 116, 139, 0.14);
+}
+html.dark[data-table-grid="lines"] main table th,
+html.dark[data-table-grid="lines"] main table td,
+html.aura[data-table-grid="lines"] main table th,
+html.aura[data-table-grid="lines"] main table td {
+  border-inline-end: 1px solid rgba(148, 163, 184, 0.14);
+}
+
 

@@ -13,7 +13,9 @@ import { SmartHoverCoach } from './SmartHoverCoach';
 import {
   applyMotionLevelAttribute,
   loadUiLayoutPrefs,
+  saveUiLayoutPrefs,
   UI_LAYOUT_CHANGED_EVENT,
+  type HeaderActionId,
   type UiLayoutPreferences,
 } from '../../core/storage/uiLayoutPrefs';
 
@@ -427,6 +429,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     uiLayout.navItemGapPx,
     uiLayout.navSize,
     uiLayout.headerHeightPx,
+    uiLayout.compactHeaderTabs,
+    uiLayout.showHeaderNav,
+    uiLayout.showHeaderBrandTitle,
+    uiLayout.headerActions.length,
   ]);
 
   useEffect(() => {
@@ -452,9 +458,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   return (
     <>
     <header
-      className={`bh-header-shell sticky top-0 z-[55] w-full no-print bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/38 backdrop-blur-[12px] border-b border-light-outline-variant/45 dark:border-dark-outline-variant/45 ${isHeaderScrolled ? 'bh-header-scrolled' : ''}`}
+      className={`bh-header-shell sticky top-0 ${
+        notifOpen || roleOpen || moreModulesOpen || toolsOpen ? 'z-[72]' : 'z-[55]'
+      } w-full no-print bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/38 backdrop-blur-[12px] border-b border-light-outline-variant/45 dark:border-dark-outline-variant/45 ${isHeaderScrolled ? 'bh-header-scrolled' : ''}`}
     >
-      <div className={`flex flex-nowrap items-center justify-between gap-2 xl:gap-2.5 px-2.5 sm:px-4 py-2 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0`}>
+      <div className={`flex flex-nowrap items-center justify-between gap-2 xl:gap-2.5 px-2.5 sm:px-4 py-2 ${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-header-max-w,1600px)]'} w-full mx-auto min-w-0`}>
       {/* Brand Mark + Direct Sidebar Toggle (Desktop lg+) */}
       <div className="order-1 flex items-center gap-1.5 shrink-0 min-w-0">
         {onToggleNavLayoutMode && (
@@ -475,7 +483,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             className={`hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer shrink-0 transition-colors duration-200 ${
               navLayoutMode === 'rail'
                 ? 'bg-light-primary/18 border-light-primary/50 text-light-primary dark:text-dark-primary'
-                : 'bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45'
+                : 'bh-header-pill-btn hover:border-light-primary/45'
             }`}
           >
             <Icon name={navLayoutMode === 'rail' ? 'menu_open' : 'view_sidebar'} className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -485,7 +493,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           type="button"
           onClick={() => onSelectTab('overview')}
           title={companyName}
-          className="flex items-center gap-2 px-2 sm:px-2.5 py-1 min-w-0 max-w-[132px] sm:max-w-[205px] xl:max-w-none rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 shadow-sm cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50"
+          className="bh-header-pill-btn flex items-center gap-2 px-2 sm:px-2.5 py-1 min-w-0 max-w-[132px] sm:max-w-[205px] xl:max-w-none rounded-full border shadow-sm cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50"
         >
           <div
             className={`w-7 h-7 sm:w-8 sm:h-8 bg-light-primary dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0 transition-all duration-200 ${
@@ -513,24 +521,35 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               </svg>
             )}
           </div>
-          <div className="flex flex-col text-right min-w-0">
-            <span className="font-title text-[12.5px] sm:text-[13.5px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
-              بیلیون حساب
-            </span>
-            {uiLayout.showBrandSubtitle && (
-              <span className="hidden xl:block font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
+          {uiLayout.showHeaderBrandTitle !== false && (
+            <div className="flex flex-col text-right min-w-0">
+              <span className="font-title text-[12.5px] sm:text-[13.5px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
+                بیلیون حساب
               </span>
-            )}
-          </div>
+              {uiLayout.showBrandSubtitle && (
+                <span className="hidden xl:block font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                  سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
+                </span>
+              )}
+            </div>
+          )}
         </button>
+        {uiLayout.showCompanyBadge && companyName && (
+          <span
+            title={companyName}
+            className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container/85 dark:bg-dark-surface-container/85 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[10.5px] font-bold text-light-on-surface dark:text-dark-on-surface max-w-[148px] truncate shrink-0"
+          >
+            <Icon name="domain" className="w-3.5 h-3.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
+            <span className="truncate">{companyName}</span>
+          </span>
+        )}
       </div>
 
       {/* Desktop Inline Header Navigation Pill (Single-row aligned with zero overlap) */}
       <nav
         aria-label="منوی اصلی بیلیون حساب"
         className={
-          navLayoutMode === 'rail'
+          navLayoutMode === 'rail' || uiLayout.showHeaderNav === false
             ? 'hidden'
             : 'hidden lg:flex order-2 flex-1 min-w-0 justify-center px-0.5'
         }
@@ -538,7 +557,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <div
           role="tablist"
           aria-label="بخش‌های اصلی سامانه"
-          className="relative inline-flex items-center p-1 min-h-[40px] rounded-full max-w-full overflow-visible bg-light-surface-container-lowest/84 dark:bg-dark-surface-container-low/88 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 backdrop-blur-md shadow-md"
+          className="relative inline-flex items-center p-1 min-h-[40px] rounded-full max-w-full overflow-visible bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 backdrop-blur-md shadow-md"
         >
           <div
             ref={desktopTrackRef}
@@ -562,6 +581,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               {visiblePrimaryNav.map((tab) => {
                 const active = activeTab === tab.id;
+                const iconOnlyTabs = compactHeaderNav || uiLayout.compactHeaderTabs;
                 return (
                   <button
                     key={tab.id}
@@ -580,7 +600,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     }`}
                   >
                     <Icon name={tab.icon} className="w-[13.5px] h-[13.5px] xl:w-[14.5px] xl:h-[14.5px]" aria-hidden="true" />
-                    {(!compactHeaderNav || active) && <span>{tab.label}</span>}
+                    {(!iconOnlyTabs || active) && <span>{tab.label}</span>}
                   </button>
                 );
               })}
@@ -697,83 +717,222 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
       {/* Mobile & Tablet Floating Bottom Navigation Dock moved outside <header> below */}
 
-      {/* Left Utility Actions */}
+      {/* Left Utility Actions (Dynamic customizable order & button set) */}
       <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-1.5 flex-nowrap shrink-0">
-
-        {showQuickSearch && (
-          <SmartHoverCoach hintId="quick_search" className="hidden sm:inline-flex">
-            <button
-              type="button"
-              onClick={onOpenQuickSearch}
-              aria-label="جستجوی هوشمند"
-              className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer text-[12px]"
-            >
-              <Icon name="search" className="w-[16px] h-[16px]" aria-hidden="true" />
-              <kbd
-                dir="ltr"
-                className="hidden 2xl:inline-flex items-center text-[11px] font-sans font-semibold px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant leading-none"
-              >
-                Ctrl+K
-              </kbd>
-            </button>
-          </SmartHoverCoach>
-        )}
-
-        {showCurrencyToggle && (
-          <button
-            type="button"
-            onClick={onToggleCurrencyUnit}
-            title="تغییر واحد نمایش پول (ریال / تومان)"
-            aria-label="تغییر واحد نمایش پول"
-            className="hidden xl:inline-flex items-center justify-center px-2.5 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={onTogglePrivacyBlur}
-          aria-pressed={privacyBlur}
-          title={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Alt+H)'}
-          aria-label={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس'}
-          className={`hidden xl:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer transition-colors shrink-0 ${
-            privacyBlur
-              ? 'bg-light-primary/18 border-light-primary text-light-primary dark:text-dark-primary'
-              : 'bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45'
-          }`}
-        >
-          <Icon name={privacyBlur ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" aria-hidden="true" />
-        </button>
-
         <div className="hidden sm:inline-flex">
           <PWAInstallButton compact />
         </div>
 
-        <SmartHoverCoach hintId="theme_cycle" className="hidden sm:inline-flex shrink-0">
-          <button
-            type="button"
-            onClick={onCycleThemeMode}
-            aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
-            className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-2.5 sm:h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer text-[11px] font-bold shrink-0"
-          >
-            <Icon
-              name={THEME_ICONS[themeMode]}
-              className={`w-[17px] h-[17px] ${
-                themeMode === 'light'
-                  ? 'text-amber-500'
-                  : themeMode === 'dark'
-                  ? 'text-sky-400'
-                  : 'text-indigo-500 dark:text-indigo-300'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="hidden xl:inline">{THEME_LABELS[themeMode]}</span>
-          </button>
-        </SmartHoverCoach>
+        {(uiLayout.headerActions ?? []).map((actionId: HeaderActionId): React.ReactNode => {
+          if (actionId === 'quick_search') {
+            if (!showQuickSearch) return null;
+            return (
+              <SmartHoverCoach key="quick_search" hintId="quick_search" className="hidden sm:inline-flex shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenQuickSearch}
+                  aria-label="جستجوی هوشمند"
+                  className="bh-header-pill-btn inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full border text-[12px] cursor-pointer"
+                >
+                  <Icon name="search" className="w-[16px] h-[16px]" aria-hidden="true" />
+                  <kbd
+                    dir="ltr"
+                    className="hidden 2xl:inline-flex items-center text-[11px] font-sans font-semibold px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant leading-none"
+                  >
+                    Ctrl+K
+                  </kbd>
+                </button>
+              </SmartHoverCoach>
+            );
+          }
 
-        {/* System Tools & Shortcuts Menu */}
-        <div className="relative" ref={toolsRef}>
+          if (actionId === 'currency_toggle') {
+            if (!showCurrencyToggle) return null;
+            return (
+              <button
+                key="currency_toggle"
+                type="button"
+                onClick={onToggleCurrencyUnit}
+                title="تغییر واحد نمایش پول (ریال / تومان)"
+                aria-label="تغییر واحد نمایش پول"
+                className="bh-header-pill-btn hidden md:inline-flex items-center justify-center px-2.5 h-9 rounded-full border text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}
+              </button>
+            );
+          }
+
+          if (actionId === 'privacy_blur') {
+            return (
+              <button
+                key="privacy_blur"
+                type="button"
+                onClick={onTogglePrivacyBlur}
+                aria-pressed={privacyBlur}
+                title={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Alt+H)'}
+                aria-label={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس'}
+                className={`hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer transition-colors shrink-0 ${
+                  privacyBlur
+                    ? 'bg-light-primary/20 border-light-primary text-light-primary dark:text-dark-primary'
+                    : 'bh-header-pill-btn'
+                }`}
+              >
+                <Icon name={privacyBlur ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'theme_cycle') {
+            return (
+              <SmartHoverCoach key="theme_cycle" hintId="theme_cycle" className="hidden sm:inline-flex shrink-0">
+                <button
+                  type="button"
+                  onClick={onCycleThemeMode}
+                  aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
+                  className="bh-header-pill-btn inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-2.5 sm:h-9 rounded-full border cursor-pointer text-[11px] font-bold shrink-0"
+                >
+                  <Icon
+                    name={THEME_ICONS[themeMode]}
+                    className={`w-[17px] h-[17px] ${
+                      themeMode === 'light'
+                        ? 'text-amber-500'
+                        : themeMode === 'dark'
+                        ? 'text-sky-400'
+                        : 'text-indigo-500 dark:text-indigo-300'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden xl:inline">{THEME_LABELS[themeMode]}</span>
+                </button>
+              </SmartHoverCoach>
+            );
+          }
+
+          if (actionId === 'calculator') {
+            return (
+              <button
+                key="calculator"
+                type="button"
+                onClick={onOpenCalculator}
+                title="ماشین‌حساب مالی"
+                aria-label="باز کردن ماشین‌حساب"
+                className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+              >
+                <Icon name="calculate" className="w-[17px] h-[17px] text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'ai_assistant') {
+            if (!onOpenAi) return null;
+            return (
+              <SmartHoverCoach key="ai_assistant" hintId="ai_assistant" className="inline-flex shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenAi}
+                  title="دستیار هوشمند حسابداری"
+                  aria-label="باز کردن دستیار هوشمند"
+                  className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+                >
+                  <Icon name="auto_awesome" className="w-[17px] h-[17px] text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+                </button>
+              </SmartHoverCoach>
+            );
+          }
+
+          if (actionId === 'zen_mode') {
+            if (!onToggleZenMode) return null;
+            return (
+              <button
+                key="zen_mode"
+                type="button"
+                onClick={onToggleZenMode}
+                title="حالت تمرکز روی داده‌ها (Alt+F)"
+                aria-label="تغییر حالت تمرکز"
+                className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+              >
+                <Icon name="fullscreen" className="w-[17px] h-[17px] text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'quick_entry') {
+            return (
+              <button
+                key="quick_entry"
+                type="button"
+                onClick={onOpenMobileQuickEntry}
+                title="ثبت سریع فاکتور و سند (۱-کلیک)"
+                aria-label="ثبت سریع"
+                className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+              >
+                <Icon name="bolt" className="w-[17px] h-[17px] text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'action_palette') {
+            if (!onOpenActionPalette) return null;
+            return (
+              <button
+                key="action_palette"
+                type="button"
+                onClick={onOpenActionPalette}
+                title="پالت دستورات سریع (Alt+P)"
+                aria-label="پالت دستورات سریع"
+                className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+              >
+                <Icon name="terminal" className="w-[17px] h-[17px] text-light-primary dark:text-dark-primary" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'audio_toggle') {
+            if (!showAudioToggle || !onToggleAudio) return null;
+            return (
+              <button
+                key="audio_toggle"
+                type="button"
+                onClick={onToggleAudio}
+                aria-pressed={audioEnabled}
+                title={audioEnabled ? 'قطع صدای افکت عملیات' : 'فعال‌سازی صدای افکت عملیات'}
+                aria-label="تغییر وضعیت صدا"
+                className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+              >
+                <Icon name={audioEnabled ? 'volume_up' : 'volume_off'} className="w-[17px] h-[17px]" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'rates_ticker_toggle') {
+            return (
+              <button
+                key="rates_ticker_toggle"
+                type="button"
+                onClick={() => {
+                  const next = saveUiLayoutPrefs({
+                    ...uiLayout,
+                    showRatesTicker: !uiLayout.showRatesTicker,
+                  });
+                  setUiLayout(next);
+                }}
+                aria-pressed={uiLayout.showRatesTicker}
+                title={uiLayout.showRatesTicker ? 'مخفی‌سازی نوار زنده نرخ ارز' : 'نمایش نوار زنده نرخ ارز'}
+                aria-label="نوار زنده نرخ ارز"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer shrink-0 transition-colors ${
+                  uiLayout.showRatesTicker
+                    ? 'bg-emerald-500/18 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                    : 'bh-header-pill-btn'
+                }`}
+              >
+                <Icon name="currency_exchange" className="w-[17px] h-[17px]" aria-hidden="true" />
+              </button>
+            );
+          }
+
+          if (actionId === 'tools_menu') {
+            return (
+        <div key="tools_menu" className="relative" ref={toolsRef}>
           <SmartHoverCoach hintId="tools_menu">
             <button
               type="button"
@@ -787,7 +946,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               }}
               aria-expanded={toolsOpen}
               aria-label="ابزارهای سیستمی، ماشین‌حساب و راهنما"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer shrink-0"
+              className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
             >
               <Icon name="tune" className="w-[18px] h-[18px]" aria-hidden="true" />
             </button>
@@ -1132,24 +1291,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </ViewportPopover>
           )}
         </div>
+            );
+          }
 
-        {/* Live Customization Studio Trigger */}
-        {onOpenCustomizeStudio && (
-          <SmartHoverCoach hintId="customize_studio" className="hidden sm:inline-flex shrink-0">
-            <button
-              type="button"
-              data-spotlight="customize-studio"
-              onClick={onOpenCustomizeStudio}
-              aria-label="شخصی‌سازی زنده برنامه و نوار ناوبری"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary/50 dark:hover:border-dark-primary/50 shadow-sm cursor-pointer shrink-0 transition-colors"
-            >
-              <Icon name="dashboard_customize" className="w-[17px] h-[17px]" aria-hidden="true" />
-            </button>
-          </SmartHoverCoach>
-        )}
+          if (actionId === 'customize_studio') {
+            if (!onOpenCustomizeStudio) return null;
+            return (
+              <SmartHoverCoach key="customize_studio" hintId="customize_studio" className="hidden sm:inline-flex shrink-0">
+                <button
+                  type="button"
+                  data-spotlight="customize-studio"
+                  onClick={onOpenCustomizeStudio}
+                  aria-label="شخصی‌سازی زنده برنامه و نوار ناوبری"
+                  className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary/50 dark:hover:border-dark-primary/50 cursor-pointer shrink-0 transition-colors"
+                >
+                  <Icon name="dashboard_customize" className="w-[17px] h-[17px]" aria-hidden="true" />
+                </button>
+              </SmartHoverCoach>
+            );
+          }
 
-        {/* Notifications */}
-        <div className="relative" ref={notifRef}>
+          if (actionId === 'notifications') {
+            return (
+        <div key="notifications" className="relative" ref={notifRef}>
           <button
             type="button"
             onClick={(e) => {
@@ -1161,7 +1325,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             }}
             aria-expanded={notifOpen}
             aria-label="مرکز اعلان‌های هوشمند"
-            className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer shrink-0"
+            className="bh-header-pill-btn relative inline-flex items-center justify-center w-9 h-9 rounded-full border hover:border-light-primary/45 cursor-pointer shrink-0"
           >
             <Icon name="notifications" className="w-[18px] h-[18px]" aria-hidden="true" />
             {unreadCount > 0 && (
@@ -1226,9 +1390,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </ViewportPopover>
           )}
         </div>
+            );
+          }
 
-        {/* Active Sync Device & Mode Selector (unified live sync indicator across mobile, tablet & desktop) */}
-        <div className="relative" ref={roleRef}>
+          if (actionId === 'cloud_sync') {
+            return (
+        <div key="cloud_sync" className="relative" ref={roleRef}>
           <SmartHoverCoach hintId="cloud_sync" className="inline-flex shrink-0">
             <button
               type="button"
@@ -1248,10 +1415,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               }
               className={`relative inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-9 rounded-full border text-[11px] font-medium hover:border-light-primary/45 dark:hover:border-dark-primary/45 shadow-sm cursor-pointer max-w-[230px] shrink-0 transition-colors ${
                 cloudConflictCount > 0
-                  ? 'bg-amber-500/16 border-amber-500/55 text-amber-800 dark:text-amber-200'
+                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-900 dark:text-amber-100'
                   : cloudSyncStatus === 'syncing'
-                  ? 'bh-sync-live bg-sky-500/12 border-sky-500/45 text-light-on-surface dark:text-dark-on-surface'
-                  : 'bg-light-surface-container-lowest/84 dark:bg-dark-surface-container-low/88 border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface'
+                  ? 'bh-sync-live bg-sky-500/18 border-sky-500/50 text-light-on-surface dark:text-dark-on-surface'
+                  : 'bh-header-pill-btn'
               }`}
             >
             <span className="relative inline-flex items-center justify-center shrink-0">
@@ -1599,16 +1766,26 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </ViewportPopover>
           )}
         </div>
+            );
+          }
 
+          if (actionId === 'settings') {
+            return (
         <button
+          key="settings"
           type="button"
           onClick={onOpenSettings}
           aria-label="تنظیمات سیستم"
           title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
-          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer shrink-0"
+          className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border hover:border-light-primary/45 cursor-pointer shrink-0"
         >
           <Icon name="settings" className="w-[18px] h-[18px]" aria-hidden="true" />
         </button>
+            );
+          }
+
+          return null;
+        })}
       </div>
       </div>
     </header>

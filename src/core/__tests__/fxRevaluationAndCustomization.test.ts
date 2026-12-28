@@ -12,22 +12,31 @@ import {
   BACKGROUND_TEXTURE_OPTIONS,
   clampUiNumber,
   clearDeviceScopedOverrides,
+  DEFAULT_HEADER_ACTIONS,
   DEFAULT_UI_LAYOUT_PREFS,
+  HEADER_ACTION_META,
   IRAN_FX_SITE_PRESETS,
   loadUiLayoutPrefs,
   MAX_MOBILE_DOCK_TABS,
+  moveItemInList,
   NAV_TAB_ICON_CHOICES,
   resetUiLayoutPrefs,
+  resolveScopedUiOption,
   resolveScopedUiValue,
   saveUiLayoutPrefs,
   updateScopedUiPrefs,
 } from '../storage/uiLayoutPrefs';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   getAdaptiveStarterPrompts,
   getBehaviorProfile,
   getContextualHoverHint,
   getProficiencySummary,
+  isBehaviorLearningPaused,
   recordUserBehaviorEvent,
+  resetBehaviorProfile,
+  setBehaviorLearningPaused,
 } from '../services/aiBehaviorCoach';
 import { evaluateCalculatorExpression } from '../utils/safeCalculator';
 import type { InvoiceRecord, JournalEntry } from '../domain/types';
@@ -351,6 +360,35 @@ test('Device-scoped UI overrides, bottom dock width/labels/7-tab cap, and adapti
     assert.equal(clearedMobile.deviceOverrides?.mobile, undefined);
     assert.equal(resolveScopedUiValue(clearedMobile, 'mobile', 'dockHeightPx'), DEFAULT_UI_LAYOUT_PREFS.dockHeightPx);
 
+    // Extended per-device scoped options (Header, Navigation, Cards + sidebar navWidthPx)
+    const multiScoped = saveUiLayoutPrefs({
+      ...DEFAULT_UI_LAYOUT_PREFS,
+      deviceOverrides: {
+        mobile: {
+          headerStyle: 'floating',
+          navStyle: 'boxed',
+          dockShowLabels: 'icons',
+          cardStyle: 'bordered',
+          cardDensity: 'compact',
+        },
+        desktop: {
+          navWidthPx: 300,
+          headerStyle: 'solid',
+          navSize: 'lg',
+          cardStyle: 'elevated',
+        },
+      },
+    });
+    assert.equal(resolveScopedUiOption(multiScoped, 'mobile', 'headerStyle'), 'floating');
+    assert.equal(resolveScopedUiOption(multiScoped, 'desktop', 'headerStyle'), 'solid');
+    assert.equal(resolveScopedUiOption(multiScoped, 'all', 'headerStyle'), 'glass');
+    assert.equal(resolveScopedUiOption(multiScoped, 'mobile', 'dockShowLabels'), 'icons');
+    assert.equal(resolveScopedUiOption(multiScoped, 'mobile', 'cardStyle'), 'bordered');
+    assert.equal(resolveScopedUiOption(multiScoped, 'desktop', 'cardStyle'), 'elevated');
+    assert.equal(resolveScopedUiOption(multiScoped, 'desktop', 'navSize'), 'lg');
+    assert.equal(resolveScopedUiValue(multiScoped, 'desktop', 'navWidthPx'), 300);
+    assert.equal(resolveScopedUiValue(multiScoped, 'mobile', 'navWidthPx'), DEFAULT_UI_LAYOUT_PREFS.navWidthPx);
+
     // AI Behavior Coach tracking, proficiency progression & adaptive prompts
     for (let i = 0; i < 15; i += 1) {
       recordUserBehaviorEvent('tab_visit', i % 2 === 0 ? 'invoices' : 'ledger');
@@ -381,7 +419,204 @@ test('Device-scoped UI overrides, bottom dock width/labels/7-tab cap, and adapti
 
     const hint = getContextualHoverHint('customize_studio', profile);
     assert.ok(hint.title.length > 0 && hint.tip.length > 0);
+
+    // Header button customization & header layout toggles
+    assert.equal(HEADER_ACTION_META.length, 16);
+    assert.deepEqual(DEFAULT_UI_LAYOUT_PREFS.headerActions, DEFAULT_HEADER_ACTIONS);
+
+    const customHeader = saveUiLayoutPrefs({
+      ...DEFAULT_UI_LAYOUT_PREFS,
+      showHeaderBrandTitle: false,
+      showHeaderNav: false,
+      compactHeaderTabs: true,
+      headerActions: [
+        'ai_assistant',
+        'quick_entry',
+        'notifications',
+        'settings',
+        'ai_assistant', // duplicate must be deduplicated
+        'invalid_action' as never,
+      ],
+    });
+    assert.equal(customHeader.showHeaderBrandTitle, false);
+    assert.equal(customHeader.showHeaderNav, false);
+    assert.equal(customHeader.compactHeaderTabs, true);
+    assert.deepEqual(customHeader.headerActions, [
+      'ai_assistant',
+      'quick_entry',
+      'notifications',
+      'settings',
+    ]);
+
+    const reorderedHeader = moveItemInList(customHeader.headerActions, 'settings', 'up');
+    assert.deepEqual(reorderedHeader, [
+      'ai_assistant',
+      'quick_entry',
+      'settings',
+      'notifications',
+    ]);
+
+    // Empty headerActions must keep at least ['tools_menu'] so user isn't locked out of tools
+    const fallbackHeader = saveUiLayoutPrefs({
+      ...customHeader,
+      headerActions: [],
+    });
+    assert.deepEqual(fallbackHeader.headerActions, ['tools_menu']);
+
+    const resetHeader = resetUiLayoutPrefs();
+    assert.equal(resetHeader.showHeaderBrandTitle, true);
+    assert.equal(resetHeader.showHeaderNav, true);
+    assert.equal(resetHeader.compactHeaderTabs, false);
+    assert.equal(resetHeader.showFloatingActionDock, true);
+    assert.deepEqual(resetHeader.headerActions, DEFAULT_HEADER_ACTIONS);
+
+    // Pause and reset AI behavior learning
+    setBehaviorLearningPaused(true);
+    assert.equal(isBehaviorLearningPaused(), true);
+    const beforePausedCount = getBehaviorProfile().totalEvents;
+    recordUserBehaviorEvent('tab_visit', 'reports');
+    assert.equal(getBehaviorProfile().totalEvents, beforePausedCount);
+    setBehaviorLearningPaused(false);
+    assert.equal(isBehaviorLearningPaused(), false);
+    const clearedProfile = resetBehaviorProfile();
+    assert.equal(clearedProfile.totalEvents, 0);
+    assert.equal(Object.keys(clearedProfile.tabVisits).length, 0);
   } finally {
     (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
   }
 });
+
+test('Every static Icon name across src/ is explicitly mapped in Icon.tsx ICON_MAP (no Circle fallback)', () => {
+  const srcRoot = path.resolve(process.cwd(), 'src');
+  const iconFile = fs.readFileSync(path.join(srcRoot, 'ui/components/Icon.tsx'), 'utf8');
+  const iconMapBlock = iconFile.slice(
+    iconFile.indexOf('ICON_MAP'),
+    iconFile.indexOf('export interface IconProps')
+  );
+  const mapped = new Set(
+    [...iconMapBlock.matchAll(/^\s*['"]?([a-zA-Z0-9_]+)['"]?\s*:/gm)].map((m) => m[1])
+  );
+
+  const walk = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      if (fs.statSync(full).isDirectory()) out.push(...walk(full));
+      else if (/\.(ts|tsx)$/.test(entry)) out.push(full);
+    }
+    return out;
+  };
+
+  const used = new Set<string>();
+  for (const file of walk(srcRoot)) {
+    const content = fs.readFileSync(file, 'utf8');
+    for (const m of content.matchAll(/<Icon\b[^>]*name=["']([a-zA-Z0-9_]+)["']/g)) {
+      used.add(m[1]);
+    }
+    for (const m of content.matchAll(/\bicon:\s*["']([a-zA-Z0-9_]+)["']/g)) {
+      used.add(m[1]);
+    }
+    for (const m of content.matchAll(/<Icon\b[^>]*name=\{([^}]+)\}/g)) {
+      for (const strLit of m[1].matchAll(/["']([a-zA-Z0-9_]+)["']/g)) {
+        used.add(strLit[1]);
+      }
+    }
+    for (const m of content.matchAll(/iconName:\s*["']([a-zA-Z0-9_]+)["']/g)) {
+      used.add(m[1]);
+    }
+  }
+
+  const missing = [...used].filter((name) => !mapped.has(name)).sort();
+  assert.deepEqual(missing, []);
+});
+
+test('Expanded categorized Studio preferences clamp bounds, persist, and reset safely', () => {
+  const store = new Map<string, string>();
+  const originalLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(k: string) {
+      return store.get(k) ?? null;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    },
+    setItem(k: string, v: string) {
+      store.set(k, String(v));
+    },
+  };
+
+  try {
+    const saved = saveUiLayoutPrefs({
+      ...DEFAULT_UI_LAYOUT_PREFS,
+      backgroundTexture: 'diagonal',
+      bgSceneMode: 'aurora-canvas',
+      bgOpacityPct: 2,
+      bgBlurPx: 99,
+      ambientOrbsEnabled: false,
+      cardDepthMode: 'deep',
+      interactiveTiltEnabled: false,
+      headerShadow: 'strong',
+      stickyHeader: false,
+      showCompanyBadge: true,
+      tickerSpeed: 'fast',
+      navIconSize: 'lg',
+      dockAlign: 'spread',
+      overviewGridCols: '3col',
+      showQuickActionsBar: false,
+      tableGridLines: true,
+    });
+
+    assert.equal(saved.backgroundTexture, 'diagonal');
+    assert.equal(saved.bgSceneMode, 'aurora-canvas');
+    assert.equal(saved.bgOpacityPct, 15);
+    assert.equal(saved.bgBlurPx, 18);
+    assert.equal(saved.ambientOrbsEnabled, false);
+    assert.equal(saved.cardDepthMode, 'deep');
+    assert.equal(saved.interactiveTiltEnabled, false);
+    assert.equal(saved.headerShadow, 'strong');
+    assert.equal(saved.stickyHeader, false);
+    assert.equal(saved.showCompanyBadge, true);
+    assert.equal(saved.tickerSpeed, 'fast');
+    assert.equal(saved.navIconSize, 'lg');
+    assert.equal(saved.dockAlign, 'spread');
+    assert.equal(saved.overviewGridCols, '3col');
+    assert.equal(saved.showQuickActionsBar, false);
+    assert.equal(saved.tableGridLines, true);
+
+    const loaded = loadUiLayoutPrefs();
+    assert.equal(loaded.backgroundTexture, 'diagonal');
+    assert.equal(loaded.bgSceneMode, 'aurora-canvas');
+    assert.equal(loaded.tickerSpeed, 'fast');
+    assert.equal(loaded.overviewGridCols, '3col');
+    assert.equal(loaded.tableGridLines, true);
+
+    const reset = resetUiLayoutPrefs();
+    assert.equal(reset.bgSceneMode, 'warehouse');
+    assert.equal(reset.bgOpacityPct, 100);
+    assert.equal(reset.bgBlurPx, 0);
+    assert.equal(reset.ambientOrbsEnabled, true);
+    assert.equal(reset.cardDepthMode, 'soft');
+    assert.equal(reset.interactiveTiltEnabled, true);
+    assert.equal(reset.headerShadow, 'soft');
+    assert.equal(reset.stickyHeader, true);
+    assert.equal(reset.showCompanyBadge, false);
+    assert.equal(reset.tickerSpeed, 'normal');
+    assert.equal(reset.navIconSize, 'md');
+    assert.equal(reset.dockAlign, 'center');
+    assert.equal(reset.overviewGridCols, 'auto');
+    assert.equal(reset.showQuickActionsBar, true);
+    assert.equal(reset.tableGridLines, false);
+  } finally {
+    (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
+  }
+});
+

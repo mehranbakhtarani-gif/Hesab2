@@ -17,12 +17,21 @@ import {
   type VoiceParsedDraft,
 } from '../../core/services/enterpriseEngines';
 import {
+  AI_BEHAVIOR_CHANGED_EVENT,
   getAdaptiveStarterPrompts,
   getBehaviorProfile,
   getProficiencySummary,
+  isBehaviorLearningPaused,
   recordUserBehaviorEvent,
+  resetBehaviorProfile,
+  setBehaviorLearningPaused,
   type AiBehaviorProfile,
 } from '../../core/services/aiBehaviorCoach';
+import {
+  loadUiLayoutPrefs,
+  saveUiLayoutPrefs,
+  UI_LAYOUT_CHANGED_EVENT,
+} from '../../core/storage/uiLayoutPrefs';
 import type {
   ChequeItem,
   CurrencyRate,
@@ -208,7 +217,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [chatAttachedTextContent, setChatAttachedTextContent] = useState('');
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const chatImageInputRef = useRef<HTMLInputElement>(null);
   const chatFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -319,12 +328,36 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [behaviorProfile, setBehaviorProfile] = useState<AiBehaviorProfile>(() =>
     getBehaviorProfile()
   );
+  const [behaviorPaused, setBehaviorPaused] = useState<boolean>(() =>
+    isBehaviorLearningPaused()
+  );
+  const [hoverCoachEnabled, setHoverCoachEnabled] = useState<boolean>(
+    () => loadUiLayoutPrefs().hoverCoachEnabled !== false
+  );
 
   useEffect(() => {
     if (open) {
       setBehaviorProfile(getBehaviorProfile());
+      setBehaviorPaused(isBehaviorLearningPaused());
+      setHoverCoachEnabled(loadUiLayoutPrefs().hoverCoachEnabled !== false);
     }
   }, [open]);
+
+  useEffect(() => {
+    const syncBehavior = () => {
+      setBehaviorProfile(getBehaviorProfile());
+      setBehaviorPaused(isBehaviorLearningPaused());
+    };
+    const syncLayout = () => {
+      setHoverCoachEnabled(loadUiLayoutPrefs().hoverCoachEnabled !== false);
+    };
+    window.addEventListener(AI_BEHAVIOR_CHANGED_EVENT, syncBehavior);
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, syncLayout);
+    return () => {
+      window.removeEventListener(AI_BEHAVIOR_CHANGED_EVENT, syncBehavior);
+      window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, syncLayout);
+    };
+  }, []);
 
   // Keep welcome screen anchored at top; only auto-scroll during active conversation
   useEffect(() => {
@@ -1449,19 +1482,82 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     </button>
                   </div>
 
-                  {/* Adaptive Learning Memory Strip */}
-                  <div className="px-3 py-2 rounded-2xl border border-indigo-500/20 bg-indigo-500/[0.06] dark:bg-indigo-500/[0.09] flex items-start gap-2 text-start">
-                    <Icon name="psychology" className="w-4 h-4 text-indigo-600 dark:text-indigo-300 mt-0.5 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                        <span>حافظه تطبیقی دستیار</span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/85 text-light-on-surface dark:text-dark-on-surface">
-                          {proficiencySummary.levelLabel}
-                        </span>
+                  {/* Adaptive Learning Memory + Smart Hover Coach Control Card */}
+                  <div className="px-3 py-2.5 rounded-2xl border border-indigo-500/25 bg-indigo-500/[0.07] dark:bg-indigo-500/[0.1] flex flex-col gap-2 text-start">
+                    <div className="flex items-start gap-2">
+                      <span className="w-7 h-7 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                        <Icon name="psychology" className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                          <span>یادگیری رفتار کاربر و راهنمای هوشمند</span>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 text-light-on-surface dark:text-dark-on-surface border border-indigo-500/20">
+                            {behaviorPaused ? 'متوقف' : proficiencySummary.levelLabel}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                          {proficiencySummary.insightText}
+                        </p>
                       </div>
-                      <p className="text-[10.5px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                        {proficiencySummary.insightText}
-                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-indigo-500/15">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !hoverCoachEnabled;
+                            const cur = loadUiLayoutPrefs();
+                            saveUiLayoutPrefs({ ...cur, hoverCoachEnabled: next });
+                            setHoverCoachEnabled(next);
+                            onNotify(
+                              next
+                                ? 'راهنمای هوشمند (Hover Coach) فعال شد.'
+                                : 'راهنمای هوشمند (Hover Coach) خاموش شد.'
+                            );
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-[10.5px] font-semibold inline-flex items-center gap-1 border cursor-pointer transition-colors ${
+                            hoverCoachEnabled
+                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                              : 'bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/70 border-light-outline-variant text-light-on-surface-variant'
+                          }`}
+                        >
+                          <Icon name="tips_and_updates" className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>راهنمای هاور: {hoverCoachEnabled ? 'روشن' : 'خاموش'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextPaused = !behaviorPaused;
+                            setBehaviorLearningPaused(nextPaused);
+                            setBehaviorPaused(nextPaused);
+                            onNotify(
+                              nextPaused
+                                ? 'ثبت الگوی رفتار کاربر موقتاً متوقف شد.'
+                                : 'یادگیری هوشمند رفتار کاربر دوباره فعال شد.'
+                            );
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-[10.5px] font-semibold border cursor-pointer transition-colors ${
+                            !behaviorPaused
+                              ? 'bg-indigo-500/15 border-indigo-500/35 text-indigo-800 dark:text-indigo-200'
+                              : 'bg-amber-500/12 border-amber-500/35 text-amber-800 dark:text-amber-200'
+                          }`}
+                        >
+                          {behaviorPaused ? 'ادامه یادگیری' : 'یادگیری: فعال'}
+                        </button>
+                      </div>
+                      {behaviorProfile.totalEvents > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fresh = resetBehaviorProfile();
+                            setBehaviorProfile(fresh);
+                            onNotify('حافظه الگوی رفتار کاربر بازنشانی شد.');
+                          }}
+                          className="px-2 py-1 rounded-xl text-[10px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                        >
+                          پاک‌سازی حافظه ({toPersianDigits(behaviorProfile.totalEvents)})
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1725,7 +1821,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             )}
 
-            {/* Floating Gemini Capsule Prompt Bar */}
+            {/* Google AI Studio-Style Multi-Line Rounded Prompt Composer */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1750,72 +1846,99 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               />
               <div
                 {...chatIceProps}
-                className="bh-ice-composer flex items-center gap-1 p-1.5 rounded-[28px] bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-high/90 backdrop-blur-xl border border-light-outline-variant/90 dark:border-dark-outline-variant/85 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/25 shadow-md shadow-indigo-950/10 transition-all"
+                className="bh-ice-composer flex flex-col gap-1.5 p-2.5 rounded-[24px] bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-high/94 backdrop-blur-xl border-[1.5px] border-indigo-500/25 dark:border-indigo-400/25 focus-within:border-indigo-500/85 focus-within:ring-2 focus-within:ring-indigo-500/20 shadow-lg shadow-indigo-950/10 transition-all"
               >
-                <button
-                  type="button"
-                  onClick={() => chatFileInputRef.current?.click()}
-                  aria-label="پیوست فایل یا تصویر"
-                  title="پیوست فایل (CSV / JSON / TXT / XML) یا تصویر"
-                  className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer transition-colors"
-                >
-                  <Icon name="attach_file" className="w-[18px] h-[18px]" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => chatImageInputRef.current?.click()}
-                  aria-label="افزودن عکس فاکتور یا دوربین"
-                  title="عکسبرداری یا بارگذاری تصویر فاکتور / ظاهر برنامه"
-                  className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer transition-colors"
-                >
-                  <Icon name="photo_camera" className="w-[18px] h-[18px]" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void toggleChatSpeechConversation()}
-                  aria-label={chatListening ? 'توقف تشخیص گفتار' : 'گفتگوی صوتی فارسی'}
-                  title={
-                    micPermission === 'denied'
-                      ? 'مجوز میکروفون مسدود است — کلیک برای تلاش مجدد'
-                      : chatListening
-                      ? 'توقف ضبط صدا'
-                      : 'صحبت با دستیار هوشمند'
-                  }
-                  className={`w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-                    chatListening
-                      ? 'bg-rose-600 text-white'
-                      : micPermission === 'denied'
-                      ? 'text-rose-500 hover:bg-rose-500/10'
-                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300'
-                  }`}
-                >
-                  {chatListening ? (
-                    <Icon name="stop" className="w-[14px] h-[14px]" />
-                  ) : (
-                    <Icon name="mic" className="w-[18px] h-[18px]" />
-                  )}
-                </button>
-
-                <input
+                <textarea
                   ref={chatInputRef}
-                  type="text"
+                  rows={2}
                   value={promptInput}
-                  onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder={`از ${headerEngineTitle} بپرسید یا دستور تغییر ظاهر بدهید...`}
-                  className="bh-ice-input flex-1 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/80 dark:placeholder:text-dark-on-surface-variant/80 outline-none"
+                  onChange={(e) => {
+                    setPromptInput(e.target.value);
+                    const el = e.currentTarget;
+                    el.style.height = 'auto';
+                    el.style.height = `${Math.min(132, Math.max(46, el.scrollHeight))}px`;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!loadingChat && (promptInput.trim() || chatAttachedImageUrl || chatAttachedTextContent)) {
+                        void handleSendChat();
+                        e.currentTarget.style.height = 'auto';
+                      }
+                    }
+                  }}
+                  placeholder={`از ${headerEngineTitle} بپرسید، فایل/تصویر بفرستید یا ظاهر را تغییر دهید...`}
+                  className="bh-ice-input w-full min-h-[46px] max-h-[132px] resize-none border-0 bg-transparent px-1.5 pt-0.5 text-[13px] leading-relaxed text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/75 dark:placeholder:text-dark-on-surface-variant/75 outline-none"
                 />
 
-                <button
-                  type="submit"
-                  disabled={loadingChat || (!promptInput.trim() && !chatAttachedImageUrl && !chatAttachedTextContent)}
-                  aria-label="ارسال پیام"
-                  title="ارسال پیام"
-                  className="w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white inline-flex items-center justify-center shrink-0 disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-all active:scale-95 shadow-sm"
-                >
-                  <Icon name="arrow_upward" className="w-[17px] h-[17px]" />
-                </button>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/45 dark:border-dark-outline-variant/45">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => chatFileInputRef.current?.click()}
+                      aria-label="پیوست فایل یا تصویر"
+                      title="پیوست فایل (CSV / JSON / TXT / XML) یا تصویر"
+                      className="h-8 px-2.5 rounded-[14px] inline-flex items-center gap-1 shrink-0 text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 cursor-pointer transition-colors"
+                    >
+                      <Icon name="attach_file" className="w-[15px] h-[15px]" />
+                      <span className="hidden sm:inline">فایل</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => chatImageInputRef.current?.click()}
+                      aria-label="افزودن عکس فاکتور یا دوربین"
+                      title="عکسبرداری یا بارگذاری تصویر فاکتور / ظاهر برنامه"
+                      className="h-8 px-2.5 rounded-[14px] inline-flex items-center gap-1 shrink-0 text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 cursor-pointer transition-colors"
+                    >
+                      <Icon name="photo_camera" className="w-[15px] h-[15px]" />
+                      <span className="hidden sm:inline">تصویر</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void toggleChatSpeechConversation()}
+                      aria-label={chatListening ? 'توقف تشخیص گفتار' : 'گفتگوی صوتی فارسی'}
+                      title={
+                        micPermission === 'denied'
+                          ? 'مجوز میکروفون مسدود است — کلیک برای تلاش مجدد'
+                          : chatListening
+                          ? 'توقف ضبط صدا'
+                          : 'صحبت با دستیار هوشمند'
+                      }
+                      className={`h-8 px-2.5 rounded-[14px] inline-flex items-center gap-1 shrink-0 text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        chatListening
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : micPermission === 'denied'
+                          ? 'text-rose-500 border-rose-500/35 hover:bg-rose-500/10'
+                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300'
+                      }`}
+                    >
+                      {chatListening ? (
+                        <Icon name="stop" className="w-[13px] h-[13px]" />
+                      ) : (
+                        <Icon name="mic" className="w-[15px] h-[15px]" />
+                      )}
+                      <span className="hidden sm:inline">{chatListening ? 'توقف' : 'صدا'}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="hidden md:inline text-[10px] text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 select-none">
+                      Enter ارسال · Shift+Enter خط جدید
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={loadingChat || (!promptInput.trim() && !chatAttachedImageUrl && !chatAttachedTextContent)}
+                      aria-label="ارسال پیام"
+                      title="ارسال پیام"
+                      className="h-9 px-3.5 rounded-[15px] bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white border border-white/25 ring-1 ring-indigo-500/25 inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-all active:scale-95 shadow-[0_4px_14px_-3px_rgba(79,70,229,0.5)] text-[11.5px] font-bold"
+                    >
+                      <span>ارسال</span>
+                      <Icon name="arrow_upward" className="w-[15px] h-[15px]" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </form>
           </div>

@@ -368,7 +368,7 @@ export function useFlipListAnimation(
 }
 
 /**
- * Gentle pointer-tracked 3D glass tilt + specular highlight for desktop bento cards.
+ * Gentle pointer-tracked 3D glass tilt + Cursor Spotlight perimeter coordinates for desktop bento cards.
  */
 export function useCardGlassTilt(disabled = false) {
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -376,22 +376,103 @@ export function useCardGlassTilt(disabled = false) {
     const el = e.currentTarget;
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
-    const rx = (0.5 - py) * 2.8;
-    const ry = (px - 0.5) * 2.8;
+    const relX = e.clientX - rect.left;
+    const relY = e.clientY - rect.top;
+    const px = relX / rect.width;
+    const py = relY / rect.height;
+    const rx = (0.5 - py) * 2.6;
+    const ry = (px - 0.5) * 2.6;
     el.style.setProperty('--bh-rx', `${rx.toFixed(2)}deg`);
     el.style.setProperty('--bh-ry', `${ry.toFixed(2)}deg`);
     el.style.setProperty('--bh-gx', `${(px * 100).toFixed(1)}%`);
     el.style.setProperty('--bh-gy', `${(py * 100).toFixed(1)}%`);
+    el.style.setProperty('--bh-px', `${relX.toFixed(1)}px`);
+    el.style.setProperty('--bh-py', `${relY.toFixed(1)}px`);
+    el.style.setProperty('--bh-spot-active', '1');
   };
 
   const onPointerLeave = (e: React.PointerEvent<HTMLElement>) => {
     const el = e.currentTarget;
     el.style.setProperty('--bh-rx', '0deg');
     el.style.setProperty('--bh-ry', '0deg');
+    el.style.setProperty('--bh-spot-active', '0');
   };
 
   return { onPointerMove, onPointerLeave };
 }
 
+interface TactileCopyButtonProps {
+  value: string;
+  displayText?: string;
+  label?: string;
+  className?: string;
+  compact?: boolean;
+  onCopied?: (copiedValue: string) => void;
+}
+
+/**
+ * Tactile click-to-copy pill that morphs cleanly into an emerald confirmation check badge.
+ */
+export const TactileCopyButton: React.FC<TactileCopyButtonProps> = ({
+  value,
+  displayText,
+  label = 'کپی در حافظه',
+  className = '',
+  compact = false,
+  onCopied,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(value);
+      }
+    } catch {
+      // ignore clipboard restrictions
+    }
+    triggerHaptic('success');
+    setCopied(true);
+    onCopied?.(value);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1550);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={copied ? 'کپی شد' : `${label}: ${value}`}
+      aria-label={copied ? 'کپی شد' : `${label}: ${value}`}
+      className={`inline-flex items-center gap-1 rounded-lg border transition-all duration-200 cursor-pointer active:scale-95 ${
+        compact ? 'px-1.5 py-0.5 text-[10.5px]' : 'px-2 py-0.5 text-[11px]'
+      } ${
+        copied
+          ? 'bg-emerald-500/16 border-emerald-500/45 text-emerald-700 dark:text-emerald-300 shadow-xs'
+          : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border-light-outline-variant/65 dark:border-dark-outline-variant/65 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary/50 hover:text-light-primary dark:hover:text-dark-primary'
+      } ${className}`}
+    >
+      {displayText !== undefined && (
+        <span className="font-mono font-semibold" dir="ltr">
+          {displayText}
+        </span>
+      )}
+      <Icon
+        name={copied ? 'check' : 'content_copy'}
+        className={`w-3 h-3 shrink-0 transition-transform duration-200 ${
+          copied ? 'scale-110 text-emerald-600 dark:text-emerald-300' : 'opacity-75'
+        }`}
+        aria-hidden="true"
+      />
+      {copied && <span className="text-[10px] font-bold">کپی شد</span>}
+    </button>
+  );
+};

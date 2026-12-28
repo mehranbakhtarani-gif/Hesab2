@@ -154,6 +154,19 @@ export default defineConfig({
           if (id.includes('node_modules/lucide-react')) {
             return 'vendor-icons';
           }
+          if (
+            id.includes('/src/core/services/holooExcelImport') ||
+            id.includes('/src/core/services/exportUtils') ||
+            id.includes('/src/core/services/payrollStatutoryExport')
+          ) {
+            return 'core-import-export';
+          }
+          if (
+            id.includes('/src/core/services/fxRevaluationEngine') ||
+            id.includes('/src/core/services/enterpriseParityChecks')
+          ) {
+            return 'core-enterprise-reports';
+          }
           if (id.includes('/src/core/domain/') || id.includes('/src/core/services/')) {
             return 'core-accounting';
           }

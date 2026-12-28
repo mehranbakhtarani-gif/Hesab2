@@ -1,6 +1,8 @@
 import type { NavTab, VoiceLaunchPageContext } from '../domain/types';
 
 export const AI_BEHAVIOR_PROFILE_KEY = 'bh_ai_behavior_profile_v1';
+export const AI_BEHAVIOR_PAUSED_KEY = 'bh_ai_behavior_paused_v1';
+export const AI_BEHAVIOR_CHANGED_EVENT = 'bh-ai-behavior-changed';
 
 export type BehaviorEventKind =
   | 'tab_visit'
@@ -84,10 +86,42 @@ function saveBehaviorProfile(profile: AiBehaviorProfile): AiBehaviorProfile {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(AI_BEHAVIOR_PROFILE_KEY, JSON.stringify(profile));
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AI_BEHAVIOR_CHANGED_EVENT));
+    }
   } catch {
     // ignore storage errors
   }
   return profile;
+}
+
+export function isBehaviorLearningPaused(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(AI_BEHAVIOR_PAUSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setBehaviorLearningPaused(paused: boolean): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (paused) localStorage.setItem(AI_BEHAVIOR_PAUSED_KEY, '1');
+      else localStorage.removeItem(AI_BEHAVIOR_PAUSED_KEY);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AI_BEHAVIOR_CHANGED_EVENT));
+    }
+  } catch {
+    // ignore
+  }
+  return paused;
+}
+
+export function resetBehaviorProfile(): AiBehaviorProfile {
+  const fresh = createEmptyProfile();
+  return saveBehaviorProfile(fresh);
 }
 
 export function recordUserBehaviorEvent(
@@ -95,6 +129,7 @@ export function recordUserBehaviorEvent(
   detail?: string
 ): AiBehaviorProfile {
   const current = getBehaviorProfile();
+  if (isBehaviorLearningPaused()) return current;
   const next: AiBehaviorProfile = {
     ...current,
     tabVisits: { ...current.tabVisits },

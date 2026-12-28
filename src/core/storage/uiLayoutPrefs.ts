@@ -76,12 +76,61 @@ export const CARD_DENSITY_OPTIONS: Array<{ id: CardDensity; label: string }> = [
   { id: 'spacious', label: 'جادار' },
 ];
 
-export type BackgroundTexture = 'clean' | 'mesh' | 'dots';
+export type BackgroundTexture = 'clean' | 'mesh' | 'dots' | 'diagonal';
+export type BgSceneMode = 'warehouse' | 'aurora-canvas' | 'studio-clean';
+export type CardDepthMode = 'flat' | 'soft' | 'deep';
+export type HeaderShadowMode = 'none' | 'soft' | 'strong';
+export type TickerSpeedMode = 'slow' | 'normal' | 'fast';
+export type NavIconSizeMode = 'sm' | 'md' | 'lg';
+export type DockAlignMode = 'center' | 'spread';
+export type OverviewGridColsMode = 'auto' | '2col' | '3col';
 
 export const BACKGROUND_TEXTURE_OPTIONS: Array<{ id: BackgroundTexture; label: string }> = [
   { id: 'clean', label: 'صاف' },
   { id: 'mesh', label: 'شبکه ظریف' },
   { id: 'dots', label: 'نقطه‌ای' },
+  { id: 'diagonal', label: 'هاشور مورب' },
+];
+
+export const BG_SCENE_MODE_OPTIONS: Array<{ id: BgSceneMode; label: string; icon: string }> = [
+  { id: 'warehouse', label: 'صحنه انبار سه‌بعدی', icon: 'warehouse' },
+  { id: 'aurora-canvas', label: 'بوم شفق نوری', icon: 'auto_awesome' },
+  { id: 'studio-clean', label: 'استودیو یکدست', icon: 'contrast' },
+];
+
+export const CARD_DEPTH_OPTIONS: Array<{ id: CardDepthMode; label: string }> = [
+  { id: 'flat', label: 'تخت' },
+  { id: 'soft', label: 'ملایم' },
+  { id: 'deep', label: 'عمیق' },
+];
+
+export const HEADER_SHADOW_OPTIONS: Array<{ id: HeaderShadowMode; label: string }> = [
+  { id: 'none', label: 'بدون سایه' },
+  { id: 'soft', label: 'ملایم' },
+  { id: 'strong', label: 'برجسته' },
+];
+
+export const TICKER_SPEED_OPTIONS: Array<{ id: TickerSpeedMode; label: string }> = [
+  { id: 'slow', label: 'آرام' },
+  { id: 'normal', label: 'معمولی' },
+  { id: 'fast', label: 'سریع' },
+];
+
+export const NAV_ICON_SIZE_OPTIONS: Array<{ id: NavIconSizeMode; label: string }> = [
+  { id: 'sm', label: 'ظریف' },
+  { id: 'md', label: 'متعادل' },
+  { id: 'lg', label: 'درشت' },
+];
+
+export const DOCK_ALIGN_OPTIONS: Array<{ id: DockAlignMode; label: string }> = [
+  { id: 'center', label: 'متمرکز' },
+  { id: 'spread', label: 'پخش یکنواخت' },
+];
+
+export const OVERVIEW_GRID_COLS_OPTIONS: Array<{ id: OverviewGridColsMode; label: string }> = [
+  { id: 'auto', label: 'هوشمند (استاندارد)' },
+  { id: '2col', label: '۲ ستون برابر' },
+  { id: '3col', label: '۳ ستون فشرده' },
 ];
 
 export const NAV_TAB_ICON_CHOICES: Array<{ id: string; label: string }> = [
@@ -120,11 +169,11 @@ export const AMBIENT_ATMOSPHERE_META: Array<{
   desc: string;
   swatch: string;
 }> = [
-  { id: 'default', label: 'استاندارد', desc: 'نورپردازی پیش‌فرض تم فعلی', swatch: 'from-slate-200 to-slate-400' },
-  { id: 'paper', label: 'کاغذ گرم', desc: 'کرم ملایم مناسب مطالعه طولانی', swatch: 'from-amber-50 to-orange-100' },
-  { id: 'oled', label: 'شب عمیق OLED', desc: 'مشکی مطلق با کنتراست بالا', swatch: 'from-zinc-950 to-slate-900' },
-  { id: 'calm-aurora', label: 'شفق آرام', desc: 'هاله ملایم نیلی و زمردی', swatch: 'from-indigo-500/40 via-sky-400/30 to-emerald-400/40' },
-  { id: 'ocean-mist', label: 'مه اقیانوسی', desc: 'طراوت آبی-سبز شفاف و خلوت', swatch: 'from-cyan-500/35 to-teal-500/40' },
+  { id: 'default', label: 'استاندارد', desc: 'نورپردازی متعادل مطابق تم روز/شب/اورا', swatch: 'from-slate-200 to-slate-400' },
+  { id: 'paper', label: 'کاغذ گرم', desc: 'کرم کاغذی در روز و قهوه‌ای ملایم در شب', swatch: 'from-amber-100 via-orange-100 to-amber-200' },
+  { id: 'oled', label: 'کنتراست مطلق OLED', desc: 'مشکی عمیق در شب و فریم شفاف در روز', swatch: 'from-zinc-950 to-slate-800' },
+  { id: 'calm-aurora', label: 'شفق آرام', desc: 'هاله نورانی نیلی و زمردی در هر سه تم', swatch: 'from-indigo-500/75 via-sky-400/65 to-emerald-400/75' },
+  { id: 'ocean-mist', label: 'مه اقیانوسی', desc: 'طراوت فیروزه‌ای و آبی شفاف در هر سه تم', swatch: 'from-cyan-500/75 to-teal-500/75' },
 ];
 
 export interface IranFxSitePreset {
@@ -178,19 +227,104 @@ export const DOCK_SHOW_LABELS_OPTIONS: Array<{ id: DockShowLabelsMode; label: st
   { id: 'icons', label: 'فقط آیکون' },
 ];
 
+export type HeaderActionId =
+  | 'quick_search'
+  | 'currency_toggle'
+  | 'privacy_blur'
+  | 'theme_cycle'
+  | 'tools_menu'
+  | 'customize_studio'
+  | 'notifications'
+  | 'cloud_sync'
+  | 'settings'
+  | 'calculator'
+  | 'ai_assistant'
+  | 'zen_mode'
+  | 'quick_entry'
+  | 'action_palette'
+  | 'audio_toggle'
+  | 'rates_ticker_toggle';
+
+export const HEADER_ACTION_META: Array<{
+  id: HeaderActionId;
+  label: string;
+  icon: string;
+  desc: string;
+}> = [
+  { id: 'quick_search', label: 'جستجوی سریع', icon: 'search', desc: 'جستجو و پرش فوری بین کل اسناد (Ctrl+K)' },
+  { id: 'currency_toggle', label: 'ریال / تومان', icon: 'payments', desc: 'تغییر سریع واحد نمایش مبالغ در سامانه' },
+  { id: 'privacy_blur', label: 'حریم مبالغ', icon: 'visibility', desc: 'مخفی‌سازی یا نمایش فوری مبالغ حساس' },
+  { id: 'theme_cycle', label: 'تغییر پوسته', icon: 'light_mode', desc: 'جابه‌جایی بین روز روشن، شب تیره و شیشه‌ای' },
+  { id: 'tools_menu', label: 'جعبه ابزار', icon: 'tune', desc: 'دسترسی یکجا به ماشین‌حساب، ممیزی و تنظیمات' },
+  { id: 'customize_studio', label: 'استودیوی ظاهر', icon: 'dashboard_customize', desc: 'باز کردن استودیوی شخصی‌سازی زنده' },
+  { id: 'notifications', label: 'مرکز اعلان‌ها', icon: 'notifications', desc: 'نمایش پیام‌ها و هشدارهای سررسید' },
+  { id: 'cloud_sync', label: 'همگام‌سازی زنده', icon: 'cloud_sync', desc: 'وضعیت پایگاه محلی، ابری و انتخاب دستگاه' },
+  { id: 'settings', label: 'تنظیمات سیستم', icon: 'settings', desc: 'تنظیمات شرکت، قالب فاکتور، نقش‌ها و پشتیبان' },
+  { id: 'calculator', label: 'ماشین‌حساب', icon: 'calculate', desc: 'دکمه مستقیم باز کردن ماشین‌حساب مالی' },
+  { id: 'ai_assistant', label: 'دستیار هوشمند', icon: 'auto_awesome', desc: 'دسترسی مستقیم به چت و فرمان صوتی هوش مصنوعی' },
+  { id: 'zen_mode', label: 'حالت تمرکز', icon: 'fullscreen', desc: 'مخفی‌سازی نوارها برای تمرکز کامل روی داده‌ها' },
+  { id: 'quick_entry', label: 'ثبت سریع', icon: 'bolt', desc: 'پنجره ثبت فوری فاکتور یا سند در ۱ کلیک' },
+  { id: 'action_palette', label: 'پالت دستورات', icon: 'terminal', desc: 'باز کردن فهرست سریع میانبرها و دستورات' },
+  { id: 'audio_toggle', label: 'افکت صدا', icon: 'volume_up', desc: 'قطع و وصل سریع بازخورد صوتی عملیات' },
+  { id: 'rates_ticker_toggle', label: 'نوار نرخ ارز', icon: 'currency_exchange', desc: 'نمایش یا مخفی‌سازی نوار متحرک نرخ ارز و طلا' },
+];
+
+export const DEFAULT_HEADER_ACTIONS: HeaderActionId[] = [
+  'quick_search',
+  'currency_toggle',
+  'privacy_blur',
+  'theme_cycle',
+  'tools_menu',
+  'customize_studio',
+  'notifications',
+  'cloud_sync',
+  'settings',
+];
+
+export type DeviceScopedNumericKey =
+  | 'headerHeightPx'
+  | 'headerRadiusPx'
+  | 'headerTopGapPx'
+  | 'headerBottomGapPx'
+  | 'headerSideInsetPx'
+  | 'headerMaxWidthPx'
+  | 'navWidthPx'
+  | 'navTabHeightPx'
+  | 'navTabPaddingPx'
+  | 'dockWidthPct'
+  | 'dockHeightPx'
+  | 'dockRadiusPx'
+  | 'dockBottomGapPx'
+  | 'cardRadiusPx'
+  | 'sectionGapPx'
+  | 'pagePaddingPx'
+  | 'contentMaxWidthPx'
+  | 'navItemGapPx';
+
 export interface DeviceScopedUiOverrides {
   headerHeightPx?: number;
   headerRadiusPx?: number;
   headerTopGapPx?: number;
   headerBottomGapPx?: number;
   headerSideInsetPx?: number;
+  headerMaxWidthPx?: number;
+  headerStyle?: HeaderStyle;
+  navWidthPx?: number;
+  navStyle?: NavStyle;
+  navSize?: NavSize;
+  navTabHeightPx?: number;
+  navTabPaddingPx?: number;
   dockWidthPct?: number;
   dockHeightPx?: number;
   dockRadiusPx?: number;
   dockBottomGapPx?: number;
+  dockShowLabels?: DockShowLabelsMode;
   cardRadiusPx?: number;
+  cardDensity?: CardDensity;
+  cardStyle?: CardStyle;
   sectionGapPx?: number;
   pagePaddingPx?: number;
+  contentMaxWidthPx?: number;
   navItemGapPx?: number;
 }
 
@@ -210,13 +344,20 @@ export interface UiLayoutPreferences {
   headerTopGapPx: number;
   headerBottomGapPx: number;
   headerSideInsetPx: number;
+  headerMaxWidthPx: number;
   showBrandSubtitle: boolean;
+  showHeaderBrandTitle: boolean;
+  showHeaderNav: boolean;
+  compactHeaderTabs: boolean;
+  headerActions: HeaderActionId[];
   brandIconName: string;
   brandShape: BrandShape;
   navWidthPx: number;
   navStyle: NavStyle;
   navSize: NavSize;
   navItemGapPx: number;
+  navTabHeightPx: number;
+  navTabPaddingPx: number;
   navTabIcons: Partial<Record<NavTab, string>>;
   dockWidthPct: number;
   dockRadiusPx: number;
@@ -224,14 +365,31 @@ export interface UiLayoutPreferences {
   dockBottomGapPx: number;
   dockShowLabels: DockShowLabelsMode;
   hoverCoachEnabled: boolean;
+  showFloatingActionDock: boolean;
   cardRadiusPx: number;
   cardDensity: CardDensity;
   cardStyle: CardStyle;
   sectionGapPx: number;
   pagePaddingPx: number;
+  contentMaxWidthPx: number;
   glassBlurPx: number;
   glassOpacityPct: number;
   backgroundTexture: BackgroundTexture;
+  bgSceneMode: BgSceneMode;
+  bgOpacityPct: number;
+  bgBlurPx: number;
+  ambientOrbsEnabled: boolean;
+  cardDepthMode: CardDepthMode;
+  interactiveTiltEnabled: boolean;
+  headerShadow: HeaderShadowMode;
+  stickyHeader: boolean;
+  showCompanyBadge: boolean;
+  tickerSpeed: TickerSpeedMode;
+  navIconSize: NavIconSizeMode;
+  dockAlign: DockAlignMode;
+  overviewGridCols: OverviewGridColsMode;
+  showQuickActionsBar: boolean;
+  tableGridLines: boolean;
   deviceOverrides?: Partial<Record<DeviceTargetScope, DeviceScopedUiOverrides>>;
 }
 
@@ -390,13 +548,20 @@ export const DEFAULT_UI_LAYOUT_PREFS: UiLayoutPreferences = {
   headerTopGapPx: 0,
   headerBottomGapPx: 10,
   headerSideInsetPx: 0,
+  headerMaxWidthPx: 1600,
   showBrandSubtitle: true,
+  showHeaderBrandTitle: true,
+  showHeaderNav: true,
+  compactHeaderTabs: false,
+  headerActions: [...DEFAULT_HEADER_ACTIONS],
   brandIconName: '',
   brandShape: 'circle',
   navWidthPx: 248,
   navStyle: 'pills',
   navSize: 'md',
   navItemGapPx: 4,
+  navTabHeightPx: 32,
+  navTabPaddingPx: 10,
   navTabIcons: {},
   dockWidthPct: 92,
   dockRadiusPx: 28,
@@ -404,14 +569,31 @@ export const DEFAULT_UI_LAYOUT_PREFS: UiLayoutPreferences = {
   dockBottomGapPx: 10,
   dockShowLabels: 'active',
   hoverCoachEnabled: true,
+  showFloatingActionDock: true,
   cardRadiusPx: 20,
   cardDensity: 'normal',
   cardStyle: 'glass',
   sectionGapPx: 14,
   pagePaddingPx: 16,
+  contentMaxWidthPx: 1600,
   glassBlurPx: 4,
   glassOpacityPct: 18,
   backgroundTexture: 'clean',
+  bgSceneMode: 'warehouse',
+  bgOpacityPct: 100,
+  bgBlurPx: 0,
+  ambientOrbsEnabled: true,
+  cardDepthMode: 'soft',
+  interactiveTiltEnabled: true,
+  headerShadow: 'soft',
+  stickyHeader: true,
+  showCompanyBadge: false,
+  tickerSpeed: 'normal',
+  navIconSize: 'md',
+  dockAlign: 'center',
+  overviewGridCols: 'auto',
+  showQuickActionsBar: true,
+  tableGridLines: false,
   deviceOverrides: {},
 };
 
@@ -427,19 +609,39 @@ const VALID_NAV_STYLES: ReadonlySet<NavStyle> = new Set(['pills', 'underline', '
 const VALID_NAV_SIZES: ReadonlySet<NavSize> = new Set(['sm', 'md', 'lg']);
 const VALID_CARD_DENSITIES: ReadonlySet<CardDensity> = new Set(['compact', 'normal', 'spacious']);
 const VALID_CARD_STYLES: ReadonlySet<CardStyle> = new Set(['glass', 'bordered', 'elevated', 'flat']);
-const VALID_BG_TEXTURES: ReadonlySet<BackgroundTexture> = new Set(['clean', 'mesh', 'dots']);
+const VALID_BG_TEXTURES: ReadonlySet<BackgroundTexture> = new Set(['clean', 'mesh', 'dots', 'diagonal']);
+const VALID_BG_SCENES: ReadonlySet<BgSceneMode> = new Set(['warehouse', 'aurora-canvas', 'studio-clean']);
+const VALID_CARD_DEPTHS: ReadonlySet<CardDepthMode> = new Set(['flat', 'soft', 'deep']);
+const VALID_HEADER_SHADOWS: ReadonlySet<HeaderShadowMode> = new Set(['none', 'soft', 'strong']);
+const VALID_TICKER_SPEEDS: ReadonlySet<TickerSpeedMode> = new Set(['slow', 'normal', 'fast']);
+const VALID_NAV_ICON_SIZES: ReadonlySet<NavIconSizeMode> = new Set(['sm', 'md', 'lg']);
+const VALID_DOCK_ALIGNS: ReadonlySet<DockAlignMode> = new Set(['center', 'spread']);
+const VALID_OVERVIEW_GRID_COLS: ReadonlySet<OverviewGridColsMode> = new Set(['auto', '2col', '3col']);
 const VALID_DOCK_LABELS: ReadonlySet<DockShowLabelsMode> = new Set(['active', 'always', 'icons']);
 const VALID_BRAND_ICONS: ReadonlySet<string> = new Set(BRAND_ICON_OPTIONS.map((o) => o.id));
 const VALID_TAB_ICONS: ReadonlySet<string> = new Set(
   [...NAV_TAB_ICON_CHOICES.map((o) => o.id), ...BRAND_ICON_OPTIONS.map((o) => o.id)].filter(Boolean)
 );
+const VALID_HEADER_ACTIONS: ReadonlySet<HeaderActionId> = new Set(HEADER_ACTION_META.map((a) => a.id));
 
-const SCOPED_BOUNDS: Record<keyof DeviceScopedUiOverrides, [number, number]> = {
+function sanitizeHeaderActions(raw: unknown): HeaderActionId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_HEADER_ACTIONS];
+  const filtered = Array.from(
+    new Set(raw.filter((x): x is HeaderActionId => typeof x === 'string' && VALID_HEADER_ACTIONS.has(x as HeaderActionId)))
+  );
+  return filtered.length > 0 ? filtered : ['tools_menu'];
+}
+
+const SCOPED_BOUNDS: Record<DeviceScopedNumericKey, [number, number]> = {
   headerHeightPx: [48, 84],
   headerRadiusPx: [0, 36],
   headerTopGapPx: [0, 28],
   headerBottomGapPx: [4, 36],
   headerSideInsetPx: [0, 32],
+  headerMaxWidthPx: [920, 1920],
+  navWidthPx: [216, 340],
+  navTabHeightPx: [26, 46],
+  navTabPaddingPx: [6, 22],
   dockWidthPct: [55, 100],
   dockHeightPx: [44, 78],
   dockRadiusPx: [10, 34],
@@ -447,21 +649,47 @@ const SCOPED_BOUNDS: Record<keyof DeviceScopedUiOverrides, [number, number]> = {
   cardRadiusPx: [8, 32],
   sectionGapPx: [8, 28],
   pagePaddingPx: [8, 32],
+  contentMaxWidthPx: [1000, 1920],
   navItemGapPx: [2, 14],
 };
 
 function sanitizeSingleScopeOverrides(raw: unknown): DeviceScopedUiOverrides | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
   const out: DeviceScopedUiOverrides = {};
   let hasAny = false;
   for (const [k, bounds] of Object.entries(SCOPED_BOUNDS) as Array<
-    [keyof DeviceScopedUiOverrides, [number, number]]
+    [DeviceScopedNumericKey, [number, number]]
   >) {
-    const val = (raw as Record<string, unknown>)[k];
+    const val = r[k];
     if (typeof val === 'number' && Number.isFinite(val)) {
       out[k] = clampUiNumber(val, bounds[0], bounds[1], bounds[0]);
       hasAny = true;
     }
+  }
+  if (typeof r.headerStyle === 'string' && VALID_HEADER_STYLES.has(r.headerStyle as HeaderStyle)) {
+    out.headerStyle = r.headerStyle as HeaderStyle;
+    hasAny = true;
+  }
+  if (typeof r.navStyle === 'string' && VALID_NAV_STYLES.has(r.navStyle as NavStyle)) {
+    out.navStyle = r.navStyle as NavStyle;
+    hasAny = true;
+  }
+  if (typeof r.navSize === 'string' && VALID_NAV_SIZES.has(r.navSize as NavSize)) {
+    out.navSize = r.navSize as NavSize;
+    hasAny = true;
+  }
+  if (typeof r.dockShowLabels === 'string' && VALID_DOCK_LABELS.has(r.dockShowLabels as DockShowLabelsMode)) {
+    out.dockShowLabels = r.dockShowLabels as DockShowLabelsMode;
+    hasAny = true;
+  }
+  if (typeof r.cardDensity === 'string' && VALID_CARD_DENSITIES.has(r.cardDensity as CardDensity)) {
+    out.cardDensity = r.cardDensity as CardDensity;
+    hasAny = true;
+  }
+  if (typeof r.cardStyle === 'string' && VALID_CARD_STYLES.has(r.cardStyle as CardStyle)) {
+    out.cardStyle = r.cardStyle as CardStyle;
+    hasAny = true;
   }
   return hasAny ? out : undefined;
 }
@@ -594,13 +822,20 @@ export function loadUiLayoutPrefs(): UiLayoutPreferences {
       headerTopGapPx: clampUiNumber(parsed.headerTopGapPx, 0, 28, 0),
       headerBottomGapPx: clampUiNumber(parsed.headerBottomGapPx, 4, 36, 10),
       headerSideInsetPx: clampUiNumber(parsed.headerSideInsetPx, 0, 32, 0),
+      headerMaxWidthPx: clampUiNumber(parsed.headerMaxWidthPx, 920, 1920, 1600),
       showBrandSubtitle: parsed.showBrandSubtitle !== false,
+      showHeaderBrandTitle: parsed.showHeaderBrandTitle !== false,
+      showHeaderNav: parsed.showHeaderNav !== false,
+      compactHeaderTabs: Boolean(parsed.compactHeaderTabs),
+      headerActions: sanitizeHeaderActions(parsed.headerActions),
       brandIconName,
       brandShape,
       navWidthPx: clampUiNumber(parsed.navWidthPx, 216, 340, 248),
       navStyle,
       navSize,
       navItemGapPx: clampUiNumber(parsed.navItemGapPx, 2, 14, 4),
+      navTabHeightPx: clampUiNumber(parsed.navTabHeightPx, 26, 46, 32),
+      navTabPaddingPx: clampUiNumber(parsed.navTabPaddingPx, 6, 22, 10),
       navTabIcons: sanitizeNavTabIcons(parsed.navTabIcons),
       dockWidthPct: clampUiNumber(parsed.dockWidthPct, 55, 100, 92),
       dockRadiusPx: clampUiNumber(parsed.dockRadiusPx, 10, 34, 28),
@@ -608,14 +843,40 @@ export function loadUiLayoutPrefs(): UiLayoutPreferences {
       dockBottomGapPx: clampUiNumber(parsed.dockBottomGapPx, 4, 36, 10),
       dockShowLabels,
       hoverCoachEnabled: parsed.hoverCoachEnabled !== false,
+      showFloatingActionDock: parsed.showFloatingActionDock !== false,
       cardRadiusPx: clampUiNumber(parsed.cardRadiusPx, 8, 32, 20),
       cardDensity,
       cardStyle,
       sectionGapPx: clampUiNumber(parsed.sectionGapPx, 8, 28, 14),
       pagePaddingPx: clampUiNumber(parsed.pagePaddingPx, 8, 32, 16),
+      contentMaxWidthPx: clampUiNumber(parsed.contentMaxWidthPx, 1000, 1920, 1600),
       glassBlurPx: clampUiNumber(parsed.glassBlurPx, 0, 24, 4),
       glassOpacityPct: clampUiNumber(parsed.glassOpacityPct, 8, 95, 18),
       backgroundTexture,
+      bgSceneMode:
+        parsed.bgSceneMode && VALID_BG_SCENES.has(parsed.bgSceneMode) ? parsed.bgSceneMode : 'warehouse',
+      bgOpacityPct: clampUiNumber(parsed.bgOpacityPct, 15, 100, 100),
+      bgBlurPx: clampUiNumber(parsed.bgBlurPx, 0, 18, 0),
+      ambientOrbsEnabled: parsed.ambientOrbsEnabled !== false,
+      cardDepthMode:
+        parsed.cardDepthMode && VALID_CARD_DEPTHS.has(parsed.cardDepthMode) ? parsed.cardDepthMode : 'soft',
+      interactiveTiltEnabled: parsed.interactiveTiltEnabled !== false,
+      headerShadow:
+        parsed.headerShadow && VALID_HEADER_SHADOWS.has(parsed.headerShadow) ? parsed.headerShadow : 'soft',
+      stickyHeader: parsed.stickyHeader !== false,
+      showCompanyBadge: Boolean(parsed.showCompanyBadge),
+      tickerSpeed:
+        parsed.tickerSpeed && VALID_TICKER_SPEEDS.has(parsed.tickerSpeed) ? parsed.tickerSpeed : 'normal',
+      navIconSize:
+        parsed.navIconSize && VALID_NAV_ICON_SIZES.has(parsed.navIconSize) ? parsed.navIconSize : 'md',
+      dockAlign:
+        parsed.dockAlign && VALID_DOCK_ALIGNS.has(parsed.dockAlign) ? parsed.dockAlign : 'center',
+      overviewGridCols:
+        parsed.overviewGridCols && VALID_OVERVIEW_GRID_COLS.has(parsed.overviewGridCols)
+          ? parsed.overviewGridCols
+          : 'auto',
+      showQuickActionsBar: parsed.showQuickActionsBar !== false,
+      tableGridLines: Boolean(parsed.tableGridLines),
       deviceOverrides: sanitizeDeviceOverrides(parsed.deviceOverrides),
     };
   } catch {
@@ -625,6 +886,7 @@ export function loadUiLayoutPrefs(): UiLayoutPreferences {
       hiddenNavTabs: [],
       mobileDockTabs: [...DEFAULT_MOBILE_DOCK_TABS],
       overviewCardOrder: [...DEFAULT_OVERVIEW_CARD_ORDER],
+      headerActions: [...DEFAULT_HEADER_ACTIONS],
       navTabIcons: {},
       deviceOverrides: {},
     };
@@ -641,16 +903,19 @@ export function applyAtmosphereAttribute(atmosphere: AmbientAtmosphere): void {
   document.documentElement.setAttribute('data-atmosphere', atmosphere);
 }
 
-function buildDeviceMediaCssBlock(
+export function buildDeviceMediaCssBlock(
   scope: DeviceTargetScope,
-  overrides: DeviceScopedUiOverrides
+  overrides: DeviceScopedUiOverrides,
+  basePrefs: UiLayoutPreferences = DEFAULT_UI_LAYOUT_PREFS
 ): string {
   const vars: string[] = [];
+  const rules: string[] = [];
   if (typeof overrides.headerHeightPx === 'number') vars.push(`--bh-header-height: ${overrides.headerHeightPx}px;`);
-  if (typeof overrides.headerRadiusPx === 'number') vars.push(`--bh-header-radius: ${overrides.headerRadiusPx}px;`);
-  if (typeof overrides.headerTopGapPx === 'number') vars.push(`--bh-header-top-gap: ${overrides.headerTopGapPx}px;`);
-  if (typeof overrides.headerBottomGapPx === 'number') vars.push(`--bh-header-bottom-gap: ${overrides.headerBottomGapPx}px;`);
-  if (typeof overrides.headerSideInsetPx === 'number') vars.push(`--bh-header-inset: ${overrides.headerSideInsetPx}px;`);
+  if (typeof overrides.headerMaxWidthPx === 'number') vars.push(`--bh-header-max-w: ${overrides.headerMaxWidthPx}px;`);
+  if (typeof overrides.contentMaxWidthPx === 'number') vars.push(`--bh-content-max-w: ${overrides.contentMaxWidthPx}px;`);
+  if (typeof overrides.navWidthPx === 'number') vars.push(`--bh-sidebar-width: ${overrides.navWidthPx}px;`);
+  if (typeof overrides.navTabHeightPx === 'number') vars.push(`--bh-nav-tab-h: ${overrides.navTabHeightPx}px;`);
+  if (typeof overrides.navTabPaddingPx === 'number') vars.push(`--bh-nav-tab-px: ${overrides.navTabPaddingPx}px;`);
   if (typeof overrides.dockWidthPct === 'number') vars.push(`--bh-dock-width: ${overrides.dockWidthPct};`);
   if (typeof overrides.dockRadiusPx === 'number') vars.push(`--bh-dock-radius: ${overrides.dockRadiusPx}px;`);
   if (typeof overrides.dockHeightPx === 'number') vars.push(`--bh-dock-height: ${overrides.dockHeightPx}px;`);
@@ -662,14 +927,123 @@ function buildDeviceMediaCssBlock(
   if (typeof overrides.sectionGapPx === 'number') vars.push(`--bh-section-gap: ${overrides.sectionGapPx}px;`);
   if (typeof overrides.pagePaddingPx === 'number') vars.push(`--bh-page-px: ${overrides.pagePaddingPx}px;`);
   if (typeof overrides.navItemGapPx === 'number') vars.push(`--bh-nav-gap: ${overrides.navItemGapPx}px;`);
-  if (vars.length === 0) return '';
+
+  // Resolve effective header geometry whenever headerStyle OR geometry overrides exist
+  const effStyle = overrides.headerStyle ?? basePrefs.headerStyle;
+  const hasHeaderOverride =
+    overrides.headerStyle !== undefined ||
+    typeof overrides.headerRadiusPx === 'number' ||
+    typeof overrides.headerTopGapPx === 'number' ||
+    typeof overrides.headerBottomGapPx === 'number' ||
+    typeof overrides.headerSideInsetPx === 'number' ||
+    typeof overrides.headerMaxWidthPx === 'number';
+
+  if (hasHeaderOverride) {
+    const rawR = overrides.headerRadiusPx ?? basePrefs.headerRadiusPx;
+    const rawTop = overrides.headerTopGapPx ?? basePrefs.headerTopGapPx;
+    const rawBottom = overrides.headerBottomGapPx ?? basePrefs.headerBottomGapPx;
+    const rawInset = overrides.headerSideInsetPx ?? basePrefs.headerSideInsetPx;
+    const rawMaxW = overrides.headerMaxWidthPx ?? basePrefs.headerMaxWidthPx ?? 1600;
+    const isScopedFloating = effStyle === 'floating';
+    const effR = isScopedFloating ? Math.max(rawR, 26) : rawR;
+    const effTop = isScopedFloating ? Math.max(rawTop, 8) : rawTop;
+    const effInset =
+      isScopedFloating || effR > 0 ? Math.max(rawInset, isScopedFloating ? 16 : 12) : rawInset;
+    const effBottom = isScopedFloating ? Math.max(rawBottom, 14) : rawBottom;
+
+    vars.push(`--bh-header-radius: ${effR}px;`);
+    vars.push(`--bh-header-top-gap: ${effTop}px;`);
+    vars.push(`--bh-header-bottom-gap: ${effBottom}px;`);
+    vars.push(`--bh-header-inset: ${effInset}px;`);
+
+    if (isScopedFloating || effR > 0) {
+      const capW = Math.min(rawMaxW, 1584);
+      rules.push(
+        `.bh-header-shell { max-width: min(${capW}px, calc(100% - ${effInset * 2}px)) !important; background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 88%, transparent) !important; backdrop-filter: blur(18px) saturate(150%) !important; -webkit-backdrop-filter: blur(18px) saturate(150%) !important; border: 1px solid rgba(15, 23, 42, 0.14) !important; box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.22) !important; }`
+      );
+      rules.push(
+        `html.dark .bh-header-shell, html.aura .bh-header-shell { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 90%, transparent) !important; border-color: rgba(226, 232, 240, 0.18) !important; box-shadow: 0 12px 30px -12px rgba(2, 6, 23, 0.62) !important; }`
+      );
+    } else if (overrides.headerStyle === 'solid') {
+      rules.push(
+        `.bh-header-shell { max-width: none !important; background-color: var(--color-light-surface-container-lowest) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: none !important; border-bottom: 1px solid rgba(15, 23, 42, 0.12) !important; box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.14) !important; }`
+      );
+      rules.push(
+        `html.dark .bh-header-shell, html.aura .bh-header-shell { background-color: var(--color-dark-surface-container-low) !important; border-bottom-color: rgba(226, 232, 240, 0.14) !important; box-shadow: 0 4px 16px -6px rgba(2, 6, 23, 0.65) !important; }`
+      );
+    } else if (overrides.headerStyle === 'minimal') {
+      rules.push(
+        `.bh-header-shell { max-width: none !important; background-color: transparent !important; backdrop-filter: blur(4px) !important; -webkit-backdrop-filter: blur(4px) !important; border: none !important; box-shadow: none !important; }`
+      );
+    } else if (overrides.headerStyle === 'glass') {
+      rules.push(
+        `.bh-header-shell { max-width: none !important; background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 34%, transparent) !important; backdrop-filter: blur(12px) !important; -webkit-backdrop-filter: blur(12px) !important; border: none !important; border-bottom: 1px solid rgba(15, 23, 42, 0.12) !important; }`
+      );
+      rules.push(
+        `html.dark .bh-header-shell, html.aura .bh-header-shell { background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 38%, transparent) !important; border-bottom-color: rgba(226, 232, 240, 0.14) !important; }`
+      );
+    }
+  }
+
+  if (overrides.dockShowLabels === 'always') {
+    rules.push(`.bh-bottom-dock .bh-dock-label { max-width: 78px !important; opacity: 1 !important; }`);
+  } else if (overrides.dockShowLabels === 'icons') {
+    rules.push(`.bh-bottom-dock .bh-dock-label { max-width: 0 !important; opacity: 0 !important; }`);
+  } else if (overrides.dockShowLabels === 'active') {
+    rules.push(`.bh-bottom-dock [aria-selected="false"] .bh-dock-label { max-width: 0 !important; opacity: 0 !important; }`);
+    rules.push(`.bh-bottom-dock [aria-selected="true"] .bh-dock-label { max-width: 78px !important; opacity: 1 !important; }`);
+  }
+
+  if (overrides.cardDensity === 'compact') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) { padding: 0.65rem !important; }`);
+  } else if (overrides.cardDensity === 'normal') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) { padding: 0.95rem !important; }`);
+  } else if (overrides.cardDensity === 'spacious') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) { padding: 1.35rem !important; }`);
+  }
+
+  if (overrides.cardStyle === 'flat') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-low) 88%, transparent) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; box-shadow: none !important; }`);
+    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 86%, transparent) !important; }`);
+  } else if (overrides.cardStyle === 'bordered') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent) !important; border-width: 1.5px !important; border-color: rgba(15, 23, 42, 0.24) !important; box-shadow: none !important; }`);
+    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 78%, transparent) !important; border-color: rgba(226, 232, 240, 0.26) !important; }`);
+  } else if (overrides.cardStyle === 'elevated') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 92%, transparent) !important; box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.24) !important; }`);
+    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 92%, transparent) !important; box-shadow: 0 16px 34px -14px rgba(2, 6, 23, 0.65) !important; }`);
+  } else if (overrides.cardStyle === 'glass') {
+    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) var(--bh-glass-opacity, 18%), transparent) !important; backdrop-filter: blur(var(--bh-glass-blur, 4px)) saturate(112%) !important; -webkit-backdrop-filter: blur(var(--bh-glass-blur, 4px)) saturate(112%) !important; border-width: 1px !important; box-shadow: none !important; }`);
+    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) var(--bh-glass-opacity, 18%), transparent) !important; }`);
+  }
+
+  if (overrides.navSize === 'sm') {
+    rules.push(`.bh-header-shell [role="tab"] { min-height: 1.75rem; height: 1.75rem; font-size: 10.5px; padding-inline: 0.45rem; }`);
+  } else if (overrides.navSize === 'md') {
+    rules.push(`.bh-header-shell [role="tab"] { min-height: 2rem; height: 2rem; font-size: 11.5px; padding-inline: 0.6rem; }`);
+  } else if (overrides.navSize === 'lg') {
+    rules.push(`.bh-header-shell [role="tab"] { min-height: 2.35rem; height: 2.35rem; font-size: 12.5px; padding-inline: 0.85rem; }`);
+  }
+
+  if (overrides.navStyle === 'underline') {
+    rules.push(`.bh-header-shell [role="tablist"] { background-color: transparent !important; border-color: transparent !important; box-shadow: none !important; }`);
+    rules.push(`.bh-header-shell .bh-sliding-pill { top: auto; bottom: 0; height: 3px !important; border: none !important; border-radius: 9999px !important; }`);
+  } else if (overrides.navStyle === 'minimal') {
+    rules.push(`.bh-header-shell [role="tablist"] { background-color: transparent !important; border-color: transparent !important; box-shadow: none !important; }`);
+  } else if (overrides.navStyle === 'boxed') {
+    rules.push(`.bh-header-shell [role="tablist"], .bh-header-shell .bh-sliding-pill, .bh-header-shell [role="tab"], .bh-bottom-dock .bh-sliding-pill { border-radius: 0.65rem !important; }`);
+  } else if (overrides.navStyle === 'pills') {
+    rules.push(`.bh-header-shell [role="tablist"], .bh-header-shell .bh-sliding-pill, .bh-header-shell [role="tab"], .bh-bottom-dock .bh-sliding-pill { border-radius: 9999px !important; }`);
+  }
+
+  if (vars.length === 0 && rules.length === 0) return '';
   const query =
     scope === 'mobile'
       ? '@media (max-width: 767px)'
       : scope === 'tablet'
       ? '@media (min-width: 768px) and (max-width: 1023px)'
       : '@media (min-width: 1024px)';
-  return `${query} { :root { ${vars.join(' ')} } }`;
+  const inner = [vars.length > 0 ? `:root { ${vars.join(' ')} }` : '', ...rules].filter(Boolean).join(' ');
+  return `${query} { ${inner} }`;
 }
 
 export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
@@ -680,8 +1054,11 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   const headerTop = clampUiNumber(prefs.headerTopGapPx, 0, 28, 0);
   const headerBottom = clampUiNumber(prefs.headerBottomGapPx, 4, 36, 10);
   const headerInset = clampUiNumber(prefs.headerSideInsetPx, 0, 32, 0);
+  const headerMaxW = clampUiNumber(prefs.headerMaxWidthPx, 920, 1920, 1600);
   const navW = clampUiNumber(prefs.navWidthPx, 216, 340, 248);
   const navGap = clampUiNumber(prefs.navItemGapPx, 2, 14, 4);
+  const navTabH = clampUiNumber(prefs.navTabHeightPx, 26, 46, 32);
+  const navTabPx = clampUiNumber(prefs.navTabPaddingPx, 6, 22, 10);
   const cardR = clampUiNumber(prefs.cardRadiusPx, 8, 32, 20);
   const dockW = clampUiNumber(prefs.dockWidthPct, 55, 100, 92);
   const dockR = clampUiNumber(prefs.dockRadiusPx, 10, 34, 28);
@@ -689,6 +1066,7 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   const dockBottom = clampUiNumber(prefs.dockBottomGapPx, 4, 36, 10);
   const sectionGap = clampUiNumber(prefs.sectionGapPx, 8, 28, 14);
   const pagePad = clampUiNumber(prefs.pagePaddingPx, 8, 32, 16);
+  const contentMaxW = clampUiNumber(prefs.contentMaxWidthPx, 1000, 1920, 1600);
   const glassBlur = clampUiNumber(prefs.glassBlurPx, 0, 24, 4);
   const glassOpacity = clampUiNumber(prefs.glassOpacityPct, 8, 95, 18);
 
@@ -699,13 +1077,21 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
     isFloating || effectiveHeaderR > 0 ? Math.max(headerInset, isFloating ? 16 : 12) : headerInset;
   const effectiveHeaderBottom = isFloating ? Math.max(headerBottom, 14) : headerBottom;
 
+  const bgOpacity = clampUiNumber(prefs.bgOpacityPct, 15, 100, 100);
+  const bgBlur = clampUiNumber(prefs.bgBlurPx, 0, 18, 0);
+  const tickerDuration =
+    prefs.tickerSpeed === 'slow' ? '52s' : prefs.tickerSpeed === 'fast' ? '18s' : '34s';
+
   root.style.setProperty('--bh-header-height', `${headerH}px`);
   root.style.setProperty('--bh-header-radius', `${effectiveHeaderR}px`);
   root.style.setProperty('--bh-header-top-gap', `${effectiveHeaderTop}px`);
   root.style.setProperty('--bh-header-bottom-gap', `${effectiveHeaderBottom}px`);
   root.style.setProperty('--bh-header-inset', `${effectiveHeaderInset}px`);
+  root.style.setProperty('--bh-header-max-w', `${headerMaxW}px`);
   root.style.setProperty('--bh-sidebar-width', `${navW}px`);
   root.style.setProperty('--bh-nav-gap', `${navGap}px`);
+  root.style.setProperty('--bh-nav-tab-h', `${navTabH}px`);
+  root.style.setProperty('--bh-nav-tab-px', `${navTabPx}px`);
   root.style.setProperty('--bh-card-radius', `${cardR}px`);
   root.style.setProperty('--radius-card', `${cardR}px`);
   root.style.setProperty('--bh-dock-width', `${dockW}`);
@@ -714,17 +1100,30 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   root.style.setProperty('--bh-dock-bottom-gap', `${dockBottom}px`);
   root.style.setProperty('--bh-section-gap', `${sectionGap}px`);
   root.style.setProperty('--bh-page-px', `${pagePad}px`);
+  root.style.setProperty('--bh-content-max-w', `${contentMaxW}px`);
   root.style.setProperty('--bh-glass-blur', `${glassBlur}px`);
   root.style.setProperty('--bh-glass-opacity', `${glassOpacity}%`);
+  root.style.setProperty('--bh-bg-opacity', `${bgOpacity / 100}`);
+  root.style.setProperty('--bh-bg-blur', `${bgBlur}px`);
+  root.style.setProperty('--bh-ticker-duration', tickerDuration);
 
   root.setAttribute('data-header-style', prefs.headerStyle);
   root.setAttribute('data-header-rounded', effectiveHeaderR > 0 ? 'true' : 'false');
+  root.setAttribute('data-header-shadow', prefs.headerShadow ?? 'soft');
+  root.setAttribute('data-header-sticky', prefs.stickyHeader !== false ? 'true' : 'false');
   root.setAttribute('data-nav-style', prefs.navStyle);
   root.setAttribute('data-nav-size', prefs.navSize);
+  root.setAttribute('data-nav-icon-size', prefs.navIconSize ?? 'md');
   root.setAttribute('data-dock-labels', prefs.dockShowLabels ?? 'active');
+  root.setAttribute('data-dock-align', prefs.dockAlign ?? 'center');
   root.setAttribute('data-card-style', prefs.cardStyle);
   root.setAttribute('data-card-density', prefs.cardDensity);
+  root.setAttribute('data-card-depth', prefs.cardDepthMode ?? 'soft');
   root.setAttribute('data-bg-texture', prefs.backgroundTexture);
+  root.setAttribute('data-bg-scene', prefs.bgSceneMode ?? 'warehouse');
+  root.setAttribute('data-ambient-orbs', prefs.ambientOrbsEnabled !== false ? 'true' : 'false');
+  root.setAttribute('data-interactive-tilt', prefs.interactiveTiltEnabled !== false ? 'true' : 'false');
+  root.setAttribute('data-table-grid', prefs.tableGridLines ? 'lines' : 'clean');
 
   // Inject media-query scoped device overrides (mobile / tablet / desktop)
   let styleEl = document.getElementById('bh-device-scoped-vars') as HTMLStyleElement | null;
@@ -733,7 +1132,7 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
     for (const scope of ['mobile', 'tablet', 'desktop'] as const) {
       const ov = prefs.deviceOverrides[scope];
       if (ov) {
-        const block = buildDeviceMediaCssBlock(scope, ov);
+        const block = buildDeviceMediaCssBlock(scope, ov, prefs);
         if (block) blocks.push(block);
       }
     }
@@ -750,7 +1149,7 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   }
 }
 
-export function resolveScopedUiValue<K extends keyof DeviceScopedUiOverrides>(
+export function resolveScopedUiValue<K extends DeviceScopedNumericKey>(
   prefs: UiLayoutPreferences,
   scope: AllTargetScope,
   key: K
@@ -760,6 +1159,18 @@ export function resolveScopedUiValue<K extends keyof DeviceScopedUiOverrides>(
     if (typeof ov === 'number' && Number.isFinite(ov)) return ov;
   }
   return prefs[key];
+}
+
+export function resolveScopedUiOption<K extends keyof DeviceScopedUiOverrides>(
+  prefs: UiLayoutPreferences,
+  scope: AllTargetScope,
+  key: K
+): NonNullable<DeviceScopedUiOverrides[K]> {
+  if (scope !== 'all') {
+    const ov = prefs.deviceOverrides?.[scope]?.[key];
+    if (ov !== undefined) return ov as NonNullable<DeviceScopedUiOverrides[K]>;
+  }
+  return prefs[key] as NonNullable<DeviceScopedUiOverrides[K]>;
 }
 
 export function updateScopedUiPrefs(
@@ -813,13 +1224,20 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
     headerTopGapPx: clampUiNumber(next.headerTopGapPx, 0, 28, 0),
     headerBottomGapPx: clampUiNumber(next.headerBottomGapPx, 4, 36, 10),
     headerSideInsetPx: clampUiNumber(next.headerSideInsetPx, 0, 32, 0),
+    headerMaxWidthPx: clampUiNumber(next.headerMaxWidthPx, 920, 1920, 1600),
     showBrandSubtitle: next.showBrandSubtitle !== false,
+    showHeaderBrandTitle: next.showHeaderBrandTitle !== false,
+    showHeaderNav: next.showHeaderNav !== false,
+    compactHeaderTabs: Boolean(next.compactHeaderTabs),
+    headerActions: sanitizeHeaderActions(next.headerActions),
     brandIconName: VALID_BRAND_ICONS.has(next.brandIconName) ? next.brandIconName : '',
     brandShape: VALID_BRAND_SHAPES.has(next.brandShape) ? next.brandShape : 'circle',
     navWidthPx: clampUiNumber(next.navWidthPx, 216, 340, 248),
     navStyle: VALID_NAV_STYLES.has(next.navStyle) ? next.navStyle : 'pills',
     navSize: VALID_NAV_SIZES.has(next.navSize) ? next.navSize : 'md',
     navItemGapPx: clampUiNumber(next.navItemGapPx, 2, 14, 4),
+    navTabHeightPx: clampUiNumber(next.navTabHeightPx, 26, 46, 32),
+    navTabPaddingPx: clampUiNumber(next.navTabPaddingPx, 6, 22, 10),
     navTabIcons: sanitizeNavTabIcons(next.navTabIcons),
     dockWidthPct: clampUiNumber(next.dockWidthPct, 55, 100, 92),
     dockRadiusPx: clampUiNumber(next.dockRadiusPx, 10, 34, 28),
@@ -830,14 +1248,31 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
         ? next.dockShowLabels
         : 'active',
     hoverCoachEnabled: next.hoverCoachEnabled !== false,
+    showFloatingActionDock: next.showFloatingActionDock !== false,
     cardRadiusPx: clampUiNumber(next.cardRadiusPx, 8, 32, 20),
     cardDensity: VALID_CARD_DENSITIES.has(next.cardDensity) ? next.cardDensity : 'normal',
     cardStyle: VALID_CARD_STYLES.has(next.cardStyle) ? next.cardStyle : 'glass',
     sectionGapPx: clampUiNumber(next.sectionGapPx, 8, 28, 14),
     pagePaddingPx: clampUiNumber(next.pagePaddingPx, 8, 32, 16),
+    contentMaxWidthPx: clampUiNumber(next.contentMaxWidthPx, 1000, 1920, 1600),
     glassBlurPx: clampUiNumber(next.glassBlurPx, 0, 24, 4),
     glassOpacityPct: clampUiNumber(next.glassOpacityPct, 8, 95, 18),
     backgroundTexture: VALID_BG_TEXTURES.has(next.backgroundTexture) ? next.backgroundTexture : 'clean',
+    bgSceneMode: VALID_BG_SCENES.has(next.bgSceneMode) ? next.bgSceneMode : 'warehouse',
+    bgOpacityPct: clampUiNumber(next.bgOpacityPct, 15, 100, 100),
+    bgBlurPx: clampUiNumber(next.bgBlurPx, 0, 18, 0),
+    ambientOrbsEnabled: next.ambientOrbsEnabled !== false,
+    cardDepthMode: VALID_CARD_DEPTHS.has(next.cardDepthMode) ? next.cardDepthMode : 'soft',
+    interactiveTiltEnabled: next.interactiveTiltEnabled !== false,
+    headerShadow: VALID_HEADER_SHADOWS.has(next.headerShadow) ? next.headerShadow : 'soft',
+    stickyHeader: next.stickyHeader !== false,
+    showCompanyBadge: Boolean(next.showCompanyBadge),
+    tickerSpeed: VALID_TICKER_SPEEDS.has(next.tickerSpeed) ? next.tickerSpeed : 'normal',
+    navIconSize: VALID_NAV_ICON_SIZES.has(next.navIconSize) ? next.navIconSize : 'md',
+    dockAlign: VALID_DOCK_ALIGNS.has(next.dockAlign) ? next.dockAlign : 'center',
+    overviewGridCols: VALID_OVERVIEW_GRID_COLS.has(next.overviewGridCols) ? next.overviewGridCols : 'auto',
+    showQuickActionsBar: next.showQuickActionsBar !== false,
+    tableGridLines: Boolean(next.tableGridLines),
     deviceOverrides: sanitizeDeviceOverrides(next.deviceOverrides),
   };
   try {
@@ -868,6 +1303,7 @@ export function resetUiLayoutPrefs(): UiLayoutPreferences {
     hiddenNavTabs: [],
     mobileDockTabs: [...DEFAULT_MOBILE_DOCK_TABS],
     overviewCardOrder: [...DEFAULT_OVERVIEW_CARD_ORDER],
+    headerActions: [...DEFAULT_HEADER_ACTIONS],
     navTabIcons: {},
     deviceOverrides: {},
   });

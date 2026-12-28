@@ -83,10 +83,25 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       el.style.left = `${chosenLeft - parentRect.left - parentClientLeft}px`;
       el.style.right = 'auto';
 
-      // Compute vertical flip / max-height clamping (leave breathing room for mobile bottom dock when opening downward near top)
-      const bottomSafeReserve = vw < 1024 && placement === 'bottom' && parentRect.top < 120 ? 78 : effectiveMargin;
+      // Compute vertical flip / max-height clamping dynamically using floating header & custom bottom dock vars
+      const rootStyles = getComputedStyle(document.documentElement);
+      const parseCssPx = (prop: string, fb: number) => {
+        const val = parseFloat(rootStyles.getPropertyValue(prop));
+        return Number.isFinite(val) ? val : fb;
+      };
+      const dockReserve =
+        vw < 1024
+          ? parseCssPx('--bh-dock-height', 54) + parseCssPx('--bh-dock-bottom-gap', 10) + 18
+          : effectiveMargin;
+      const headerReserve =
+        placement === 'top' && vw < 1024
+          ? Math.max(effectiveMargin, parseCssPx('--bh-header-height', 56) + parseCssPx('--bh-header-top-gap', 0) + 10)
+          : effectiveMargin;
+
+      const bottomSafeReserve =
+        vw < 1024 && placement === 'bottom' && parentRect.top < 150 ? dockReserve : effectiveMargin;
       const spaceBelow = Math.max(0, vh - parentRect.bottom - bottomSafeReserve - gap);
-      const spaceAbove = Math.max(0, parentRect.top - effectiveMargin - gap);
+      const spaceAbove = Math.max(0, parentRect.top - headerReserve - gap);
 
       const useTop =
         placement === 'top'

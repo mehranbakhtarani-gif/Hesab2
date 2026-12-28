@@ -21,6 +21,7 @@ import { AmountInput, KbdHint, getSmartDefault, handleFormEnterKeyDown, setSmart
 import { AssetsCurrenciesTab, AssetsFixedAssetsTab } from '../components/assets/AssetsSecondaryTabs';
 import { AssetsQuickTreasuryModals } from '../components/assets/AssetsQuickTreasuryModals';
 import { FxRevaluationModal } from '../components/FxRevaluationModal';
+import { TactileCopyButton } from '../components/MotionPrimitives';
 import {
   CalibratedChequePrintModal,
   ChequeCashflowCalendar,
@@ -602,8 +603,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="font-bold truncate">{c.party}</div>
-                        <div className="text-[11px] font-mono text-light-on-surface-variant">
-                          {c.chequeNumber} · {c.bank}
+                        <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono text-light-on-surface-variant">
+                          <TactileCopyButton value={c.chequeNumber} displayText={c.chequeNumber} label="کپی شماره چک" compact />
+                          <span>· {c.bank}</span>
                         </div>
                       </div>
                       <span
@@ -690,8 +692,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     {filteredCheques.map((c) => (
                       <tr key={c.id}>
                         <td className="py-2.5 px-2 font-mono">
-                          <div>{c.chequeNumber}</div>
-                          {c.sayadiId && <div className="text-[11px] text-light-on-surface-variant">{c.sayadiId}</div>}
+                          <div className="flex flex-col items-start gap-1">
+                            <TactileCopyButton value={c.chequeNumber} displayText={c.chequeNumber} label="کپی شماره چک" compact />
+                            {c.sayadiId && (
+                              <TactileCopyButton value={c.sayadiId} displayText={c.sayadiId} label="کپی شناسه صیادی" compact />
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-2 font-semibold">{c.party}</td>
                         <td className="py-2.5 px-2">

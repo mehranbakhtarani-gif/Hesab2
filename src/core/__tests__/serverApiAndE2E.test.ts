@@ -440,7 +440,9 @@ test('published PWA dist assets, manifest credentials, SW precache uniqueness, a
   assert.ok(manifest.icons?.some((ic) => ic.sizes === '512x512' && ic.purpose === 'maskable'));
 
   const swSrc = await fs.readFile(path.join(rootDir, 'dist/sw.js'), 'utf8');
-  const precacheUrls = Array.from(swSrc.matchAll(/\{url:"([^"]+)"/g)).map((m) => m[1]);
+  const precacheUrls = Array.from(swSrc.matchAll(/\{\s*["']?url["']?\s*:\s*["']([^"']+)["']/g)).map(
+    (m) => m[1]
+  );
   assert.ok(precacheUrls.length > 10);
   assert.equal(
     new Set(precacheUrls).size,

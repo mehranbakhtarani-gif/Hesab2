@@ -66,12 +66,28 @@ export default function App() {
   }, [themeMode]);
 
   useEffect(() => {
-    // Preload main workspace chunk silently while the user signs in so the transition has zero stutter
-    const timer = window.setTimeout(() => {
+    // Preload main workspace chunk gently during browser idle time so initial LoginGate renders smoothly
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const prefetch = () => {
       void loadAuthenticatedShell().catch(() => {});
-    }, 350);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(prefetch, { timeout: 2400 });
+    } else {
+      timerId = window.setTimeout(prefetch, 1400);
+    }
     return () => {
-      window.clearTimeout(timer);
+      if (idleId !== null && typeof w.cancelIdleCallback === 'function') {
+        w.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
       if (revealTimerRef.current !== null) {
         window.clearTimeout(revealTimerRef.current);
       }

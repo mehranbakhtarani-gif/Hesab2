@@ -32,6 +32,7 @@ import { ViewportPopover } from '../components/ViewportPopover';
 import { DailyQuickActionsBar } from '../components/DailyQuickActionsBar';
 import {
   AnimatedMoney,
+  TactileCopyButton,
   triggerHaptic,
   useCardGlassTilt,
   useFlipListAnimation,
@@ -172,15 +173,16 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   };
 
-  const [cardOrder, setCardOrder] = useState<OverviewCardKey[]>(() =>
-    loadUiLayoutPrefs().overviewCardOrder
-  );
+  const [uiLayoutPrefs, setUiLayoutPrefs] = useState(() => loadUiLayoutPrefs());
+  const cardOrder = uiLayoutPrefs.overviewCardOrder;
   const leftColumnRef = useRef<HTMLElement>(null);
   const rightColumnRef = useRef<HTMLElement>(null);
-  const flipSignature = `${cardOrder.join(',')}|${executiveMode}|${cardVisibility.riskAlerts}|${cardVisibility.kpis}|${cardVisibility.ledgers}|${cardVisibility.hubMap}|${cardVisibility.liquidity}|${cardVisibility.calendar}`;
+  const flipSignature = `${cardOrder.join(',')}|${executiveMode}|${cardVisibility.riskAlerts}|${cardVisibility.kpis}|${cardVisibility.ledgers}|${cardVisibility.hubMap}|${cardVisibility.liquidity}|${cardVisibility.calendar}|${uiLayoutPrefs.overviewGridCols}`;
   useFlipListAnimation(leftColumnRef, flipSignature);
   useFlipListAnimation(rightColumnRef, flipSignature);
-  const cardTiltProps = useCardGlassTilt(editLayoutMode);
+  const cardTiltProps = useCardGlassTilt(
+    editLayoutMode || uiLayoutPrefs.interactiveTiltEnabled === false
+  );
   const getCardOrder = (key: OverviewCardKey): number => {
     const idx = cardOrder.indexOf(key);
     return idx === -1 ? DEFAULT_OVERVIEW_CARD_ORDER.indexOf(key) : idx;
@@ -194,8 +196,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     if (fromIdx === -1 || toIdx === -1) return;
     const [moved] = list.splice(fromIdx, 1);
     list.splice(toIdx, 0, moved);
-    saveUiLayoutPrefs({ ...prefs, overviewCardOrder: list });
-    setCardOrder(list);
+    const saved = saveUiLayoutPrefs({ ...prefs, overviewCardOrder: list });
+    setUiLayoutPrefs(saved);
     triggerHaptic('success');
   };
   const getDragProps = (key: OverviewCardKey) =>
@@ -238,10 +240,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         ...DEFAULT_CARD_VISIBILITY,
         ...loadStored<Partial<typeof DEFAULT_CARD_VISIBILITY>>('bh_overview_cards', {}),
       });
-      setCardOrder(loadUiLayoutPrefs().overviewCardOrder);
+      setUiLayoutPrefs(loadUiLayoutPrefs());
     };
     const onLayoutChanged = () => {
-      setCardOrder(loadUiLayoutPrefs().overviewCardOrder);
+      setUiLayoutPrefs(loadUiLayoutPrefs());
     };
     const onRealStoreStateChanged = () => setShowFreshStoreCard(shouldShowFreshStoreOpeningCard());
     window.addEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
@@ -382,13 +384,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col gap-3">
-      <DailyQuickActionsBar
-        onNavigateTab={onNavigateTab}
-        onOpenNewJournal={onOpenNewJournal}
-        onOpenReconcile={onOpenReconcile}
-        onOpenQuickCashflow={onOpenQuickCashflow}
-        onOpenQuickSearch={onOpenQuickSearch}
-      />
+      {uiLayoutPrefs.showQuickActionsBar !== false && (
+        <DailyQuickActionsBar
+          onNavigateTab={onNavigateTab}
+          onOpenNewJournal={onOpenNewJournal}
+          onOpenReconcile={onOpenReconcile}
+          onOpenQuickCashflow={onOpenQuickCashflow}
+          onOpenQuickSearch={onOpenQuickSearch}
+        />
+      )}
       {workspaceMode === 'uninitialized' && onOpenFreshStoreWizard && (
         <div className="rounded-2xl p-3 sm:px-4 bg-amber-500/12 border border-amber-500/45 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -481,7 +485,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         <section
           ref={leftColumnRef}
           style={{ gap: 'var(--bh-section-gap, 14px)' }}
-          className={`${executiveMode ? 'lg:col-span-5' : 'lg:col-span-4'} min-w-0 order-2 lg:order-1 flex flex-col`}
+          className={`${
+            executiveMode
+              ? 'lg:col-span-5'
+              : uiLayoutPrefs.overviewGridCols === '2col'
+              ? 'lg:col-span-6'
+              : uiLayoutPrefs.overviewGridCols === '3col'
+              ? 'lg:col-span-3'
+              : 'lg:col-span-4'
+          } min-w-0 order-2 lg:order-1 flex flex-col`}
         >
         {/* Role-Adaptive Priority Focus Card */}
         <article
@@ -809,17 +821,47 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
               <div
                 key={cashflowId}
-                className="animate-kpi-swap flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/35 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
+                className="animate-kpi-swap flex flex-wrap items-center justify-between gap-2 rounded-lg bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/35 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
               >
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
                   <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
-                  <span className="sensitive-money">
-                    {activeCashflow.label}: {formatCompactRial(activeCashflow.valueIrr, currencyUnit)}
+                  <span className="sensitive-money inline-flex items-center gap-1">
+                    <span>{activeCashflow.label}:</span>
+                    <AnimatedMoney
+                      value={activeCashflow.valueIrr}
+                      formatter={(val) => formatCompactRial(val, currencyUnit)}
+                      className="font-bold tabular-nums"
+                    />
                   </span>
                 </span>
-                <span className="text-[11px] font-medium text-on-success-container dark:text-emerald-300">
-                  {activeCashflow.delta}
-                </span>
+                <div className="flex items-center gap-2">
+                  <svg className={`w-12 h-4 shrink-0 ${activeCashflow.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
+                    <path
+                      d={activeCashflow.area}
+                      fill="currentColor"
+                      fillOpacity="0.18"
+                      style={{ transition: 'd 320ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+                    />
+                    <path
+                      d={activeCashflow.path}
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      style={{ transition: 'd 320ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+                    />
+                    <circle
+                      cx={activeCashflow.cx}
+                      cy={activeCashflow.cy}
+                      r="2.3"
+                      fill="currentColor"
+                      style={{ transition: 'cx 280ms ease, cy 280ms ease' }}
+                    />
+                  </svg>
+                  <span className="text-[11px] font-medium text-on-success-container dark:text-emerald-300">
+                    {activeCashflow.delta}
+                  </span>
+                </div>
               </div>
             </article>
             )}
@@ -943,8 +985,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                                 {sub.title}
                               </button>
                             </td>
-                            <td className="px-2 py-1 font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                              {sub.code}
+                            <td className="px-2 py-1">
+                              <TactileCopyButton
+                                value={sub.code}
+                                displayText={sub.code}
+                                label="کپی کد سرفصل"
+                                compact
+                              />
                             </td>
                             <td className="px-2 py-1 bh-money text-end sensitive-money" dir="ltr">
                               {sub.balance}
@@ -977,7 +1024,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       <section
         ref={rightColumnRef}
         style={{ gap: 'var(--bh-section-gap, 14px)' }}
-        className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between`}
+        className={`${
+          executiveMode
+            ? 'lg:col-span-7'
+            : uiLayoutPrefs.overviewGridCols === '2col'
+            ? 'lg:col-span-6'
+            : uiLayoutPrefs.overviewGridCols === '3col'
+            ? 'lg:col-span-9'
+            : 'lg:col-span-8'
+        } min-w-0 order-1 lg:order-2 flex flex-col justify-between`}
       >
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
         {!executiveMode && cardVisibility.hubMap && (
@@ -1013,7 +1068,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('ledger')}
-            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
+            className="hidden md:flex items-center gap-2.5 bh-glass-btn bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 border rounded-xl px-3 py-2 absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
           >
             <Icon name="receipt_long" className="w-[18px] h-[18px] text-light-primary dark:text-dark-primary" aria-hidden="true" />
             <div className="flex flex-col text-right">
@@ -1030,7 +1085,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <button
             type="button"
             onClick={onOpenReconcile}
-            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute bottom-3 start-3 z-10 cursor-pointer hover:border-success"
+            className="hidden md:flex items-center gap-2.5 bh-glass-btn bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 border rounded-xl px-3 py-2 absolute bottom-3 start-3 z-10 cursor-pointer hover:border-success"
           >
             <Icon name="account_balance_wallet" className="w-[18px] h-[18px] text-on-success-container dark:text-emerald-300" aria-hidden="true" />
             <div className="flex flex-col text-right">
@@ -1057,7 +1112,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveHotspotId(isOpen ? null : spot.id)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant shadow-md glass-bento-callout text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bh-glass-btn bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 border text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
                 >
                   <span className="w-2 h-2 rounded-full bg-light-primary live-dot-primary" />
                   <Icon name={spot.icon} className="w-[15px] h-[15px] text-light-primary dark:text-dark-primary" aria-hidden="true" />
@@ -1112,7 +1167,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           data-flip-id="liquidity"
           {...getDragProps('liquidity')}
           style={{ order: getCardOrder('liquidity'), gap: 'var(--bh-section-gap, 14px)' }}
-          className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 ${getDragClass('liquidity')}`}
+          className={`grid ${
+            uiLayoutPrefs.overviewGridCols === '2col'
+              ? 'grid-cols-1 md:grid-cols-2'
+              : uiLayoutPrefs.overviewGridCols === '3col'
+              ? 'grid-cols-1 md:grid-cols-3'
+              : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+          } ${getDragClass('liquidity')}`}
         >
           {/* Card 3: Financial Summary & Trial Balance */}
           <article {...cardTiltProps} className="bh-tilt-card bh-stagger-3 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
@@ -1154,8 +1215,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <span className="text-light-on-surface dark:text-dark-on-surface font-medium">
                   نوسان نقدینگی ۷ روزه
                 </span>
-                <span className="font-bold text-on-success-container dark:text-emerald-300 tabular-nums sensitive-money">
-                  {activeLiquidityDay.day}: {formatCompactRial(activeLiquidityDay.amountIrr, currencyUnit)}
+                <span className="font-bold text-on-success-container dark:text-emerald-300 tabular-nums sensitive-money inline-flex items-center gap-1">
+                  <span>{activeLiquidityDay.day}:</span>
+                  <AnimatedMoney
+                    value={activeLiquidityDay.amountIrr}
+                    formatter={(val) => formatCompactRial(val, currencyUnit)}
+                  />
                 </span>
               </div>
               <div
@@ -1186,7 +1251,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                       }`}
                     >
                       <span
-                        className={`w-full rounded-sm transition-all duration-150 ${d.heightClass} ${
+                        className={`w-full rounded-sm transition-[height,transform,background-color] duration-300 ease-[cubic-bezier(0.22,1.24,0.36,1)] ${d.heightClass} ${
                           active ? 'bg-light-primary dark:bg-dark-primary scale-x-105 shadow-sm' : d.tone
                         }`}
                       />
@@ -1271,7 +1336,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </article>
 
           {/* Card 5: Journal & Ledger Debit/Credit Chart */}
-          <article {...cardTiltProps} className="bh-tilt-card md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article {...cardTiltProps} className="bh-tilt-card bh-stagger-5 md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 گردش اسناد و دفاتر (۶ ماهه)
@@ -1371,7 +1436,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           {...cardTiltProps}
           {...getDragProps('calendar')}
           style={{ order: getCardOrder('calendar') }}
-          className={`bh-tilt-card bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${getDragClass('calendar')}`}
+          className={`bh-tilt-card bh-stagger-6 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${getDragClass('calendar')}`}
         >
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1496,7 +1561,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                         key={it.id}
                         type="button"
                         onClick={() => onNavigateTab(it.targetTab)}
-                        className="w-full text-right p-2 rounded-lg bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-low/38 border border-light-outline-variant/60 hover:border-light-primary cursor-pointer flex items-center justify-between gap-2"
+                        className="w-full text-right p-2 rounded-lg bh-glass-btn bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/85 border border-light-outline-variant/75 hover:border-light-primary cursor-pointer flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <div className="font-semibold truncate">{it.partyName}</div>
