@@ -81,6 +81,9 @@ export interface EnterpriseSuiteWorkspaceProps {
   journals: JournalEntry[];
   assets: FixedAsset[];
   currencies: CurrencyRate[];
+  accountMapping?: import('../../core/domain/types').AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: import('../../core/domain/types').AccountNode[];
   onNotify: (msg: string) => void;
   onPostJournal: (entry: JournalEntry) => void;
   onConvertOrderToInvoice: (order: SalesOrderRecord) => void;
@@ -99,6 +102,9 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
   journals,
   assets,
   currencies,
+  accountMapping,
+  lockedPeriodUntilShamsi,
+  accounts,
   onNotify,
   onPostJournal,
   onConvertOrderToInvoice,
@@ -118,6 +124,9 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
     journals,
     assets,
     currencies,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+    accounts,
     onNotify,
     onPostJournal,
     onConvertOrderToInvoice,

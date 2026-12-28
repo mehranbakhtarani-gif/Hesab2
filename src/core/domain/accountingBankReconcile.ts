@@ -94,7 +94,7 @@ export function matchBankTransactionsToLedger(params: {
   bankTxs: BankTransaction[];
   journals: JournalEntry[];
   cheques: ChequeItem[];
-  /** Relative amount tolerance for fee-adjusted matching (default 0.025 = ±2.5%, pass 0 for exact match). */
+  /** Relative amount tolerance in percent (0..25) for fee-adjusted matching (default 2.5 = ±2.5%, pass 0 for exact match). */
   amountTolerancePct?: number;
   /** Maximum day distance allowed for a fuzzy (non-exact) amount match (default 10 days). */
   maxDateGapDaysForFuzzy?: number;
@@ -105,11 +105,14 @@ export function matchBankTransactionsToLedger(params: {
     bankTxs,
     journals,
     cheques,
-    amountTolerancePct = 0.025,
+    amountTolerancePct = 2.5,
     maxDateGapDaysForFuzzy = 10,
     bankAccountCode,
   } = params;
-  const safeTolerance = Math.max(0, Math.min(0.25, amountTolerancePct));
+  const safeTolerancePct = Number.isFinite(amountTolerancePct)
+    ? Math.max(0, Math.min(25, amountTolerancePct))
+    : 0;
+  const safeToleranceRatio = safeTolerancePct / 100;
   const results: Record<string, BankTxMatchResult> = {};
 
   const settledDocNumbers = new Set(
@@ -161,9 +164,9 @@ export function matchBankTransactionsToLedger(params: {
       const amtExact = bestDiff === 0;
       const amtClose =
         !amtExact &&
-        safeTolerance > 0 &&
+        safeToleranceRatio > 0 &&
         tx.amount > 0 &&
-        bestDiff / tx.amount <= safeTolerance;
+        bestDiff / tx.amount <= safeToleranceRatio;
       if (!amtExact && !amtClose) continue;
 
       const dayDiff = Math.abs(shamsiSerialDay(j.date) - txDay);
@@ -182,7 +185,7 @@ export function matchBankTransactionsToLedger(params: {
       const reasons: string[] = [
         amtExact
           ? `تطابق دقیق خط بانکی (${bankAccountCode || '۱۰۲'})`
-          : `مبلغ نزدیک خط بانکی (±${(safeTolerance * 100).toFixed(1)}٪)`,
+          : `مبلغ نزدیک خط بانکی (±${safeTolerancePct.toFixed(1)}٪)`,
         tx.type === 'واریز' ? 'جهت واریز (بدهکار بانک)' : 'جهت برداشت (بستانکار بانک)',
       ];
 

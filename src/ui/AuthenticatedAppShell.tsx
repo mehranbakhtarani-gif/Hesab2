@@ -153,7 +153,6 @@ import {
   buildFundTransferJournal,
   buildInstallmentReceiptJournal,
   buildInventoryVarianceJournal,
-  buildInvoiceSettlementJournal,
   buildLoanInstallmentJournal,
   buildPayrollRunJournal,
   buildPettyCashJournal,
@@ -163,6 +162,7 @@ import {
   computeFiscalYearClosing,
   executeBomProductionRun,
   executeInvoiceVoidAtomically,
+  prepareInvoiceStatusSettlement,
   reconcileInventoryValuesFromFifo,
   upgradeLegacySingleLineJournals,
 } from '../core/domain/accountingCore';
@@ -182,7 +182,6 @@ import {
   resolvePayrollStatutoryTable,
   SECONDARY_NAV_ITEMS,
 } from '../core/services/enterpriseEngines';
-import { computeRealizedFxOnSettlement } from '../core/services/fxRevaluationEngine';
 import { resolveOfflineConflict } from '../core/services/parityEngines';
 import {
   createFullBackupSnapshot,
@@ -1411,6 +1410,50 @@ export default function AuthenticatedAppShell({
                 return;
               }
 
+              if (status === 'تسویه شده' && target.creditAmount > 0) {
+                let prepared: ReturnType<typeof prepareInvoiceStatusSettlement>;
+                try {
+                  const split = resolveChannelSplit(target, target.creditAmount);
+                  const docNum = generateNextDocNumber(journals);
+                  const isForeign = Boolean(target.currencyCode && target.currencyCode !== 'IRR');
+                  prepared = prepareInvoiceStatusSettlement({
+                    invoice: target,
+                    ...split,
+                    docNumber: docNum,
+                    effectiveDate: target.date,
+                    settlementRateToIrr: isForeign ? target.exchangeRate : undefined,
+                    accountMapping: company.autoAccountMapping,
+                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                    markFullySettled: true,
+                  });
+                } catch (err) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(err instanceof Error ? err.message : 'ثبت تسویه فاکتور مجاز نیست.');
+                  return;
+                }
+                setInvoices((prev) =>
+                  prev.map((inv) => (inv.id === id ? prepared.updatedInvoice : inv))
+                );
+                if (prepared.settlementJournal) {
+                  setJournals((prev) => [prepared.settlementJournal!, ...prev]);
+                }
+                appendAudit(
+                  'تغییر وضعیت فاکتور',
+                  'فاکتورها',
+                  `وضعیت فاکتور ${target.invoiceNumber} به ${status} تغییر یافت.`,
+                  { entityRef: target.invoiceNumber }
+                );
+                playAudioCue('settle', audioEnabled);
+                const isForeignSettled = Boolean(target.currencyCode && target.currencyCode !== 'IRR');
+                showToast(
+                  isForeignSettled
+                    ? `فاکتور ارزی ${target.invoiceNumber} با نرخ تاریخی (${toPersianDigits(target.exchangeRate)}) تسویه شد؛ برای نرخ تسویه متفاوت از «تسویه ترکیبی» استفاده کنید.`
+                    : `وضعیت فاکتور به «${status}» به‌روزرسانی شد.`,
+                  undoSnap
+                );
+                return;
+              }
+
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
@@ -1419,28 +1462,17 @@ export default function AuthenticatedAppShell({
                         status,
                         paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
                         creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                        settledForeignAmount:
+                          status === 'تسویه شده' &&
+                          inv.currencyCode &&
+                          inv.currencyCode !== 'IRR' &&
+                          typeof inv.foreignAmount === 'number'
+                            ? inv.foreignAmount
+                            : inv.settledForeignAmount,
                       }
                     : inv
                 )
               );
-              if (status === 'تسویه شده' && target.creditAmount > 0) {
-                if (isDateInLockedPeriod(target.date, company.lockedPeriodUntilShamsi)) {
-                  playAudioCue('warning', audioEnabled);
-                  showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان ثبت تسویه وجود ندارد.`);
-                  return;
-                }
-                const split = resolveChannelSplit(target, target.creditAmount);
-                const docNum = generateNextDocNumber(journals);
-                const stl = buildInvoiceSettlementJournal({
-                  invoice: target,
-                  ...split,
-                  docNumber: docNum,
-                  effectiveDate: target.date,
-                  accountMapping: company.autoAccountMapping,
-                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
-                });
-                if (stl) setJournals((prev) => [stl, ...prev]);
-              }
               appendAudit(
                 'تغییر وضعیت فاکتور',
                 'فاکتورها',
@@ -1473,6 +1505,8 @@ export default function AuthenticatedAppShell({
               const voidedMap = new Map<string, InvoiceRecord>();
               const newEntries: JournalEntry[] = [];
               let seqOffset = 0;
+
+              const settledMap = new Map<string, InvoiceRecord>();
 
               for (const inv of targets) {
                 if (
@@ -1511,8 +1545,8 @@ export default function AuthenticatedAppShell({
                   } catch {
                     skippedLocked += 1;
                   }
-                } else {
-                  if (status === 'تسویه شده' && inv.creditAmount > 0) {
+                } else if (status === 'تسویه شده' && inv.creditAmount > 0) {
+                  try {
                     const terms = `${inv.paymentChannel || ''} ${inv.paymentTerms || ''}`;
                     const split =
                       inv.paymentChannel === 'cash' || terms.includes('نقد') || terms.includes('صندوق')
@@ -1520,19 +1554,28 @@ export default function AuthenticatedAppShell({
                         : inv.paymentChannel === 'cheque' || terms.includes('چک')
                           ? { cashIrr: 0, bankIrr: 0, chequeIrr: inv.creditAmount }
                           : { cashIrr: 0, bankIrr: inv.creditAmount, chequeIrr: 0 };
-                    const stl = buildInvoiceSettlementJournal({
+                    const isForeign = Boolean(inv.currencyCode && inv.currencyCode !== 'IRR');
+                    const prepared = prepareInvoiceStatusSettlement({
                       invoice: inv,
                       ...split,
                       docNumber: docNum,
                       effectiveDate: inv.date,
+                      // Bulk settlement explicitly defaults to historical invoice rate
+                      settlementRateToIrr: isForeign ? inv.exchangeRate : undefined,
                       accountMapping: company.autoAccountMapping,
                       lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                      markFullySettled: true,
                     });
-                    if (stl) {
-                      newEntries.push(stl);
+                    settledMap.set(inv.id, prepared.updatedInvoice);
+                    if (prepared.settlementJournal) {
+                      newEntries.push(prepared.settlementJournal);
                       seqOffset += 1;
                     }
+                    updatedIds.add(inv.id);
+                  } catch {
+                    skippedLocked += 1;
                   }
+                } else {
                   updatedIds.add(inv.id);
                 }
               }
@@ -1541,11 +1584,19 @@ export default function AuthenticatedAppShell({
                 prev.map((inv) => {
                   if (!updatedIds.has(inv.id)) return inv;
                   if (voidedMap.has(inv.id)) return voidedMap.get(inv.id)!;
+                  if (settledMap.has(inv.id)) return settledMap.get(inv.id)!;
                   return {
                     ...inv,
                     status,
                     paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
                     creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                    settledForeignAmount:
+                      status === 'تسویه شده' &&
+                      inv.currencyCode &&
+                      inv.currencyCode !== 'IRR' &&
+                      typeof inv.foreignAmount === 'number'
+                        ? inv.foreignAmount
+                        : inv.settledForeignAmount,
                   };
                 })
               );
@@ -1581,62 +1632,31 @@ export default function AuthenticatedAppShell({
               }
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
-              const isForeign = target.currencyCode && target.currencyCode !== 'IRR';
-              const effectiveFxRate = isForeign
-                ? Math.max(1, settlementRateToIrr || target.exchangeRate || 1)
-                : undefined;
-              const fxDelta =
-                isForeign && totalPaidNow > 0
-                  ? computeRealizedFxOnSettlement({
-                      invoiceType: target.invoiceType,
-                      settlementIrr: totalPaidNow,
-                      historicalRateToIrr: target.exchangeRate || 1,
-                      settlementRateToIrr: effectiveFxRate || target.exchangeRate || 1,
-                    })
-                  : null;
+              let prepared: ReturnType<typeof prepareInvoiceStatusSettlement>;
+              try {
+                prepared = prepareInvoiceStatusSettlement({
+                  invoice: target,
+                  cashIrr,
+                  bankIrr,
+                  chequeIrr,
+                  docNumber: generateNextDocNumber(journals),
+                  effectiveDate: settleDate,
+                  settlementRateToIrr,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'خطا در ثبت سند تسویه.');
+                return;
+              }
               const settledNum = target.invoiceNumber;
               const settledParty = target.partyName;
               setInvoices((prev) =>
-                prev.map((inv) => {
-                  if (inv.id !== id) return inv;
-                  const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
-                  const newCredit = Math.max(0, inv.amount - newPaid);
-                  const prevSettledForeign = inv.settledForeignAmount ?? 0;
-                  const nextSettledForeign =
-                    fxDelta && typeof inv.foreignAmount === 'number'
-                      ? Math.min(
-                          inv.foreignAmount,
-                          Math.round((prevSettledForeign + fxDelta.settledForeignAmount) * 100) / 100
-                        )
-                      : inv.settledForeignAmount;
-                  return {
-                    ...inv,
-                    paidAmount: newPaid,
-                    creditAmount: newCredit,
-                    settledForeignAmount: nextSettledForeign,
-                    status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
-                  };
-                })
+                prev.map((inv) => (inv.id === id ? prepared.updatedInvoice : inv))
               );
-              if (totalPaidNow > 0) {
-                try {
-                  const stl = buildInvoiceSettlementJournal({
-                    invoice: target,
-                    cashIrr,
-                    bankIrr,
-                    chequeIrr,
-                    docNumber: generateNextDocNumber(journals),
-                    effectiveDate: settleDate,
-                    settlementRateToIrr: effectiveFxRate,
-                    accountMapping: company.autoAccountMapping,
-                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
-                  });
-                  if (stl) setJournals((prev) => [stl, ...prev]);
-                } catch (err) {
-                  playAudioCue('warning', audioEnabled);
-                  showToast(err instanceof Error ? err.message : 'خطا در ثبت سند تسویه.');
-                  return;
-                }
+              if (prepared.settlementJournal) {
+                setJournals((prev) => [prepared.settlementJournal!, ...prev]);
               }
               if (chequeIrr > 0) {
                 const isOutgoing =
@@ -1762,25 +1782,32 @@ export default function AuthenticatedAppShell({
                 showToast(err instanceof Error ? err.message : 'ثبت گردش انبار مجاز نیست.');
                 return;
               }
+              let varJournal: JournalEntry | null = null;
+              if (source === 'stocktake' && fifoRes.totalValueDeltaIrr > 0) {
+                try {
+                  const docNum = generateNextDocNumber(journals);
+                  varJournal = buildInventoryVarianceJournal({
+                    item: target,
+                    direction: type === 'ورود' ? 'surplus' : 'shortage',
+                    qty,
+                    totalValueIrr: fifoRes.totalValueDeltaIrr,
+                    docNumber: docNum,
+                    referenceDoc,
+                    accountMapping: company.autoAccountMapping,
+                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                  });
+                } catch (err) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(err instanceof Error ? err.message : 'ثبت سند انبارگردانی مجاز نیست.');
+                  return;
+                }
+              }
               const nextInv = inventory.map((i) => (i.id === itemId ? fifoRes.updatedItem : i));
               setInventory(nextInv);
               setFifoLayers(fifoRes.nextFifoLayers);
               setMovements((prev) => [fifoRes.movement, ...prev]);
-
-              let varJournal: JournalEntry | null = null;
-              if (source === 'stocktake' && fifoRes.totalValueDeltaIrr > 0) {
-                const docNum = generateNextDocNumber(journals);
-                varJournal = buildInventoryVarianceJournal({
-                  item: target,
-                  direction: type === 'ورود' ? 'surplus' : 'shortage',
-                  qty,
-                  totalValueIrr: fifoRes.totalValueDeltaIrr,
-                  docNumber: docNum,
-                  referenceDoc,
-                });
-                if (varJournal) {
-                  setJournals((prev) => [varJournal!, ...prev]);
-                }
+              if (varJournal) {
+                setJournals((prev) => [varJournal!, ...prev]);
               }
 
               appendAudit(
@@ -2216,12 +2243,21 @@ export default function AuthenticatedAppShell({
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
             onSettleBroker={(brokerName, amountIrr) => {
               const docNumber = generateNextDocNumber(journals);
-              const j = buildCommissionSettlementJournal({
-                brokerName,
-                amountIrr,
-                ratePct: 2,
-                docNumber,
-              });
+              let j: JournalEntry;
+              try {
+                j = buildCommissionSettlementJournal({
+                  brokerName,
+                  amountIrr,
+                  ratePct: 2,
+                  docNumber,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت سند تسویه پورسانت مجاز نیست.');
+                return;
+              }
               setJournals((prev) => [j, ...prev]);
               appendAudit(
                 'تسویه پورسانت واسطه / بازاریاب',
@@ -2249,12 +2285,21 @@ export default function AuthenticatedAppShell({
             fifoLayers={fifoLayers}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onSettleCommission={({ brokerName, amountIrr, ratePct }) => {
-              const j = buildCommissionSettlementJournal({
-                brokerName,
-                amountIrr,
-                ratePct,
-                docNumber: generateNextDocNumber(journals),
-              });
+              let j: JournalEntry;
+              try {
+                j = buildCommissionSettlementJournal({
+                  brokerName,
+                  amountIrr,
+                  ratePct,
+                  docNumber: generateNextDocNumber(journals),
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت سند تسویه پورسانت مجاز نیست.');
+                return;
+              }
               setJournals((prev) => [j, ...prev]);
               appendAudit(
                 'تسویه پورسانت واسطه / بازاریاب',
@@ -2465,19 +2510,28 @@ export default function AuthenticatedAppShell({
                 fifoLayers,
               };
               const docNum = generateNextDocNumber(journals);
-              const res = clearImportDossierToFifo({
-                dossier: target,
-                exchangeRateIrr,
-                freightIrr,
-                targetWarehouse,
-                sku,
-                productName,
-                unit,
-                qty,
-                inventory,
-                fifoLayers,
-                docNumber: docNum,
-              });
+              let res: ReturnType<typeof clearImportDossierToFifo>;
+              try {
+                res = clearImportDossierToFifo({
+                  dossier: target,
+                  exchangeRateIrr,
+                  freightIrr,
+                  targetWarehouse,
+                  sku,
+                  productName,
+                  unit,
+                  qty,
+                  inventory,
+                  fifoLayers,
+                  docNumber: docNum,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ترخیص کوتاژ در دوره جاری مجاز نیست.');
+                return;
+              }
               setImportDossiers((prev) =>
                 prev.map((d) => (d.id === dossierId ? res.updatedDossier : d))
               );
@@ -2519,7 +2573,19 @@ export default function AuthenticatedAppShell({
               const target = subcontractJobs.find((j) => j.id === id);
               if (!target || target.journalDocNumber) return;
               const docNumber = generateNextDocNumber(journals);
-              const j = buildSubcontractFeeJournal({ job: target, docNumber });
+              let j: JournalEntry;
+              try {
+                j = buildSubcontractFeeJournal({
+                  job: target,
+                  docNumber,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت سند کارمزد برون‌سپاری مجاز نیست.');
+                return;
+              }
               setJournals((prev) => [j, ...prev]);
               setSubcontractJobs((prev) =>
                 prev.map((item) =>
@@ -2592,6 +2658,9 @@ export default function AuthenticatedAppShell({
             journals={journals}
             assets={assets}
             currencies={currencies}
+            accountMapping={company.autoAccountMapping}
+            lockedPeriodUntilShamsi={company.lockedPeriodUntilShamsi}
+            accounts={accounts}
             onNotify={showToast}
             getNextDocNumber={() => generateNextDocNumber(journals)}
             onPostJournal={(entry) => {
@@ -2724,6 +2793,22 @@ export default function AuthenticatedAppShell({
             onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
               const targetPc = pettyCash.find((pc) => pc.id === id);
               const undoSnap: UndoPayload = { label: 'عملیات تنخواه‌گردان', journals, invoices, cheques };
+              const docNum = generateNextDocNumber(journals);
+              let pcJournal: JournalEntry;
+              try {
+                pcJournal = buildPettyCashJournal({
+                  fundTitle: targetPc?.title ?? 'تنخواه مرکزی',
+                  deltaIrr,
+                  reason,
+                  docNumber: docNum,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت عملیات تنخواه‌گردان مجاز نیست.');
+                return;
+              }
               setPettyCash((prev) =>
                 prev.map((pc) =>
                   pc.id === id
@@ -2735,13 +2820,6 @@ export default function AuthenticatedAppShell({
                     : pc
                 )
               );
-              const docNum = generateNextDocNumber(journals);
-              const pcJournal = buildPettyCashJournal({
-                fundTitle: targetPc?.title ?? 'تنخواه مرکزی',
-                deltaIrr,
-                reason,
-                docNumber: docNum,
-              });
               setJournals((prev) => [pcJournal, ...prev]);
               appendAudit('عملیات تنخواه', 'خزانه', `${targetPc?.title ?? 'تنخواه'} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
@@ -2761,14 +2839,24 @@ export default function AuthenticatedAppShell({
             onExecuteRecurringVoucher={(rule) => {
               const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
-              const recJournal = buildRecurringVoucherJournal({
-                title: rule.title,
-                accountCode: rule.accountCode,
-                accountName: rule.accountName,
-                amountIrr: rule.amountIrr,
-                costCenter: rule.costCenter,
-                docNumber: docNum,
-              });
+              let recJournal: JournalEntry;
+              try {
+                recJournal = buildRecurringVoucherJournal({
+                  title: rule.title,
+                  accountCode: rule.accountCode,
+                  accountName: rule.accountName,
+                  amountIrr: rule.amountIrr,
+                  costCenter: rule.costCenter,
+                  docNumber: docNum,
+                  accounts,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'اجرای سند تکرارشونده مجاز نیست.');
+                return;
+              }
               setJournals((prev) => [recJournal, ...prev]);
               appendAudit('اجرای سند تکرارشونده', 'اسناد', `${rule.title} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
@@ -2857,14 +2945,23 @@ export default function AuthenticatedAppShell({
               if (!targetLot) return;
               const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
-              const dyeJournal = buildDyeLotReworkJournal({
-                lotCode: targetLot.lotCode,
-                shadeName: targetLot.shadeName,
-                productName: targetLot.productName,
-                weightKg: targetLot.weightKg,
-                reworkCostIrr,
-                docNumber: docNum,
-              });
+              let dyeJournal: JournalEntry;
+              try {
+                dyeJournal = buildDyeLotReworkJournal({
+                  lotCode: targetLot.lotCode,
+                  shadeName: targetLot.shadeName,
+                  productName: targetLot.productName,
+                  weightKg: targetLot.weightKg,
+                  reworkCostIrr,
+                  docNumber: docNum,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت هزینه تکرار رنگ مجاز نیست.');
+                return;
+              }
               setJournals((prev) => [dyeJournal, ...prev]);
               setDyeLots((prev) =>
                 prev.map((d) =>
@@ -2951,14 +3048,23 @@ export default function AuthenticatedAppShell({
                 fifoLayers,
               };
               const docNum = generateNextDocNumber(journals);
-              const res = executeBomProductionRun({
-                formula,
-                batches,
-                targetWarehouse,
-                inventory,
-                fifoLayers,
-                docNumber: docNum,
-              });
+              let res: ReturnType<typeof executeBomProductionRun>;
+              try {
+                res = executeBomProductionRun({
+                  formula,
+                  batches,
+                  targetWarehouse,
+                  inventory,
+                  fifoLayers,
+                  docNumber: docNum,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'اجرای دستور تولید BOM مجاز نیست.');
+                return;
+              }
               setInventory(res.nextInventory);
               setFifoLayers(res.nextFifoLayers);
               setMovements((prev) => [...res.movements, ...prev]);
@@ -2998,18 +3104,27 @@ export default function AuthenticatedAppShell({
                 cheques,
               };
               const nextPaidCount = Math.min(targetPlan.installmentsCount, targetPlan.paidCount + 1);
+              let instJournal: JournalEntry;
+              try {
+                instJournal = buildInstallmentReceiptJournal({
+                  contractNumber: targetPlan.contractNumber,
+                  customerName: targetPlan.customerName,
+                  installmentAmountIrr: targetPlan.monthlyAmountIrr,
+                  installmentIndex: nextPaidCount,
+                  docNumber: generateNextDocNumber(journals),
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'ثبت سند وصول قسط مجاز نیست.');
+                return;
+              }
               setInstallments((prev) =>
                 prev.map((ins) =>
                   ins.id === id ? { ...ins, paidCount: nextPaidCount } : ins
                 )
               );
-              const instJournal = buildInstallmentReceiptJournal({
-                contractNumber: targetPlan.contractNumber,
-                customerName: targetPlan.customerName,
-                installmentAmountIrr: targetPlan.monthlyAmountIrr,
-                installmentIndex: nextPaidCount,
-                docNumber: generateNextDocNumber(journals),
-              });
               setJournals((prev) => [instJournal, ...prev]);
               appendAudit(
                 'وصول قسط فروش مشتری',

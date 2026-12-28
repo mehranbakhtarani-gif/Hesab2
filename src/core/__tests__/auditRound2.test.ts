@@ -455,6 +455,7 @@ test('R2-5,6,7: bank tolerance, explicit broker attribution, and real overview c
   });
   assert.ok((looseTol['bt-tol'].bestMatch?.score ?? 0) >= (exactOnly['bt-tol'].bestMatch?.score ?? 0));
   assert.ok(looseTol['bt-tol'].bestMatch);
+  assert.match(looseTol['bt-tol'].bestMatch!.reason, /±5\.0٪/);
 
   // Broker attribution via explicit map
   const brokers: PartyRecord[] = [

@@ -626,6 +626,10 @@ export interface AutoAccountMapping {
   fxLoss?: string;
   loansPayable?: string;
   interestExpense?: string;
+  generalExpense?: string;
+  commissionExpense?: string;
+  subcontractExpense?: string;
+  otherOperatingIncome?: string;
 }
 
 export interface CompanySettings {

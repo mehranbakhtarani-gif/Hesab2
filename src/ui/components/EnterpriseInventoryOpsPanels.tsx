@@ -29,6 +29,9 @@ interface SharedProps {
   inventory: InventoryItem[];
   journals?: JournalEntry[];
   assets: FixedAsset[];
+  accountMapping?: import('../../core/domain/types').AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: import('../../core/domain/types').AccountNode[];
   onNotify: (msg: string) => void;
   onPostJournal?: (entry: JournalEntry) => void;
   onAdjustInventory?: (deltas: Array<{ sku: string; deltaQty: number; reason: string; refDoc: string }>) => void;
@@ -833,6 +836,8 @@ export const AssetLifecyclePanel: React.FC<SharedProps> = ({
   onUpdate,
   currencyUnit,
   assets,
+  accountMapping,
+  lockedPeriodUntilShamsi,
   onNotify,
   onPostJournal,
   onUpdateAsset,
@@ -862,6 +867,21 @@ export const AssetLifecyclePanel: React.FC<SharedProps> = ({
       amountDeltaIrr: Number(delta) || 0,
       notes: notes.trim() || kind,
     };
+    // Validate & build journal FIRST so locked-period or validation errors prevent partial mutation
+    let entry: JournalEntry | null = null;
+    if (onPostJournal && getNextDocNumber) {
+      try {
+        entry = buildAssetLifecycleJournal({
+          event: ev,
+          docNumber: getNextDocNumber(),
+          accountMapping,
+          lockedPeriodUntilShamsi,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت رویداد دارایی در دوره جاری مجاز نیست.');
+        return;
+      }
+    }
     onUpdate((prev) => ({ ...prev, assetEvents: [ev, ...prev.assetEvents] }));
     if (onUpdateAsset) {
       const patch: Partial<FixedAsset> = {};
@@ -871,17 +891,11 @@ export const AssetLifecyclePanel: React.FC<SharedProps> = ({
       }
       if (Object.keys(patch).length > 0) onUpdateAsset(selectedAsset.code, patch);
     }
-    if (onPostJournal && getNextDocNumber) {
-      const entry = buildAssetLifecycleJournal({
-        event: ev,
-        docNumber: getNextDocNumber(),
-      });
-      if (entry) {
-        onPostJournal(entry);
-        setNotes('');
-        onNotify(`رویداد «${kind}» روی دارایی ${selectedAsset.code} اعمال و سند ${entry.docNumber} صادر شد.`);
-        return;
-      }
+    if (entry && onPostJournal) {
+      onPostJournal(entry);
+      setNotes('');
+      onNotify(`رویداد «${kind}» روی دارایی ${selectedAsset.code} اعمال و سند ${entry.docNumber} صادر شد.`);
+      return;
     }
     setNotes('');
     onNotify(`رویداد «${kind}» برای پلاک ${selectedAsset.code} ثبت شد.`);

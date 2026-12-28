@@ -1465,8 +1465,14 @@ export function buildInvoiceSettlementJournal(params: {
   const accFxLoss = resolveAccountCode('fxLoss', accountMapping);
 
   // Realized FX gain/loss when settling a foreign-currency invoice at a different rate
+  const isForeignInvoice = Boolean(invoice.currencyCode && invoice.currencyCode !== 'IRR');
+  if (isForeignInvoice && settlementRateToIrr !== undefined) {
+    if (!Number.isFinite(settlementRateToIrr) || settlementRateToIrr <= 0) {
+      throw new Error('نرخ ارز تسویه نامعتبر است؛ مقدار باید عدد مثبت و بزرگ‌تر از صفر باشد.');
+    }
+  }
   const hasFxDiff =
-    Boolean(invoice.currencyCode && invoice.currencyCode !== 'IRR') &&
+    isForeignInvoice &&
     typeof settlementRateToIrr === 'number' &&
     settlementRateToIrr > 0 &&
     invoice.exchangeRate > 0 &&
@@ -1637,6 +1643,133 @@ export function buildInvoiceSettlementJournal(params: {
     status: 'قطعی',
     reference: invoice.invoiceNumber,
     lineItems: lines,
+  };
+}
+
+export interface PreparedInvoiceStatusSettlement {
+  updatedInvoice: InvoiceRecord;
+  settlementJournal: JournalEntry | null;
+  realizedFx: ReturnType<typeof computeRealizedFxOnSettlement> | null;
+}
+
+/**
+ * Pure atomic helper for settling an invoice (single status change, bulk status change,
+ * or mixed settlement modal). Validates Shamsi date, period lock, and positive FX rate
+ * before returning the updated invoice (including accumulated settledForeignAmount) and
+ * its balanced double-entry settlement journal.
+ */
+export function prepareInvoiceStatusSettlement(params: {
+  invoice: InvoiceRecord;
+  cashIrr: number;
+  bankIrr: number;
+  chequeIrr: number;
+  docNumber: string;
+  effectiveDate?: string;
+  settlementRateToIrr?: number;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  markFullySettled?: boolean;
+}): PreparedInvoiceStatusSettlement {
+  const {
+    invoice,
+    cashIrr,
+    bankIrr,
+    chequeIrr,
+    docNumber,
+    effectiveDate,
+    settlementRateToIrr,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+    markFullySettled = false,
+  } = params;
+
+  const settDate = effectiveDate || invoice.date || getTodayShamsi();
+  const totalPaidNow = Math.max(0, Math.round(cashIrr + bankIrr + chequeIrr));
+  const isForeign = Boolean(invoice.currencyCode && invoice.currencyCode !== 'IRR');
+
+  if (invoice.invoiceType !== 'proforma') {
+    assertValidShamsiDate(settDate, `تسویه فاکتور ${invoice.invoiceNumber}`);
+    assertPeriodUnlocked(settDate, lockedPeriodUntilShamsi, `تسویه فاکتور ${invoice.invoiceNumber}`);
+  }
+
+  let effectiveFxRate: number | undefined;
+  let realizedFx: ReturnType<typeof computeRealizedFxOnSettlement> | null = null;
+
+  if (isForeign && totalPaidNow > 0) {
+    const histRate = invoice.exchangeRate;
+    if (!Number.isFinite(histRate) || histRate <= 0) {
+      throw new Error(`نرخ ارز تاریخی فاکتور ${invoice.invoiceNumber} نامعتبر است.`);
+    }
+    if (settlementRateToIrr !== undefined) {
+      if (!Number.isFinite(settlementRateToIrr) || settlementRateToIrr <= 0) {
+        throw new Error('نرخ ارز تسویه نامعتبر است؛ مقدار باید عدد مثبت و بزرگ‌تر از صفر باشد.');
+      }
+      effectiveFxRate = settlementRateToIrr;
+    } else {
+      effectiveFxRate = histRate;
+    }
+    realizedFx = computeRealizedFxOnSettlement({
+      invoiceType: invoice.invoiceType,
+      settlementIrr: totalPaidNow,
+      historicalRateToIrr: histRate,
+      settlementRateToIrr: effectiveFxRate,
+    });
+  } else if (settlementRateToIrr !== undefined) {
+    if (!Number.isFinite(settlementRateToIrr) || settlementRateToIrr <= 0) {
+      throw new Error('نرخ ارز تسویه نامعتبر است؛ مقدار باید عدد مثبت و بزرگ‌تر از صفر باشد.');
+    }
+  }
+
+  const settlementJournal =
+    totalPaidNow > 0
+      ? buildInvoiceSettlementJournal({
+          invoice,
+          cashIrr,
+          bankIrr,
+          chequeIrr,
+          docNumber,
+          effectiveDate: settDate,
+          settlementRateToIrr: effectiveFxRate,
+          accountMapping,
+          lockedPeriodUntilShamsi,
+        })
+      : null;
+
+  const newPaid = markFullySettled
+    ? invoice.amount
+    : Math.min(invoice.amount, invoice.paidAmount + totalPaidNow);
+  const newCredit = markFullySettled ? 0 : Math.max(0, invoice.amount - newPaid);
+
+  const prevSettledForeign = invoice.settledForeignAmount ?? 0;
+  let nextSettledForeign = invoice.settledForeignAmount;
+  if (isForeign) {
+    if (realizedFx && typeof invoice.foreignAmount === 'number') {
+      nextSettledForeign = markFullySettled
+        ? invoice.foreignAmount
+        : Math.min(
+            invoice.foreignAmount,
+            Math.round((prevSettledForeign + realizedFx.settledForeignAmount) * 100) / 100
+          );
+    } else if (markFullySettled && typeof invoice.foreignAmount === 'number') {
+      nextSettledForeign = invoice.foreignAmount;
+    } else if (realizedFx) {
+      nextSettledForeign =
+        Math.round((prevSettledForeign + realizedFx.settledForeignAmount) * 100) / 100;
+    }
+  }
+
+  const updatedInvoice: InvoiceRecord = {
+    ...invoice,
+    paidAmount: newPaid,
+    creditAmount: newCredit,
+    settledForeignAmount: nextSettledForeign,
+    status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
+  };
+
+  return {
+    updatedInvoice,
+    settlementJournal,
+    realizedFx,
   };
 }
 
@@ -2991,6 +3124,7 @@ export function buildInventoryVarianceJournal(params: {
   assertPeriodUnlocked(dStr, lockedPeriodUntilShamsi, 'سند انبارگردانی');
   const accInv = resolveAccountCode('inventory', accountMapping);
   const accWaste = resolveAccountCode('wasteExpense', accountMapping);
+  const accOtherIncome = resolveAccountCode('otherOperatingIncome', accountMapping);
   const isSurplus = direction === 'surplus';
   const desc = isSurplus
     ? `تعدیل اضافی انبارگردانی فیزیکی — ${item.name} (${toPersianDigits(qty)} ${item.unit})`
@@ -3006,7 +3140,7 @@ export function buildInventoryVarianceJournal(params: {
           credit: 0,
         },
         {
-          accountCode: '60209',
+          accountCode: accOtherIncome,
           accountName: 'سایر درآمدهای عملیاتی — اضافات انبار',
           description: desc,
           debit: 0,
@@ -3750,6 +3884,8 @@ export function clearImportDossierToFifo(params: {
   fifoLayers: FifoCostLayer[];
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): CustomsClearanceResult {
   const {
     dossier,
@@ -3764,11 +3900,18 @@ export function clearImportDossierToFifo(params: {
     fifoLayers,
     docNumber,
     date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
   } = params;
 
   const cleanDate = date || getTodayShamsi();
+  assertValidShamsiDate(cleanDate, `ترخیص کوتاژ ${dossier.cotageNumber}`);
+  assertPeriodUnlocked(cleanDate, lockedPeriodUntilShamsi, `ترخیص کوتاژ ${dossier.cotageNumber}`);
+  if (!Number.isFinite(exchangeRateIrr) || exchangeRateIrr <= 0) {
+    throw new Error('نرخ ارز ترخیص نامعتبر است؛ مقدار باید عدد مثبت و بزرگ‌تر از صفر باشد.');
+  }
   const cleanQty = Math.max(1, Number(qty) || 1);
-  const cleanFxRate = Math.max(1, Math.round(exchangeRateIrr));
+  const cleanFxRate = Math.round(exchangeRateIrr);
   const cleanFreight = Math.max(0, Math.round(freightIrr));
   const cifIrr = Math.round(dossier.foreignTotal * cleanFxRate);
   const dutyIrr = Math.max(0, Math.round(dossier.customsDutyIrr));
@@ -3849,17 +3992,20 @@ export function clearImportDossierToFifo(params: {
     warehouse: cleanWarehouse,
   };
 
+  const accInv = resolveAccountCode('inventory', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
+  const accBank = resolveAccountCode('bank', accountMapping);
   const desc = `ترخیص قطعی کوتاژ ${dossier.cotageNumber} (${cleanName} — ${toPersianDigits(cleanQty)} ${unit || 'کیلوگرم'})`;
   const rawLines = [
     {
-      accountCode: '10501',
+      accountCode: accInv,
       accountName: 'موجودی کالا (بهای تمام‌شده FIFO)',
       description: `${desc} — بهای تمام‌شده با حقوق گمرکی و کرایه`,
       debit: landedCostIrr,
       credit: 0,
     },
     {
-      accountCode: '30101',
+      accountCode: accAp,
       accountName: 'حساب‌های پرداختنی ارزی تامین‌کننده',
       description: `بهای ارزی ${toPersianDigits(dossier.foreignTotal)} ${dossier.currencyCode} × نرخ ${toPersianDigits(cleanFxRate)}`,
       partyName: dossier.supplierName,
@@ -3869,7 +4015,7 @@ export function clearImportDossierToFifo(params: {
     ...(dutyIrr + cleanFreight > 0
       ? [
           {
-            accountCode: '10201',
+            accountCode: accBank,
             accountName: 'بانک و خزانه — پرداخت حقوق گمرکی و حمل',
             description: `حقوق ورودی گمرک ${dossier.customsOffice} + کرایه حمل ترخیص`,
             debit: 0,
@@ -3885,7 +4031,7 @@ export function clearImportDossierToFifo(params: {
     docNumber,
     date: cleanDate,
     description: desc,
-    accountCode: '10501',
+    accountCode: accInv,
     accountName: 'موجودی کالا (بهای تمام‌شده FIFO)',
     partyName: dossier.supplierName,
     costCenter: cleanWarehouse,
@@ -3940,9 +4086,23 @@ export function executeBomProductionRun(params: {
   fifoLayers: FifoCostLayer[];
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): BomExecutionResult {
-  const { formula, batches, targetWarehouse, inventory, fifoLayers, docNumber, date } = params;
+  const {
+    formula,
+    batches,
+    targetWarehouse,
+    inventory,
+    fifoLayers,
+    docNumber,
+    date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+  } = params;
   const prodDate = date || getTodayShamsi();
+  assertValidShamsiDate(prodDate, `تولید کارگاهی BOM ${formula.outputSku}`);
+  assertPeriodUnlocked(prodDate, lockedPeriodUntilShamsi, `تولید کارگاهی BOM ${formula.outputSku}`);
   const cleanBatches = Math.max(1, Number(batches) || 1);
   const cleanWarehouse = targetWarehouse.trim() || 'انبار مرکزی تهران';
 
@@ -4069,10 +4229,15 @@ export function executeBomProductionRun(params: {
     });
   }
 
+  const accFinished =
+    accountMapping?.finishedGoodsInventory?.trim() || resolveAccountCode('inventory', accountMapping);
+  const accRaw =
+    accountMapping?.rawMaterialsInventory?.trim() || resolveAccountCode('inventory', accountMapping);
+  const accWaste = resolveAccountCode('wasteExpense', accountMapping);
   const desc = `تولید کارگاهی BOM (${formula.outputName} — ${toPersianDigits(cleanBatches)} بچ / خروجی خالص ${toPersianDigits(goodOutputQty)} کیلوگرم)`;
   const rawLines = [
     {
-      accountCode: '10501',
+      accountCode: accFinished,
       accountName: 'موجودی کالای ساخته‌شده (FIFO)',
       description: `${desc} — ورود محصول سالم به انبار`,
       debit: finishedValueIrr,
@@ -4081,7 +4246,7 @@ export function executeBomProductionRun(params: {
     ...(wasteCostIrr > 0
       ? [
           {
-            accountCode: '70204',
+            accountCode: accWaste,
             accountName: 'هزینه ضایعات نرمال خط تولید',
             description: `ضایعات تولیدی (${toPersianDigits(formula.wastePct)}٪ از مصرف مواد)`,
             debit: wasteCostIrr,
@@ -4090,7 +4255,7 @@ export function executeBomProductionRun(params: {
         ]
       : []),
     {
-      accountCode: '10501',
+      accountCode: accRaw,
       accountName: 'موجودی مواد اولیه مصرفی (FIFO)',
       description: `مصرف مواد اولیه مطابق فرمول ${formula.outputSku}`,
       debit: 0,
@@ -4104,7 +4269,7 @@ export function executeBomProductionRun(params: {
     docNumber,
     date: prodDate,
     description: desc,
-    accountCode: '10501',
+    accountCode: accFinished,
     accountName: 'موجودی کالای ساخته‌شده (FIFO)',
     costCenter: cleanWarehouse,
     voucherType: 'عمومی',
@@ -4136,20 +4301,36 @@ export function buildInstallmentReceiptJournal(params: {
   installmentIndex: number;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { contractNumber, customerName, installmentAmountIrr, installmentIndex, docNumber, date } = params;
+  const {
+    contractNumber,
+    customerName,
+    installmentAmountIrr,
+    installmentIndex,
+    docNumber,
+    date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+  } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, `وصول قسط ${contractNumber}`);
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, `وصول قسط ${contractNumber}`);
+  const accBank = resolveAccountCode('bank', accountMapping);
+  const accAr = resolveAccountCode('ar', accountMapping);
   const amt = Math.max(0, Math.round(installmentAmountIrr));
   const desc = `وصول قسط ${toPersianDigits(installmentIndex)} قرارداد اقساط ${contractNumber} — ${customerName}`;
   const { lines, total } = normalizeBalancedLines([
     {
-      accountCode: '10201',
+      accountCode: accBank,
       accountName: 'بانک و خزانه',
       description: desc,
       debit: amt,
       credit: 0,
     },
     {
-      accountCode: '10401',
+      accountCode: accAr,
       accountName: 'حساب‌های دریافتنی تجاری (اقساط)',
       description: desc,
       partyName: customerName,
@@ -4161,9 +4342,9 @@ export function buildInstallmentReceiptJournal(params: {
   return {
     id: `j-inst-${contractNumber}-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
-    accountCode: '10201',
+    accountCode: accBank,
     accountName: 'بانک و خزانه',
     partyName: customerName,
     costCenter: 'فروش تهران',
@@ -4464,6 +4645,8 @@ export function buildPettyCashJournal(params: {
   counterAccountName?: string;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
   const {
     fundTitle,
@@ -4473,7 +4656,15 @@ export function buildPettyCashJournal(params: {
     counterAccountName,
     docNumber,
     date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
   } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, 'سند تنخواه‌گردان');
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, 'سند تنخواه‌گردان');
+  const accPetty = resolveAccountCode('pettyCash', accountMapping);
+  const accBank = resolveAccountCode('bank', accountMapping);
+  const accGeneralExp = resolveAccountCode('generalExpense', accountMapping);
   const amt = Math.max(0, Math.round(Math.abs(deltaIrr)));
   const isReplenish = deltaIrr > 0;
   const desc = isReplenish
@@ -4482,9 +4673,9 @@ export function buildPettyCashJournal(params: {
 
   const rawLines = isReplenish
     ? [
-        { accountCode: '10102', accountName: `تنخواه‌گردان — ${fundTitle}`, description: desc, debit: amt, credit: 0 },
+        { accountCode: accPetty, accountName: `تنخواه‌گردان — ${fundTitle}`, description: desc, debit: amt, credit: 0 },
         {
-          accountCode: counterAccountCode || '10201',
+          accountCode: counterAccountCode?.trim() || accBank,
           accountName: counterAccountName || 'بانک و خزانه',
           description: desc,
           debit: 0,
@@ -4493,20 +4684,20 @@ export function buildPettyCashJournal(params: {
       ]
     : [
         {
-          accountCode: counterAccountCode || '70401',
+          accountCode: counterAccountCode?.trim() || accGeneralExp,
           accountName: counterAccountName || 'هزینه‌های عمومی و اداری',
           description: desc,
           debit: amt,
           credit: 0,
         },
-        { accountCode: '10102', accountName: `تنخواه‌گردان — ${fundTitle}`, description: desc, debit: 0, credit: amt },
+        { accountCode: accPetty, accountName: `تنخواه‌گردان — ${fundTitle}`, description: desc, debit: 0, credit: amt },
       ];
 
   const { lines, total } = normalizeBalancedLines(rawLines);
   return {
     id: `j-pc-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
     accountCode: lines[0].accountCode,
     accountName: lines[0].accountName,
@@ -4529,6 +4720,9 @@ export function buildRecurringVoucherJournal(params: {
   counterAccountName?: string;
   docNumber: string;
   date?: string;
+  accounts?: AccountNode[];
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
   const {
     title,
@@ -4540,16 +4734,26 @@ export function buildRecurringVoucherJournal(params: {
     counterAccountName,
     docNumber,
     date,
+    accounts,
+    accountMapping,
+    lockedPeriodUntilShamsi,
   } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, 'سند تکرارشونده');
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, 'سند تکرارشونده');
+  const accBank = resolveAccountCode('bank', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
   const amt = Math.max(0, Math.round(amountIrr));
-  const codeNorm = normalizeDigitsToAscii(accountCode);
-  const isRevenue = codeNorm.startsWith('6');
+  const codeNorm = normalizeDigitsToAscii(accountCode).trim();
+  const chartNode = accounts?.find((a) => normalizeDigitsToAscii(a.code).trim() === codeNorm);
+  const isRevenue = chartNode ? chartNode.group === 'درآمد' : codeNorm.startsWith('6');
+  const isExpense = chartNode ? chartNode.group === 'هزینه' : codeNorm.startsWith('7');
   const desc = `اجرای خودکار سند تکرارشونده: ${title}`;
 
   const rawLines = isRevenue
     ? [
         {
-          accountCode: counterAccountCode || '10201',
+          accountCode: counterAccountCode?.trim() || accBank,
           accountName: counterAccountName || 'بانک و خزانه',
           description: desc,
           debit: amt,
@@ -4560,9 +4764,9 @@ export function buildRecurringVoucherJournal(params: {
     : [
         { accountCode, accountName, description: desc, debit: amt, credit: 0 },
         {
-          accountCode: counterAccountCode || (codeNorm.startsWith('7') ? '30101' : '10201'),
+          accountCode: counterAccountCode?.trim() || (isExpense ? accAp : accBank),
           accountName:
-            counterAccountName || (codeNorm.startsWith('7') ? 'حساب‌های پرداختنی تجاری' : 'بانک و خزانه'),
+            counterAccountName || (isExpense ? 'حساب‌های پرداختنی تجاری' : 'بانک و خزانه'),
           description: desc,
           debit: 0,
           credit: amt,
@@ -4573,7 +4777,7 @@ export function buildRecurringVoucherJournal(params: {
   return {
     id: `j-rec-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
     accountCode: lines[0].accountCode,
     accountName: lines[0].accountName,
@@ -4594,20 +4798,37 @@ export function buildDyeLotReworkJournal(params: {
   reworkCostIrr: number;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { lotCode, shadeName, productName, weightKg, reworkCostIrr, docNumber, date } = params;
+  const {
+    lotCode,
+    shadeName,
+    productName,
+    weightKg,
+    reworkCostIrr,
+    docNumber,
+    date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+  } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, `سند تکرار رنگ لات ${lotCode}`);
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, `سند تکرار رنگ لات ${lotCode}`);
+  const accWaste = resolveAccountCode('wasteExpense', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
   const amt = Math.max(0, Math.round(reworkCostIrr));
   const desc = `هزینه تکرار رنگ / ضایعات لات ${lotCode} (${shadeName} — ${productName}، ${toPersianDigits(weightKg)} کیلوگرم)`;
   const { lines, total } = normalizeBalancedLines([
     {
-      accountCode: '70204',
+      accountCode: accWaste,
       accountName: 'هزینه ضایعات و اصلاح کیفیت تولید',
       description: desc,
       debit: amt,
       credit: 0,
     },
     {
-      accountCode: '30101',
+      accountCode: accAp,
       accountName: 'حساب‌های پرداختنی کارخانه رنگرزی',
       description: desc,
       debit: 0,
@@ -4617,9 +4838,9 @@ export function buildDyeLotReworkJournal(params: {
   return {
     id: `j-dye-${lotCode}-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
-    accountCode: '70204',
+    accountCode: accWaste,
     accountName: 'هزینه ضایعات و اصلاح کیفیت تولید',
     costCenter: 'تولید و رنگرزی',
     voucherType: 'عمومی',
@@ -5050,13 +5271,28 @@ export function buildCommissionSettlementJournal(params: {
   ratePct: number;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { brokerName, amountIrr, ratePct, docNumber, date } = params;
+  const {
+    brokerName,
+    amountIrr,
+    ratePct,
+    docNumber,
+    date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+  } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, 'سند تسویه پورسانت');
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, 'سند تسویه پورسانت');
+  const accCommission = resolveAccountCode('commissionExpense', accountMapping);
+  const accBank = resolveAccountCode('bank', accountMapping);
   const amt = Math.max(0, Math.round(amountIrr));
   const desc = `تسویه پورسانت فروش واسطه/بازاریاب: ${brokerName} (نرخ ${toPersianDigits(ratePct)}٪)`;
   const { lines, total } = normalizeBalancedLines([
     {
-      accountCode: '70403',
+      accountCode: accCommission,
       accountName: 'هزینه پورسانت و کارمزد فروش',
       partyName: brokerName,
       description: desc,
@@ -5064,7 +5300,7 @@ export function buildCommissionSettlementJournal(params: {
       credit: 0,
     },
     {
-      accountCode: '10201',
+      accountCode: accBank,
       accountName: 'بانک و خزانه',
       partyName: brokerName,
       description: desc,
@@ -5075,9 +5311,9 @@ export function buildCommissionSettlementJournal(params: {
   return {
     id: `j-comm-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
-    accountCode: '70403',
+    accountCode: accCommission,
     accountName: 'هزینه پورسانت و کارمزد فروش',
     partyName: brokerName,
     costCenter: 'فروش تهران',
@@ -5099,13 +5335,20 @@ export function buildSubcontractFeeJournal(params: {
   };
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { job, docNumber, date } = params;
+  const { job, docNumber, date, accountMapping, lockedPeriodUntilShamsi } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, `سند کارمزد برون‌سپاری ${job.orderNumber}`);
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, `سند کارمزد برون‌سپاری ${job.orderNumber}`);
+  const accSubcontract = resolveAccountCode('subcontractExpense', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
   const amt = Math.max(0, Math.round(job.outputWeightKg * job.wagePerKgIrr));
   const desc = `ثبت هزینه کارمزد برون‌سپاری ${job.orderNumber} (${job.processType} — ${job.contractorName}، ${toPersianDigits(job.outputWeightKg)} ک‌گ)`;
   const { lines, total } = normalizeBalancedLines([
     {
-      accountCode: '70203',
+      accountCode: accSubcontract,
       accountName: 'هزینه دستمزد و خدمات تولید کارمزدی',
       partyName: job.contractorName,
       description: desc,
@@ -5113,7 +5356,7 @@ export function buildSubcontractFeeJournal(params: {
       credit: 0,
     },
     {
-      accountCode: '30101',
+      accountCode: accAp,
       accountName: 'حساب‌های پرداختنی پیمانکاران',
       partyName: job.contractorName,
       description: desc,
@@ -5124,9 +5367,9 @@ export function buildSubcontractFeeJournal(params: {
   return {
     id: `j-sub-${job.orderNumber}-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
-    accountCode: '70203',
+    accountCode: accSubcontract,
     accountName: 'هزینه دستمزد و خدمات تولید کارمزدی',
     partyName: job.contractorName,
     costCenter: 'تولید و کارمزد',

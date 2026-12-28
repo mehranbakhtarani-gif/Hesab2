@@ -223,8 +223,14 @@ export function computeRealizedFxOnSettlement(params: {
 }): RealizedFxResult {
   const { invoiceType, settlementIrr, historicalRateToIrr, settlementRateToIrr } = params;
   const cleanSettlementIrr = Math.max(0, Math.round(settlementIrr));
-  const histRate = Math.max(1, Number(historicalRateToIrr) || 1);
-  const settRate = Math.max(1, Number(settlementRateToIrr) || histRate);
+  if (!Number.isFinite(historicalRateToIrr) || historicalRateToIrr <= 0) {
+    throw new Error('نرخ ارز تاریخی فاکتور نامعتبر است؛ مقدار باید عدد مثبت و بزرگ‌تر از صفر باشد.');
+  }
+  if (!Number.isFinite(settlementRateToIrr) || settlementRateToIrr <= 0) {
+    throw new Error('نرخ ارز تسویه نامعتبر است؛ مقدار باید عدد مثبت و بزرگ‌تر از صفر باشد.');
+  }
+  const histRate = historicalRateToIrr;
+  const settRate = settlementRateToIrr;
   if (cleanSettlementIrr <= 0 || histRate === settRate) {
     return {
       settledForeignAmount: Math.round((cleanSettlementIrr / settRate) * 100) / 100,

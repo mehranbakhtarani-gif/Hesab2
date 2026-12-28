@@ -53,15 +53,18 @@ export const BankReconcileModal: React.FC<{
       const saved = window.localStorage.getItem('bh_bank_reconcile_tol_pct');
       if (saved !== null) {
         const parsed = Number(saved);
-        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 25) return parsed;
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 25) {
+          return Math.round(parsed * 10) / 10;
+        }
       }
     } catch {
       // ignore storage errors
     }
-    return 0;
+    return 2.5;
   });
 
   const updateTolerancePct = (nextVal: number) => {
+    if (!Number.isFinite(nextVal)) return;
     const clamped = Math.min(25, Math.max(0, Math.round(nextVal * 10) / 10));
     setAmountTolerancePct(clamped);
     try {

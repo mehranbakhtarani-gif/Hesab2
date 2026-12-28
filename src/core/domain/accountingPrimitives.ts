@@ -359,6 +359,10 @@ export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   fxLoss: '70410',
   loansPayable: '30301',
   interestExpense: '70405',
+  generalExpense: '70401',
+  commissionExpense: '70403',
+  subcontractExpense: '70203',
+  otherOperatingIncome: '60209',
 };
 
 export function resolveAccountCode(
