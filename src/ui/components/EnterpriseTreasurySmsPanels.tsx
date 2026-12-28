@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
-import type { CurrencyRate, CurrencyUnit, InvoiceRecord, JournalEntry, PartyRecord } from '../../core/domain/types';
+import type {
+  AccountNode,
+  AutoAccountMapping,
+  CurrencyRate,
+  CurrencyUnit,
+  InvoiceRecord,
+  JournalEntry,
+  PartyRecord,
+} from '../../core/domain/types';
 import {
   buildBankPayaCsv,
   buildPayrollTimesheetJournal,
@@ -33,6 +41,9 @@ interface SharedProps {
   onNotify: (msg: string) => void;
   onPostJournal?: (entry: JournalEntry) => void;
   getNextDocNumber?: () => string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
 }
 
 const inputCls =
@@ -55,6 +66,7 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
   onNotify,
   onPostJournal,
   getNextDocNumber,
+  lockedPeriodUntilShamsi,
 }) => {
   const [kind, setKind] = useState<PromissoryNoteRecord['kind']>('سفته');
   const [direction, setDirection] = useState<'پرداختنی' | 'دریافتنی'>('پرداختنی');
@@ -116,13 +128,23 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
       purpose: purpose.trim(),
       status: direction === 'پرداختنی' ? 'فعال نزد طرف' : 'فعال نزد صندوق',
     };
+    let entry: JournalEntry | null = null;
+    if (onPostJournal && getNextDocNumber && rec.faceValueIrr > 0) {
+      try {
+        entry = buildPromissoryNoteJournal({
+          note: rec,
+          docNumber: getNextDocNumber(),
+          date: rec.issueDate,
+          lockedPeriodUntilShamsi,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت سند انتظامی سفته در دوره قفل یا با تاریخ نامعتبر مجاز نیست.');
+        return;
+      }
+    }
     onUpdate((prev) => ({ ...prev, promissoryNotes: [rec, ...prev.promissoryNotes] }));
     setSerial('');
-    if (onPostJournal && getNextDocNumber && rec.faceValueIrr > 0) {
-      const entry = buildPromissoryNoteJournal({
-        note: rec,
-        docNumber: getNextDocNumber(),
-      });
+    if (entry && onPostJournal) {
       onPostJournal(entry);
       onNotify(`${rec.kind} شماره ${rec.serialNumber} ثبت و سند انتظامی ${entry.docNumber} صادر شد.`);
       return;
@@ -215,21 +237,33 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
                       type="button"
                       onClick={() => {
                         const releasing = n.status !== 'آزاد شده';
+                        let entry: JournalEntry | null = null;
+                        if (onPostJournal && getNextDocNumber && n.faceValueIrr > 0) {
+                          try {
+                            entry = buildPromissoryNoteJournal({
+                              note: n,
+                              docNumber: getNextDocNumber(),
+                              isRelease: releasing,
+                              date: getTodayShamsi(),
+                              lockedPeriodUntilShamsi,
+                            });
+                          } catch (err) {
+                            onNotify(err instanceof Error ? err.message : 'ثبت سند انتظامی آزادسازی در دوره قفل مجاز نیست.');
+                            return;
+                          }
+                        }
                         onUpdate((prev) => ({
                           ...prev,
                           promissoryNotes: prev.promissoryNotes.map((x) =>
                             x.id === n.id ? { ...x, status: releasing ? 'آزاد شده' : 'فعال نزد طرف' } : x
                           ),
                         }));
-                        if (onPostJournal && getNextDocNumber && n.faceValueIrr > 0) {
-                          const entry = buildPromissoryNoteJournal({
-                            note: n,
-                            docNumber: getNextDocNumber(),
-                            isRelease: releasing,
-                          });
+                        if (entry && onPostJournal) {
                           onPostJournal(entry);
+                          onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی و سند انتظامی ${entry.docNumber} ثبت شد.`);
+                        } else {
+                          onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی شد.`);
                         }
-                        onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی و سند انتظامی متناظر ثبت شد.`);
                       }}
                       className={btnGhostCls}
                     >
@@ -341,6 +375,8 @@ export const PayrollPayaPanel: React.FC<SharedProps> = ({
   onNotify,
   onPostJournal,
   getNextDocNumber,
+  accountMapping,
+  lockedPeriodUntilShamsi,
 }) => {
   const [period, setPeriod] = useState('دی ۱۴۰۴');
 
@@ -379,11 +415,20 @@ export const PayrollPayaPanel: React.FC<SharedProps> = ({
             onClick={() => {
               if (state.timesheets.length === 0) return;
               if (onPostJournal && getNextDocNumber) {
-                const entry = buildPayrollTimesheetJournal({
-                  rows: state.timesheets,
-                  periodLabel: period,
-                  docNumber: getNextDocNumber(),
-                });
+                let entry: JournalEntry;
+                try {
+                  entry = buildPayrollTimesheetJournal({
+                    rows: state.timesheets,
+                    periodLabel: period,
+                    docNumber: getNextDocNumber(),
+                    date: getTodayShamsi(),
+                    accountMapping,
+                    lockedPeriodUntilShamsi,
+                  });
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'ثبت سند حقوق و دستمزد در دوره قفل یا با اطلاعات نامعتبر مجاز نیست.');
+                  return;
+                }
                 onPostJournal(entry);
                 onNotify(`سند حقوق دوره «${period}» به شماره ${entry.docNumber} در دفتر روزنامه ثبت شد.`);
               }

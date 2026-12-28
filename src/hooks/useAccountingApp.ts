@@ -1491,6 +1491,8 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
         input: { ...input, date: effectiveDate },
         docNumber: docNum,
         invoices,
+        accountMapping: company.autoAccountMapping,
+        lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
       });
     } catch (err) {
       playAudioCue('warning', audioEnabled);

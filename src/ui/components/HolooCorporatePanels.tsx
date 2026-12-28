@@ -6,6 +6,7 @@ import {
   normalizeIranianPhoneForWhatsApp,
   toPersianDigits,
 } from '../../core/domain/accountingData';
+import { resolveAccountCode } from '../../core/domain/accountingPrimitives';
 import {
   buildElementImageBlob,
   buildElementPdfBlob,
@@ -805,15 +806,30 @@ export const OpeningBalanceWizardModal: React.FC<{
   parties: PartyRecord[];
   inventory: InventoryItem[];
   currencyUnit: CurrencyUnit;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
   onEmitOpeningJournal: (journal: JournalEntry) => void;
   onClose: () => void;
-}> = ({ open, parties, inventory, currencyUnit, onEmitOpeningJournal, onClose }) => {
+}> = ({
+  open,
+  parties,
+  inventory,
+  currencyUnit,
+  accountMapping,
+  lockedPeriodUntilShamsi,
+  accounts,
+  onEmitOpeningJournal,
+  onClose,
+}) => {
   const [date, setDate] = useState('۱۴۰۴/۰۱/۰۱');
   const [cashAccounts] = useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
+  const [errorMsg, setErrorMsg] = useState('');
+  const capitalCode = resolveAccountCode('capital', accountMapping);
 
-  const previewJournal = useMemo(
-    () =>
-      buildOpeningBalanceJournal({
+  const previewResult = useMemo<{ journal: JournalEntry | null; error: string }>(() => {
+    try {
+      const journal = buildOpeningBalanceJournal({
         parties: parties.map((p) => ({
           name: p.name,
           code: p.code,
@@ -831,9 +847,21 @@ export const OpeningBalanceWizardModal: React.FC<{
         })),
         docNumber: `OPEN-${date.replace(/\//g, '').slice(0, 4)}`,
         date,
-      }),
-    [parties, inventory, cashAccounts, date]
-  );
+        accountMapping,
+        lockedPeriodUntilShamsi,
+        accounts,
+      });
+      return { journal, error: '' };
+    } catch (err) {
+      return {
+        journal: null,
+        error: err instanceof Error ? err.message : 'تاریخ یا دوره مالی سند افتتاحیه معتبر نیست.',
+      };
+    }
+  }, [parties, inventory, cashAccounts, date, accountMapping, lockedPeriodUntilShamsi, accounts]);
+
+  const previewJournal = previewResult.journal;
+  const activeError = errorMsg || previewResult.error;
 
   if (!open) return null;
 
@@ -853,7 +881,7 @@ export const OpeningBalanceWizardModal: React.FC<{
           <div>
             <h3 className="font-title text-[15px] font-bold">ویزارد یکپارچه مانده اول دوره (سند افتتاحیه)</h3>
             <p className="text-[11px] text-light-on-surface-variant">
-              تلفیق صندوق/بانک/POS، موجودی کالا و مانده اشخاص با تراز خودکار به سرمایه اول دوره (۵۰۱۰۱)
+              تلفیق صندوق/بانک/POS، موجودی کالا و مانده اشخاص با تراز خودکار به سرمایه اول دوره ({toPersianDigits(capitalCode)})
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
@@ -866,13 +894,24 @@ export const OpeningBalanceWizardModal: React.FC<{
             <input
               type="text"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setErrorMsg('');
+                setDate(e.target.value);
+              }}
               className="w-32 px-2.5 py-1 rounded-lg border border-light-outline-variant font-mono bg-light-surface-container-low dark:bg-dark-surface-container"
             />
           </label>
+          {activeError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold"
+            >
+              {activeError}
+            </div>
+          )}
           <div className="p-3 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant space-y-1">
-            <div>تعداد آرتیکل‌های سند: <strong>{toPersianDigits(previewJournal.lineItems?.length ?? 0)}</strong></div>
-            <div>جمع کل بدهکار / بستانکار (تراز کامل): <strong className="font-mono">{formatMoney(previewJournal.debit, currencyUnit)}</strong></div>
+            <div>تعداد آرتیکل‌های سند: <strong>{toPersianDigits(previewJournal?.lineItems?.length ?? 0)}</strong></div>
+            <div>جمع کل بدهکار / بستانکار (تراز کامل): <strong className="font-mono">{formatMoney(previewJournal?.debit ?? 0, currencyUnit)}</strong></div>
           </div>
           <div className="max-h-60 overflow-y-auto border border-light-outline-variant rounded-xl">
             <table className="w-full text-right text-[11px]">
@@ -885,7 +924,7 @@ export const OpeningBalanceWizardModal: React.FC<{
                 </tr>
               </thead>
               <tbody>
-                {(previewJournal.lineItems ?? []).map((ln, idx) => (
+                {(previewJournal?.lineItems ?? []).map((ln, idx) => (
                   <tr key={idx} className="border-t border-light-outline-variant/50">
                     <td className="py-1.5 px-2 font-mono">{ln.accountCode}</td>
                     <td className="py-1.5 px-2">{ln.description}</td>
@@ -902,11 +941,41 @@ export const OpeningBalanceWizardModal: React.FC<{
             </button>
             <button
               type="button"
+              disabled={Boolean(activeError) || !previewJournal}
               onClick={() => {
-                onEmitOpeningJournal(previewJournal);
-                onClose();
+                setErrorMsg('');
+                try {
+                  const validated = buildOpeningBalanceJournal({
+                    parties: parties.map((p) => ({
+                      name: p.name,
+                      code: p.code,
+                      openingBalanceIrr: p.openingBalance,
+                    })),
+                    inventory: inventory.map((i) => ({
+                      name: i.name,
+                      sku: i.sku,
+                      totalValueIrr: i.totalValue,
+                    })),
+                    cashAccounts: cashAccounts.map((ca) => ({
+                      title: ca.title,
+                      code: ca.code,
+                      openingBalanceIrr: ca.openingBalanceIrr,
+                    })),
+                    docNumber: `OPEN-${date.replace(/\//g, '').slice(0, 4)}`,
+                    date,
+                    accountMapping,
+                    lockedPeriodUntilShamsi,
+                    accounts,
+                  });
+                  onEmitOpeningJournal(validated);
+                  onClose();
+                } catch (err) {
+                  setErrorMsg(
+                    err instanceof Error ? err.message : 'ثبت سند افتتاحیه در دوره قفل یا با تاریخ نامعتبر مجاز نیست.'
+                  );
+                }
               }}
-              className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+              className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               صدور قطعی سند افتتاحیه
             </button>

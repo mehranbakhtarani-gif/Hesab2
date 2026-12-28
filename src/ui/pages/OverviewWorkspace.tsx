@@ -15,6 +15,8 @@ import {
   shouldShowFreshStoreOpeningCard,
 } from '../../core/storage/localStorage';
 import {
+  AccountNode,
+  AutoAccountMapping,
   BankTransaction,
   ChequeItem,
   CurrencyUnit,
@@ -56,6 +58,8 @@ interface OverviewWorkspaceProps {
   inventory: InventoryItem[];
   assets: FixedAsset[];
   parties?: PartyRecord[];
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
@@ -113,6 +117,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   inventory,
   assets,
   parties = [],
+  accountMapping,
+  accounts,
   onNavigateTab,
   onSelectAccount,
   onOpenNewJournal,
@@ -267,8 +273,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         assets,
         currencyUnit,
         targetHeatmapYearMonth: heatmapYearMonth,
+        accountMapping,
+        accounts,
       }),
-    [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
+    [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth, accountMapping, accounts]
   );
 
   const animatedJournalsCount = useAnimatedNumber(metrics.totalJournalsCount);

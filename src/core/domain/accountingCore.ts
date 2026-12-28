@@ -42,6 +42,7 @@ import {
   assertValidShamsiDate,
   getFiscalYearEndDate,
   getNextFiscalYearStartDate,
+  getAccountTitleFromChart,
   getShamsiMonthDays,
   getShamsiWeekdayIndex,
   isShamsiDateLocked,
@@ -3371,6 +3372,8 @@ export function computeOverviewMetrics(params: {
   assets: FixedAsset[];
   currencyUnit?: CurrencyUnit;
   targetHeatmapYearMonth?: string;
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
 }): LiveOverviewMetrics {
   const {
     journals,
@@ -3381,6 +3384,8 @@ export function computeOverviewMetrics(params: {
     assets,
     currencyUnit = 'IRR',
     targetHeatmapYearMonth,
+    accountMapping,
+    accounts,
   } = params;
 
   const postedJournalsCount = journals.filter((j) => j.status === 'قطعی').length;
@@ -3562,8 +3567,19 @@ export function computeOverviewMetrics(params: {
     };
   });
 
-  // Live Ledger Cards from live Trial Balance rows
-  const findRow = (code: string) => trialRows.find((r) => r.code === code);
+  // Live Ledger Cards from live Trial Balance rows (resolved via accountMapping / chart metadata)
+  const accCash = normalizeDigitsToAscii(resolveAccountCode('cash', accountMapping)).trim();
+  const accPettyCash = normalizeDigitsToAscii(resolveAccountCode('pettyCash', accountMapping)).trim();
+  const accBank = normalizeDigitsToAscii(resolveAccountCode('bank', accountMapping)).trim();
+  const accAr = normalizeDigitsToAscii(resolveAccountCode('ar', accountMapping)).trim();
+  const accInv = normalizeDigitsToAscii(resolveAccountCode('inventory', accountMapping)).trim();
+  const accAp = normalizeDigitsToAscii(resolveAccountCode('ap', accountMapping)).trim();
+  const accRev = normalizeDigitsToAscii(resolveAccountCode('revenue', accountMapping)).trim();
+
+  const findRow = (code: string) => {
+    const norm = normalizeDigitsToAscii(code).trim();
+    return trialRows.find((r) => normalizeDigitsToAscii(r.code).trim() === norm);
+  };
   const netRowBalance = (code: string) => {
     const r = findRow(code);
     if (!r) return 0;
@@ -3578,29 +3594,29 @@ export function computeOverviewMetrics(params: {
     {
       id: 'ld-cash-ar',
       title: 'نقد، بانک و مطالبات تجاری',
-      codeRange: '۱۰۱۰۱-۱۰۴۰۱',
+      codeRange: `${toPersianDigits(accCash)}-${toPersianDigits(accAr)}`,
       percent: bankReconcilePct,
       status: bankReconcilePct >= 75 && openChequeAlerts === 0 ? 'active' : 'full',
       icon: 'account_balance',
       subRows: [
         {
-          title: 'صندوق مرکزی',
-          code: '10101',
-          balance: formatCompactRial(netRowBalance('10101'), currencyUnit),
+          title: getAccountTitleFromChart(accCash, 'صندوق مرکزی', accounts),
+          code: accCash,
+          balance: formatCompactRial(netRowBalance(accCash), currencyUnit),
           status: 'متوازن',
           statusTone: 'success',
         },
         {
-          title: 'بانک‌ها و خزانه',
-          code: '10201',
-          balance: formatCompactRial(netRowBalance('10201'), currencyUnit),
+          title: getAccountTitleFromChart(accBank, 'بانک‌ها و خزانه', accounts),
+          code: accBank,
+          balance: formatCompactRial(netRowBalance(accBank), currencyUnit),
           status: `${toPersianDigits(reconciledBankCount)}/${toPersianDigits(totalBankCount)} تطبیق`,
           statusTone: bankReconcilePct >= 50 ? 'success' : 'error',
         },
         {
-          title: 'حساب‌های دریافتنی',
-          code: '10401',
-          balance: formatCompactRial(netRowBalance('10401'), currencyUnit),
+          title: getAccountTitleFromChart(accAr, 'حساب‌های دریافتنی', accounts),
+          code: accAr,
+          balance: formatCompactRial(netRowBalance(accAr), currencyUnit),
           status: openReceivablesIrr > 0 ? 'مطالبه باز' : 'تسویه',
           statusTone: openChequeAlerts > 0 ? 'error' : 'success',
         },
@@ -3609,7 +3625,7 @@ export function computeOverviewMetrics(params: {
     {
       id: 'ld-inv-ap',
       title: 'موجودی کالا FIFO و تعهدات',
-      codeRange: '۱۰۵۰۱-۶۰۱۰۱',
+      codeRange: `${toPersianDigits(accInv)}-${toPersianDigits(accRev)}`,
       percent:
         inventory.length === 0
           ? 100
@@ -3618,23 +3634,23 @@ export function computeOverviewMetrics(params: {
       icon: 'inventory_2',
       subRows: [
         {
-          title: 'موجودی کالا (FIFO)',
-          code: '10501',
-          balance: formatCompactRial(netRowBalance('10501'), currencyUnit),
+          title: getAccountTitleFromChart(accInv, 'موجودی کالا (FIFO)', accounts),
+          code: accInv,
+          balance: formatCompactRial(netRowBalance(accInv), currencyUnit),
           status: lowStockCount > 0 ? `${toPersianDigits(lowStockCount)} کمبود` : 'کافی',
           statusTone: lowStockCount > 0 ? 'error' : 'success',
         },
         {
-          title: 'حساب‌های پرداختنی',
-          code: '30101',
-          balance: formatCompactRial(netRowBalance('30101'), currencyUnit),
+          title: getAccountTitleFromChart(accAp, 'حساب‌های پرداختنی', accounts),
+          code: accAp,
+          balance: formatCompactRial(netRowBalance(accAp), currencyUnit),
           status: openPayablesIrr > 0 ? 'جاری' : 'تسویه',
           statusTone: 'success',
         },
         {
-          title: 'درآمد فروش خالص',
-          code: '60101',
-          balance: formatCompactRial(netRowBalance('60101'), currencyUnit),
+          title: getAccountTitleFromChart(accRev, 'درآمد فروش خالص', accounts),
+          code: accRev,
+          balance: formatCompactRial(netRowBalance(accRev), currencyUnit),
           status: 'متوازن',
           statusTone: 'success',
         },
@@ -3655,13 +3671,52 @@ export function computeOverviewMetrics(params: {
     if (d <= 28) return 7;
     return 8;
   };
-  const groupPrefixes = [
-    { code: '10100', title: 'صندوق و تنخواه', prefix: '101' },
-    { code: '10200', title: 'حساب‌های بانکی', prefix: '102' },
-    { code: '30100', title: 'حساب‌های پرداختنی', prefix: '301' },
-    { code: '60100', title: 'درآمد فروش و خدمات', prefix: '601' },
+  const resolveMatrixGroup = (
+    primaryCode: string,
+    defaultCode: string,
+    defaultTitle: string,
+    defaultPrefix: string,
+    extraCodes: string[] = []
+  ) => {
+    const cleanCode = normalizeDigitsToAscii(primaryCode).trim();
+    const chartNode = accounts?.find((a) => normalizeDigitsToAscii(a.code).trim() === cleanCode);
+    const rawParent = chartNode?.parentCode ? normalizeDigitsToAscii(chartNode.parentCode).trim() : '';
+    const parentNode = rawParent
+      ? accounts?.find((a) => normalizeDigitsToAscii(a.code).trim() === rawParent)
+      : undefined;
+    const childCodes = new Set(
+      (accounts ?? [])
+        .filter((a) => rawParent && normalizeDigitsToAscii(a.parentCode || '').trim() === rawParent)
+        .map((a) => normalizeDigitsToAscii(a.code).trim())
+    );
+    const derivedPrefix =
+      rawParent.length >= 3 && rawParent.endsWith('00')
+        ? rawParent.slice(0, -2)
+        : rawParent
+        ? rawParent
+        : cleanCode.length >= 3
+        ? cleanCode.slice(0, 3)
+        : defaultPrefix;
+    const groupCode =
+      rawParent || (cleanCode.length >= 5 ? `${cleanCode.slice(0, 3)}00` : cleanCode || defaultCode);
+    const groupTitle = parentNode?.title || defaultTitle;
+    const extraSet = new Set(extraCodes.map((c) => normalizeDigitsToAscii(c).trim()).filter(Boolean));
+    return {
+      code: groupCode,
+      title: groupTitle,
+      matches: (lineCode: string) => {
+        const lc = normalizeDigitsToAscii(lineCode).trim();
+        return lc === cleanCode || extraSet.has(lc) || childCodes.has(lc) || lc.startsWith(derivedPrefix);
+      },
+    };
+  };
+  const groupSpecs = [
+    resolveMatrixGroup(accCash, '10100', 'صندوق و تنخواه', '101', [accPettyCash]),
+    resolveMatrixGroup(accBank, '10200', 'حساب‌های بانکی', '102'),
+    resolveMatrixGroup(accAp, '30100', 'حساب‌های پرداختنی', '301'),
+    resolveMatrixGroup(accRev, '60100', 'درآمد فروش و خدمات', '601'),
   ];
-  const rawAmounts = groupPrefixes.map((gp) => {
+  const rawAmounts = groupSpecs.map((gp) => {
     const buckets = new Array<number>(9).fill(0);
     for (const j of journals) {
       if (j.isOpeningEntry || j.isClosingEntry) continue;
@@ -3671,7 +3726,7 @@ export function computeOverviewMetrics(params: {
           : [{ accountCode: j.accountCode, debit: j.debit, credit: j.credit }];
       const daySlot = dayBucketIndex(parseShamsiParts(j.date).day);
       for (const l of lines) {
-        if (normalizeDigitsToAscii(l.accountCode).startsWith(gp.prefix)) {
+        if (gp.matches(l.accountCode)) {
           buckets[daySlot] += Math.max(0, l.debit, l.credit);
         }
       }
@@ -3682,7 +3737,7 @@ export function computeOverviewMetrics(params: {
     0,
     ...rawAmounts.flatMap((buckets) => buckets)
   );
-  const matrixGroups: LiveMatrixGroup[] = groupPrefixes.map((gp, idx) => ({
+  const matrixGroups: LiveMatrixGroup[] = groupSpecs.map((gp, idx) => ({
     code: gp.code,
     title: gp.title,
     cells: rawAmounts[idx].map((amt) =>

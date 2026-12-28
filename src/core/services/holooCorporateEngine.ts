@@ -593,7 +593,25 @@ export function buildOpeningBalanceJournal(params: {
   cashAccounts: Array<{ title: string; code: string; openingBalanceIrr: number }>;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
 }): JournalEntry {
+  const { accountMapping, lockedPeriodUntilShamsi, accounts } = params;
+  const dateStr = (params.date || getTodayShamsi()).trim();
+  assertValidShamsiDate(dateStr, 'سند افتتاحیه یکپارچه');
+  assertPeriodUnlocked(dateStr, lockedPeriodUntilShamsi, 'سند افتتاحیه یکپارچه');
+
+  const accInv = resolveAccountCode('inventory', accountMapping);
+  const accAr = resolveAccountCode('ar', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
+  const accCapital = resolveAccountCode('capital', accountMapping);
+
+  const invTitle = getAccountTitleFromChart(accInv, 'موجودی کالا', accounts);
+  const arTitle = getAccountTitleFromChart(accAr, 'حساب‌های دریافتنی تجاری', accounts);
+  const apTitle = getAccountTitleFromChart(accAp, 'حساب‌های پرداختنی تجاری', accounts);
+  const capitalTitle = getAccountTitleFromChart(accCapital, 'سرمایه اول دوره', accounts);
+
   const lines: NonNullable<JournalEntry['lineItems']> = [];
 
   for (const ca of params.cashAccounts) {
@@ -612,8 +630,8 @@ export function buildOpeningBalanceJournal(params: {
     const val = Math.round(item.totalValueIrr || 0);
     if (val <= 0) continue;
     lines.push({
-      accountCode: '10501',
-      accountName: 'موجودی کالا',
+      accountCode: accInv,
+      accountName: invTitle,
       description: `موجودی اول دوره ${item.name} (${item.sku})`,
       debit: val,
       credit: 0,
@@ -624,8 +642,8 @@ export function buildOpeningBalanceJournal(params: {
     const val = Math.round(p.openingBalanceIrr || 0);
     if (val === 0) continue;
     lines.push({
-      accountCode: val > 0 ? '10401' : '30101',
-      accountName: val > 0 ? 'حساب‌های دریافتنی تجاری' : 'حساب‌های پرداختنی تجاری',
+      accountCode: val > 0 ? accAr : accAp,
+      accountName: val > 0 ? arTitle : apTitle,
       description: `مانده اول دوره طرف‌حساب ${p.name}${p.code ? ` (${p.code})` : ''}`,
       partyName: p.name,
       debit: val > 0 ? val : 0,
@@ -639,8 +657,8 @@ export function buildOpeningBalanceJournal(params: {
 
   if (diff !== 0) {
     lines.push({
-      accountCode: '50101',
-      accountName: 'سرمایه اول دوره',
+      accountCode: accCapital,
+      accountName: capitalTitle,
       description: 'تراز حساب سرمایه برای سند افتتاحیه',
       debit: diff < 0 ? Math.abs(diff) : 0,
       credit: diff > 0 ? diff : 0,
@@ -652,10 +670,10 @@ export function buildOpeningBalanceJournal(params: {
   return {
     id: `j-open-${Date.now()}`,
     docNumber: params.docNumber,
-    date: params.date || getTodayShamsi(),
+    date: dateStr,
     description: 'سند افتتاحیه یکپارچه (مانده اول دوره صندوق، بانک، موجودی کالا و اشخاص)',
-    accountCode: '50101',
-    accountName: 'سرمایه اول دوره',
+    accountCode: accCapital,
+    accountName: capitalTitle,
     costCenter: 'افتتاحیه',
     voucherType: 'عمومی',
     debit: finalTotal,

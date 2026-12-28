@@ -1,10 +1,12 @@
-import { BankTransaction, ChequeItem, JournalEntry } from './types';
+import { AccountNode, AutoAccountMapping, BankTransaction, ChequeItem, JournalEntry } from './types';
 import { getTodayShamsi, normalizeDigitsToAscii, normalizeFuzzyText } from './accountingData';
 import {
   assertPeriodUnlocked,
   assertValidShamsiDate,
+  getAccountTitleFromChart,
   normalizeBalancedLines,
   parseShamsiParts,
+  resolveAccountCode,
 } from './accountingPrimitives';
 
 /* ============================================================================
@@ -489,6 +491,8 @@ export function buildBankReconciliationAdjustmentJournal(params: {
   bankAccountCode?: string;
   bankAccountTitle?: string;
   lockedPeriodUntilShamsi?: string;
+  accountMapping?: AutoAccountMapping;
+  accounts?: AccountNode[];
 }): JournalEntry {
   const {
     tx,
@@ -499,30 +503,38 @@ export function buildBankReconciliationAdjustmentJournal(params: {
     bankAccountCode,
     bankAccountTitle,
     lockedPeriodUntilShamsi,
+    accountMapping,
+    accounts,
   } = params;
   const dStr = tx.date || getTodayShamsi();
   assertValidShamsiDate(dStr, 'سند تعدیل مغایرت بانکی');
   assertPeriodUnlocked(dStr, lockedPeriodUntilShamsi, 'سند تعدیل مغایرت بانکی');
 
-  const resolvedBankCode = normalizeDigitsToAscii(bankAccountCode || '').trim() || '10201';
-  const resolvedBankTitle = bankAccountTitle?.trim() || tx.bankName;
+  const resolvedBankCode =
+    normalizeDigitsToAscii(bankAccountCode || '').trim() ||
+    resolveAccountCode('bank', accountMapping);
+  const resolvedBankTitle =
+    bankAccountTitle?.trim() ||
+    getAccountTitleFromChart(resolvedBankCode, tx.bankName, accounts);
   const amt = Math.max(0, Math.round(tx.amount));
   const isWithdrawal = tx.type === 'برداشت';
 
   const acctCode =
-    counterAccountCode ||
+    normalizeDigitsToAscii(counterAccountCode || '').trim() ||
     (adjustmentKind === 'bank_fee'
-      ? '70405'
+      ? resolveAccountCode('bankFeeExpense', accountMapping)
       : isWithdrawal
-      ? '30101'
-      : '10401');
-  const acctName =
-    counterAccountName ||
-    (adjustmentKind === 'bank_fee'
+      ? resolveAccountCode('ap', accountMapping)
+      : resolveAccountCode('ar', accountMapping));
+  const defaultCounterName =
+    adjustmentKind === 'bank_fee'
       ? 'هزینه کارمزد و خدمات بانکی'
       : isWithdrawal
       ? 'حساب‌های پرداختنی تجاری'
-      : 'حساب‌های دریافتنی تجاری');
+      : 'حساب‌های دریافتنی تجاری';
+  const acctName =
+    counterAccountName?.trim() ||
+    getAccountTitleFromChart(acctCode, defaultCounterName, accounts);
 
   const desc =
     adjustmentKind === 'bank_fee'

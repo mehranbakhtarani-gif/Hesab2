@@ -1148,6 +1148,8 @@ export default function AuthenticatedAppShell({
             inventory={inventory}
             assets={assets}
             parties={parties}
+            accountMapping={company.autoAccountMapping}
+            accounts={accounts}
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
@@ -3338,7 +3340,7 @@ export default function AuthenticatedAppShell({
         journals={journals}
         cheques={cheques}
         currencyUnit={userPrefs.currencyUnit}
-        onReconcile={(id, matchedDocNumber, autoAdjustmentKind) => {
+        onReconcile={(id, matchedDocNumber, autoAdjustmentKind, bankAccountCode) => {
           const tx = bankTxs.find((b) => b.id === id);
           if (!tx) return;
           const undoSnap: UndoPayload = { label: 'تطبیق تراکنش بانکی', journals, invoices, cheques };
@@ -3349,6 +3351,9 @@ export default function AuthenticatedAppShell({
                 tx,
                 adjustmentKind: autoAdjustmentKind,
                 docNumber: generateNextDocNumber(journals),
+                bankAccountCode,
+                accountMapping: company.autoAccountMapping,
+                accounts,
                 lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
               });
             } catch (err) {
@@ -3637,6 +3642,7 @@ export default function AuthenticatedAppShell({
         onSyncRelayNow={runMeshRelaySyncRound}
         parties={parties}
         inventory={inventory}
+        accounts={accounts}
         onEmitOpeningJournal={(j) => {
           const docNumber = generateNextDocNumber(journals);
           const entry = { ...j, docNumber };

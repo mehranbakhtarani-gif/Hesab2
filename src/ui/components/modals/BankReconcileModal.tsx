@@ -20,7 +20,8 @@ export const BankReconcileModal: React.FC<{
   onReconcile: (
     id: string,
     matchedDocNumber?: string,
-    autoAdjustmentKind?: 'bank_fee' | 'unmatched_clearing'
+    autoAdjustmentKind?: 'bank_fee' | 'unmatched_clearing',
+    bankAccountCode?: string
   ) => void;
   onBatchReconcile?: (pairs: { id: string; matchedDocNumber: string }[]) => void;
   onAddBankTx?: (tx: BankTransaction) => void;
@@ -403,7 +404,7 @@ export const BankReconcileModal: React.FC<{
                     {bt.type === 'برداشت' && (
                       <button
                         type="button"
-                        onClick={() => onReconcile(bt.id, undefined, 'bank_fee')}
+                        onClick={() => onReconcile(bt.id, undefined, 'bank_fee', bankAccountCode)}
                         className="px-2.5 py-1 rounded-lg bg-amber-600/15 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                       >
                         ثبت سند کارمزد
@@ -411,7 +412,7 @@ export const BankReconcileModal: React.FC<{
                     )}
                     <button
                       type="button"
-                      onClick={() => onReconcile(bt.id, undefined, 'unmatched_clearing')}
+                      onClick={() => onReconcile(bt.id, undefined, 'unmatched_clearing', bankAccountCode)}
                       className="px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                     >
                       سند تسویه مغایرت

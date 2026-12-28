@@ -21,6 +21,7 @@ import {
 import { getSyncDeviceInfo } from '../../core/sync/types';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../../core/services/enterpriseEngines';
 import {
+  AccountNode,
   CompanySettings,
   CustomThemeColors,
   ForeignCurrencyCode,
@@ -75,6 +76,7 @@ interface SettingsModalProps {
   onSyncRelayNow?: () => Promise<void> | void;
   parties?: PartyRecord[];
   inventory?: InventoryItem[];
+  accounts?: AccountNode[];
   onEmitOpeningJournal?: (journal: JournalEntry) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
@@ -142,6 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSyncRelayNow,
   parties = [],
   inventory = [],
+  accounts,
   onEmitOpeningJournal,
   onClose,
   onNotify,
@@ -1421,6 +1424,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           parties={parties}
           inventory={inventory}
           currencyUnit={userPrefs.currencyUnit}
+          accountMapping={company.autoAccountMapping}
+          lockedPeriodUntilShamsi={company.lockedPeriodUntilShamsi}
+          accounts={accounts}
           onEmitOpeningJournal={(j) => {
             onEmitOpeningJournal(j);
             onNotify(`سند افتتاحیه یکپارچه (${j.docNumber}) در دفتر روزنامه ثبت شد.`);
