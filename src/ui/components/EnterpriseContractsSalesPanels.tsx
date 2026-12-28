@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
-import type { CurrencyUnit, InventoryItem, JournalEntry, PartyRecord } from '../../core/domain/types';
+import type {
+  AccountNode,
+  AutoAccountMapping,
+  CurrencyUnit,
+  InventoryItem,
+  JournalEntry,
+  PartyRecord,
+} from '../../core/domain/types';
 import {
   buildConsignmentSettlementJournal,
   buildProgressStatementJournal,
@@ -23,6 +30,9 @@ interface SharedProps {
   currencyUnit: CurrencyUnit;
   parties: PartyRecord[];
   inventory: InventoryItem[];
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
   onNotify: (msg: string) => void;
   onPostJournal?: (entry: JournalEntry) => void;
   onConvertOrderToInvoice?: (order: SalesOrderRecord) => void;
@@ -47,6 +57,9 @@ export const ContractingPanel: React.FC<SharedProps> = ({
   onUpdate,
   currencyUnit,
   parties,
+  accountMapping,
+  lockedPeriodUntilShamsi,
+  accounts,
   onNotify,
   onPostJournal,
   getNextDocNumber,
@@ -59,6 +72,7 @@ export const ContractingPanel: React.FC<SharedProps> = ({
   const [selectedContractId, setSelectedContractId] = useState(state.contracts[0]?.id ?? '');
   const [stWorkIrr, setStWorkIrr] = useState('250000000');
   const [stCumPct, setStCumPct] = useState('25');
+  const [stActualCostIrr, setStActualCostIrr] = useState('');
 
   const activeContract = state.contracts.find((c) => c.id === selectedContractId) ?? state.contracts[0];
 
@@ -104,6 +118,8 @@ export const ContractingPanel: React.FC<SharedProps> = ({
     e.preventDefault();
     if (!activeContract) return;
     const periodWork = Math.max(0, Number(stWorkIrr) || 0);
+    const explicitPeriodCost =
+      stActualCostIrr.trim() !== '' ? Math.max(0, Math.round(Number(stActualCostIrr) || 0)) : 0;
     const calc = calculateProgressStatement({
       contract: activeContract,
       periodWorkIrr: periodWork,
@@ -119,21 +135,37 @@ export const ContractingPanel: React.FC<SharedProps> = ({
       ...calc,
       status: 'در انتظار تایید',
     };
+    // Validate and build the journal BEFORE mutating contract/statement state
+    let entry: JournalEntry | null = null;
+    if (onPostJournal && getNextDocNumber) {
+      try {
+        entry = buildProgressStatementJournal({
+          contract: activeContract,
+          statement: st,
+          docNumber: getNextDocNumber(),
+          accountMapping,
+          lockedPeriodUntilShamsi,
+          accounts,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت سند صورت وضعیت در دوره جاری مجاز نیست.');
+        return;
+      }
+    }
     onUpdate((prev) => ({
       ...prev,
       statements: [st, ...prev.statements],
-      contracts: prev.contracts.map((c) =>
-        c.id === activeContract.id
-          ? { ...c, actualCostIrr: c.actualCostIrr + Math.round(periodWork * 0.72) }
-          : c
-      ),
+      contracts:
+        explicitPeriodCost > 0
+          ? prev.contracts.map((c) =>
+              c.id === activeContract.id
+                ? { ...c, actualCostIrr: c.actualCostIrr + explicitPeriodCost }
+                : c
+            )
+          : prev.contracts,
     }));
-    if (onPostJournal && getNextDocNumber) {
-      const entry = buildProgressStatementJournal({
-        contract: activeContract,
-        statement: st,
-        docNumber: getNextDocNumber(),
-      });
+    setStActualCostIrr('');
+    if (entry && onPostJournal) {
       onPostJournal(entry);
       onNotify(`صورت وضعیت ${st.statementNumber} ثبت و سند دوبل ${entry.docNumber} صادر شد.`);
       return;
@@ -257,6 +289,10 @@ export const ContractingPanel: React.FC<SharedProps> = ({
             <label className="flex flex-col gap-1 w-48">
               <span className="text-[11px] font-semibold">کارکرد دوره (ریال)</span>
               <AmountInput value={stWorkIrr} onValueChange={setStWorkIrr} className={inputCls} ariaLabel="مبلغ کارکرد دوره" />
+            </label>
+            <label className="flex flex-col gap-1 w-48">
+              <span className="text-[11px] font-semibold">هزینه واقعی دوره (اختیاری - ریال)</span>
+              <AmountInput value={stActualCostIrr} onValueChange={setStActualCostIrr} className={inputCls} ariaLabel="هزینه واقعی دوره" placeholder="۰" />
             </label>
             <label className="flex flex-col gap-1 w-28">
               <span className="text-[11px] font-semibold">پیشرفت تجمعی٪</span>
@@ -558,6 +594,9 @@ export const ConsignmentPanel: React.FC<SharedProps> = ({
   currencyUnit,
   parties,
   inventory,
+  accountMapping,
+  lockedPeriodUntilShamsi,
+  accounts,
   onNotify,
   onPostJournal,
   onAdjustInventory,
@@ -600,6 +639,24 @@ export const ConsignmentPanel: React.FC<SharedProps> = ({
     const appliedDelta = nextVal - target[field];
     if (appliedDelta === 0) return;
 
+    // Validate and build settlement journal BEFORE mutating consignment qty or inventory
+    let entry: JournalEntry | null = null;
+    if (field === 'soldQty' && appliedDelta > 0 && onPostJournal && getNextDocNumber) {
+      try {
+        entry = buildConsignmentSettlementJournal({
+          rec: target,
+          settleQty: appliedDelta,
+          docNumber: getNextDocNumber(),
+          accountMapping,
+          lockedPeriodUntilShamsi,
+          accounts,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت سند تسویه امانی در دوره جاری مجاز نیست.');
+        return;
+      }
+    }
+
     onUpdate((prev) => ({
       ...prev,
       consignments: prev.consignments.map((c) => {
@@ -612,12 +669,7 @@ export const ConsignmentPanel: React.FC<SharedProps> = ({
     }));
 
     if (field === 'soldQty' && appliedDelta > 0) {
-      if (onPostJournal && getNextDocNumber) {
-        const entry = buildConsignmentSettlementJournal({
-          rec: target,
-          settleQty: appliedDelta,
-          docNumber: getNextDocNumber(),
-        });
+      if (entry && onPostJournal) {
         onPostJournal(entry);
       }
       if (onAdjustInventory && target.direction === 'outgoing') {

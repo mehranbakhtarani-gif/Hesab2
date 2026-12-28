@@ -301,6 +301,9 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
   onUpdate,
   currencyUnit,
   inventory,
+  accountMapping,
+  lockedPeriodUntilShamsi,
+  accounts,
   onNotify,
   onPostJournal,
   onAdjustInventory,
@@ -353,6 +356,22 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
   const finalizeSession = (sessionId: string) => {
     const target = state.stocktakings.find((s) => s.id === sessionId);
     if (!target || target.status === 'نهایی شده') return;
+    // Validate and build stocktaking adjustment journal BEFORE mutating session or inventory
+    let entry: JournalEntry | null = null;
+    if (onPostJournal && getNextDocNumber) {
+      try {
+        entry = buildStocktakingAdjustmentJournal({
+          session: target,
+          docNumber: getNextDocNumber(),
+          accountMapping,
+          lockedPeriodUntilShamsi,
+          accounts,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت سند انبارگردانی در دوره جاری مجاز نیست.');
+        return;
+      }
+    }
     onUpdate((prev) => ({
       ...prev,
       stocktakings: prev.stocktakings.map((s) =>
@@ -376,16 +395,10 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
     if (deltas.length > 0 && onAdjustInventory) {
       onAdjustInventory(deltas);
     }
-    if (onPostJournal && getNextDocNumber) {
-      const entry = buildStocktakingAdjustmentJournal({
-        session: target,
-        docNumber: getNextDocNumber(),
-      });
-      if (entry) {
-        onPostJournal(entry);
-        onNotify(`انبارگردانی نهایی شد، ${toPersianDigits(deltas.length)} کالا تعدیل و سند ${entry.docNumber} صادر گردید.`);
-        return;
-      }
+    if (entry && onPostJournal) {
+      onPostJournal(entry);
+      onNotify(`انبارگردانی نهایی شد، ${toPersianDigits(deltas.length)} کالا تعدیل و سند ${entry.docNumber} صادر گردید.`);
+      return;
     }
     onNotify('صورت‌جلسه انبارگردانی نهایی شد و قفل انبار آزاد گردید.');
   };
@@ -550,6 +563,9 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
   onUpdate,
   currencyUnit,
   inventory,
+  accountMapping,
+  lockedPeriodUntilShamsi,
+  accounts,
   onNotify,
   onPostJournal,
   onAdjustInventory,
@@ -579,6 +595,22 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
       overheadCostIrr: Math.max(0, Number(overhead) || 0),
       status: 'تکمیل شده',
     };
+    // Validate and build production journal BEFORE mutating orders or inventory
+    let entry: JournalEntry | null = null;
+    if (onPostJournal && getNextDocNumber) {
+      try {
+        entry = buildProductionCompletionJournal({
+          order,
+          docNumber: getNextDocNumber(),
+          accountMapping,
+          lockedPeriodUntilShamsi,
+          accounts,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت سند تولید در دوره جاری مجاز نیست.');
+        return;
+      }
+    }
     onUpdate((prev) => ({ ...prev, productionOrders: [order, ...prev.productionOrders] }));
     if (onAdjustInventory) {
       onAdjustInventory([
@@ -590,11 +622,7 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
         },
       ]);
     }
-    if (onPostJournal && getNextDocNumber) {
-      const entry = buildProductionCompletionJournal({
-        order,
-        docNumber: getNextDocNumber(),
-      });
+    if (entry && onPostJournal) {
       onPostJournal(entry);
       onNotify(`سفارش تولید ${order.orderNumber} با موجودی انبار و سند ${entry.docNumber} ثبت شد.`);
       return;
@@ -605,6 +633,23 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
   const reverseOrder = (id: string) => {
     const target = state.productionOrders.find((o) => o.id === id);
     if (!target || target.status === 'برگشت خورده') return;
+    // Validate and build reversal journal BEFORE mutating orders or inventory
+    let entry: JournalEntry | null = null;
+    if (onPostJournal && getNextDocNumber) {
+      try {
+        entry = buildProductionCompletionJournal({
+          order: target,
+          docNumber: getNextDocNumber(),
+          isReversal: true,
+          accountMapping,
+          lockedPeriodUntilShamsi,
+          accounts,
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'ثبت سند برگشت تولید در دوره جاری مجاز نیست.');
+        return;
+      }
+    }
     onUpdate((prev) => ({
       ...prev,
       productionOrders: prev.productionOrders.map((o) =>
@@ -621,12 +666,7 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
         },
       ]);
     }
-    if (onPostJournal && getNextDocNumber) {
-      const entry = buildProductionCompletionJournal({
-        order: target,
-        docNumber: getNextDocNumber(),
-        isReversal: true,
-      });
+    if (entry && onPostJournal) {
       onPostJournal(entry);
       onNotify(`برگشت تولید ${target.orderNumber} در انبار و سند ${entry.docNumber} اعمال شد.`);
       return;

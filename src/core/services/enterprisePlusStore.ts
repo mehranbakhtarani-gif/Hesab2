@@ -2,9 +2,10 @@ import { getTodayShamsi, normalizeFuzzyText } from '../domain/accountingData';
 import {
   assertPeriodUnlocked,
   assertValidShamsiDate,
+  getAccountTitleFromChart,
   resolveAccountCode,
 } from '../domain/accountingPrimitives';
-import type { AutoAccountMapping, CurrencyRate, EmployeeRecord, ForeignCurrencyCode, InvoiceRecord, JournalEntry, PartyRecord, PriceTierKey } from '../domain/types';
+import type { AccountNode, AutoAccountMapping, CurrencyRate, EmployeeRecord, ForeignCurrencyCode, InvoiceRecord, JournalEntry, PartyRecord, PriceTierKey } from '../domain/types';
 
 type JournalLineItem = NonNullable<JournalEntry['lineItems']>[number];
 
@@ -1041,8 +1042,27 @@ export function buildProgressStatementJournal(params: {
   contract: ContractRecord;
   statement: ProgressStatementRecord;
   docNumber: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
 }): JournalEntry {
-  const { contract, statement, docNumber } = params;
+  const {
+    contract,
+    statement,
+    docNumber,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+    accounts,
+  } = params;
+  assertValidShamsiDate(statement.date, `صورت‌وضعیت ${statement.statementNumber}`);
+  assertPeriodUnlocked(statement.date, lockedPeriodUntilShamsi, `صورت‌وضعیت ${statement.statementNumber}`);
+
+  const accAr = resolveAccountCode('ar', accountMapping);
+  const accRetention = resolveAccountCode('contractRetentionReceivable', accountMapping);
+  const accInsurance = resolveAccountCode('contractInsuranceReceivable', accountMapping);
+  const accPrepay = resolveAccountCode('contractPrepayment', accountMapping);
+  const accRevenue = resolveAccountCode('contractServiceRevenue', accountMapping);
+
   return finalizeBalancedJournal({
     idPrefix: 'j-cnt',
     docNumber,
@@ -1052,11 +1072,11 @@ export function buildProgressStatementJournal(params: {
     referenceDoc: statement.statementNumber,
     sourceModule: 'پیمانکاری',
     lines: [
-      { accountCode: '10401', accountName: 'حساب‌های دریافتنی پیمانکاری', description: `خالص قابل مطالبه ${statement.statementNumber}`, partyName: contract.employerName, debit: statement.netPayableIrr, credit: 0 },
-      { accountCode: '10405', accountName: 'سپرده حسن انجام کار نزد کارفرما', description: `کسر ${contract.retentionPct}٪ حسن انجام کار`, partyName: contract.employerName, debit: statement.retentionWithheldIrr, credit: 0 },
-      { accountCode: '10406', accountName: 'سپرده بیمه نزد کارفرما', description: `کسر ${contract.insurancePct}٪ سپرده بیمه`, partyName: contract.employerName, debit: statement.insuranceWithheldIrr, credit: 0 },
-      { accountCode: '30501', accountName: 'پیش‌دریافت پیمانکاری', description: 'استهلاک پیش‌دریافت قرارداد', partyName: contract.employerName, debit: statement.prepaymentAmortizationIrr, credit: 0 },
-      { accountCode: '60103', accountName: 'درآمد خدمات پیمانکاری', description: `کارکرد دوره ${statement.statementNumber}`, partyName: contract.employerName, debit: 0, credit: statement.periodWorkIrr },
+      { accountCode: accAr, accountName: getAccountTitleFromChart(accAr, 'حساب‌های دریافتنی پیمانکاری', accounts), description: `خالص قابل مطالبه ${statement.statementNumber}`, partyName: contract.employerName, debit: statement.netPayableIrr, credit: 0 },
+      { accountCode: accRetention, accountName: getAccountTitleFromChart(accRetention, 'سپرده حسن انجام کار نزد کارفرما', accounts), description: `کسر ${contract.retentionPct}٪ حسن انجام کار`, partyName: contract.employerName, debit: statement.retentionWithheldIrr, credit: 0 },
+      { accountCode: accInsurance, accountName: getAccountTitleFromChart(accInsurance, 'سپرده بیمه نزد کارفرما', accounts), description: `کسر ${contract.insurancePct}٪ سپرده بیمه`, partyName: contract.employerName, debit: statement.insuranceWithheldIrr, credit: 0 },
+      { accountCode: accPrepay, accountName: getAccountTitleFromChart(accPrepay, 'پیش‌دریافت پیمانکاری', accounts), description: 'استهلاک پیش‌دریافت قرارداد', partyName: contract.employerName, debit: statement.prepaymentAmortizationIrr, credit: 0 },
+      { accountCode: accRevenue, accountName: getAccountTitleFromChart(accRevenue, 'درآمد خدمات پیمانکاری', accounts), description: `کارکرد دوره ${statement.statementNumber}`, partyName: contract.employerName, debit: 0, credit: statement.periodWorkIrr },
     ],
   });
 }
@@ -1066,14 +1086,23 @@ export function buildConsignmentSettlementJournal(params: {
   settleQty: number;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
 }): JournalEntry {
-  const { rec, settleQty, docNumber } = params;
+  const { rec, settleQty, docNumber, accountMapping, lockedPeriodUntilShamsi, accounts } = params;
   const date = params.date ?? getTodayShamsi();
+  assertValidShamsiDate(date, `تسویه امانی ${rec.docNumber}`);
+  assertPeriodUnlocked(date, lockedPeriodUntilShamsi, `تسویه امانی ${rec.docNumber}`);
+
   const gross = Math.round(Math.max(0, settleQty) * rec.unitPriceIrr);
   const commission = Math.round((gross * rec.commissionPct) / 100);
   const net = Math.max(0, gross - commission);
 
   if (rec.direction === 'outgoing') {
+    const accAr = resolveAccountCode('ar', accountMapping);
+    const accCommExp = resolveAccountCode('consignmentCommissionExpense', accountMapping);
+    const accRevenue = resolveAccountCode('revenue', accountMapping);
     return finalizeBalancedJournal({
       idPrefix: 'j-cng',
       docNumber,
@@ -1083,12 +1112,15 @@ export function buildConsignmentSettlementJournal(params: {
       referenceDoc: rec.docNumber,
       sourceModule: 'امانی',
       lines: [
-        { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری', description: 'خالص قابل دریافت امانی', partyName: rec.partyName, debit: net, credit: 0 },
-        { accountCode: '70204', accountName: 'هزینه حق‌العمل فروش امانی', description: `حق‌العمل ${rec.commissionPct}٪`, partyName: rec.partyName, debit: commission, credit: 0 },
-        { accountCode: '60101', accountName: 'فروش کالا', description: `فروش امانی ${rec.productName}`, partyName: rec.partyName, debit: 0, credit: gross },
+        { accountCode: accAr, accountName: getAccountTitleFromChart(accAr, 'حساب‌های دریافتنی تجاری', accounts), description: 'خالص قابل دریافت امانی', partyName: rec.partyName, debit: net, credit: 0 },
+        { accountCode: accCommExp, accountName: getAccountTitleFromChart(accCommExp, 'هزینه حق‌العمل فروش امانی', accounts), description: `حق‌العمل ${rec.commissionPct}٪`, partyName: rec.partyName, debit: commission, credit: 0 },
+        { accountCode: accRevenue, accountName: getAccountTitleFromChart(accRevenue, 'فروش کالا', accounts), description: `فروش امانی ${rec.productName}`, partyName: rec.partyName, debit: 0, credit: gross },
       ],
     });
   }
+  const accCogs = resolveAccountCode('consignmentCogs', accountMapping);
+  const accCommInc = resolveAccountCode('consignmentCommissionIncome', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
   return finalizeBalancedJournal({
     idPrefix: 'j-cng',
     docNumber,
@@ -1098,9 +1130,9 @@ export function buildConsignmentSettlementJournal(params: {
     referenceDoc: rec.docNumber,
     sourceModule: 'امانی',
     lines: [
-      { accountCode: '50102', accountName: 'بهای تمام‌شده کالای فروش‌رفته امانی', description: `تسویه ${rec.productName}`, partyName: rec.partyName, debit: gross, credit: 0 },
-      { accountCode: '60204', accountName: 'درآمد حق‌العمل‌کاری', description: `کمیسیون ${rec.commissionPct}٪`, partyName: rec.partyName, debit: 0, credit: commission },
-      { accountCode: '30101', accountName: 'حساب‌های پرداختنی تجاری', description: 'خالص بدهی به امانت‌گذار', partyName: rec.partyName, debit: 0, credit: net },
+      { accountCode: accCogs, accountName: getAccountTitleFromChart(accCogs, 'بهای تمام‌شده کالای فروش‌رفته امانی', accounts), description: `تسویه ${rec.productName}`, partyName: rec.partyName, debit: gross, credit: 0 },
+      { accountCode: accCommInc, accountName: getAccountTitleFromChart(accCommInc, 'درآمد حق‌العمل‌کاری', accounts), description: `کمیسیون ${rec.commissionPct}٪`, partyName: rec.partyName, debit: 0, credit: commission },
+      { accountCode: accAp, accountName: getAccountTitleFromChart(accAp, 'حساب‌های پرداختنی تجاری', accounts), description: 'خالص بدهی به امانت‌گذار', partyName: rec.partyName, debit: 0, credit: net },
     ],
   });
 }
@@ -1108,26 +1140,40 @@ export function buildConsignmentSettlementJournal(params: {
 export function buildStocktakingAdjustmentJournal(params: {
   session: StocktakingSessionRecord;
   docNumber: string;
+  date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
 }): JournalEntry | null {
   const variance = computeStocktakingVariance(params.session);
   if (variance.shortageValueIrr === 0 && variance.surplusValueIrr === 0) return null;
+
+  const effectiveDate = params.date ?? params.session.date;
+  assertValidShamsiDate(effectiveDate, `سند انبارگردانی ${params.session.sessionCode}`);
+  assertPeriodUnlocked(effectiveDate, params.lockedPeriodUntilShamsi, `سند انبارگردانی ${params.session.sessionCode}`);
+
+  const accInv = resolveAccountCode('inventory', params.accountMapping);
+  const accShortage = resolveAccountCode('inventoryShortageExpense', params.accountMapping);
+  const accSurplus = resolveAccountCode('inventorySurplusIncome', params.accountMapping);
+  const invTitle = getAccountTitleFromChart(accInv, 'موجودی کالا و مواد', params.accounts);
+
   const lines: JournalLineItem[] = [];
   if (variance.shortageValueIrr > 0) {
     lines.push(
-      { accountCode: '70301', accountName: 'هزینه کسری انبارگردانی', description: `کسری جلسه ${params.session.sessionCode}`, debit: variance.shortageValueIrr, credit: 0 },
-      { accountCode: '10501', accountName: 'موجودی کالا و مواد', description: `تعدیل کسری ${params.session.warehouse}`, debit: 0, credit: variance.shortageValueIrr }
+      { accountCode: accShortage, accountName: getAccountTitleFromChart(accShortage, 'هزینه کسری انبارگردانی', params.accounts), description: `کسری جلسه ${params.session.sessionCode}`, debit: variance.shortageValueIrr, credit: 0 },
+      { accountCode: accInv, accountName: invTitle, description: `تعدیل کسری ${params.session.warehouse}`, debit: 0, credit: variance.shortageValueIrr }
     );
   }
   if (variance.surplusValueIrr > 0) {
     lines.push(
-      { accountCode: '10501', accountName: 'موجودی کالا و مواد', description: `تعدیل اضافی ${params.session.warehouse}`, debit: variance.surplusValueIrr, credit: 0 },
-      { accountCode: '60301', accountName: 'درآمد اضافی انبارگردانی', description: `اضافی جلسه ${params.session.sessionCode}`, debit: 0, credit: variance.surplusValueIrr }
+      { accountCode: accInv, accountName: invTitle, description: `تعدیل اضافی ${params.session.warehouse}`, debit: variance.surplusValueIrr, credit: 0 },
+      { accountCode: accSurplus, accountName: getAccountTitleFromChart(accSurplus, 'درآمد اضافی انبارگردانی', params.accounts), description: `اضافی جلسه ${params.session.sessionCode}`, debit: 0, credit: variance.surplusValueIrr }
     );
   }
   return finalizeBalancedJournal({
     idPrefix: 'j-stk',
     docNumber: params.docNumber,
-    date: params.session.date,
+    date: effectiveDate,
     description: `تعدیل نهایی انبارگردانی ${params.session.sessionCode} — ${params.session.warehouse}`,
     referenceDoc: params.session.sessionCode,
     sourceModule: 'انبارگردانی',
@@ -1140,21 +1186,34 @@ export function buildProductionCompletionJournal(params: {
   docNumber: string;
   isReversal?: boolean;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
+  accounts?: AccountNode[];
 }): JournalEntry {
-  const { order, docNumber, isReversal = false } = params;
+  const { order, docNumber, isReversal = false, accountMapping, lockedPeriodUntilShamsi, accounts } = params;
   const date = params.date ?? getTodayShamsi();
+  assertValidShamsiDate(date, `سند تولید ${order.orderNumber}`);
+  assertPeriodUnlocked(date, lockedPeriodUntilShamsi, `سند تولید ${order.orderNumber}`);
+
+  const accFinished = resolveAccountCode('productionFinishedGoods', accountMapping);
+  const accWip = resolveAccountCode('wipInventory', accountMapping);
+  const accOverhead = resolveAccountCode('overheadAbsorbed', accountMapping);
+  const finishedTitle = getAccountTitleFromChart(accFinished, 'موجودی کالای ساخته‌شده', accounts);
+  const wipTitle = getAccountTitleFromChart(accWip, 'موجودی کالای در جریان ساخت (WIP)', accounts);
+  const overheadTitle = getAccountTitleFromChart(accOverhead, 'سربار جذب‌شده تولید', accounts);
+
   const totalCost = Math.round(order.actualMaterialCostIrr + order.overheadCostIrr);
   const signNote = isReversal ? 'سند برگشت تولید' : 'تکمیل سفارش تولید';
   const lines: JournalLineItem[] = isReversal
     ? [
-        { accountCode: '10504', accountName: 'موجودی کالای در جریان ساخت (WIP)', description: `${signNote} ${order.orderNumber} (مواد)`, debit: order.actualMaterialCostIrr, credit: 0 },
-        { accountCode: '50202', accountName: 'سربار جذب‌شده تولید', description: `${signNote} ${order.orderNumber} (سربار)`, debit: order.overheadCostIrr, credit: 0 },
-        { accountCode: '10502', accountName: 'موجودی کالای ساخته‌شده', description: `برگشت ${order.productName}`, debit: 0, credit: totalCost },
+        { accountCode: accWip, accountName: wipTitle, description: `${signNote} ${order.orderNumber} (مواد)`, debit: order.actualMaterialCostIrr, credit: 0 },
+        { accountCode: accOverhead, accountName: overheadTitle, description: `${signNote} ${order.orderNumber} (سربار)`, debit: order.overheadCostIrr, credit: 0 },
+        { accountCode: accFinished, accountName: finishedTitle, description: `برگشت ${order.productName}`, debit: 0, credit: totalCost },
       ]
     : [
-        { accountCode: '10502', accountName: 'موجودی کالای ساخته‌شده', description: `ورود ${order.productName} (${order.completedQty})`, debit: totalCost, credit: 0 },
-        { accountCode: '10504', accountName: 'موجودی کالای در جریان ساخت (WIP)', description: `مصرف مواد ${order.orderNumber}`, debit: 0, credit: order.actualMaterialCostIrr },
-        { accountCode: '50202', accountName: 'سربار جذب‌شده تولید', description: `تسهیم سربار ${order.orderNumber}`, debit: 0, credit: order.overheadCostIrr },
+        { accountCode: accFinished, accountName: finishedTitle, description: `ورود ${order.productName} (${order.completedQty})`, debit: totalCost, credit: 0 },
+        { accountCode: accWip, accountName: wipTitle, description: `مصرف مواد ${order.orderNumber}`, debit: 0, credit: order.actualMaterialCostIrr },
+        { accountCode: accOverhead, accountName: overheadTitle, description: `تسهیم سربار ${order.orderNumber}`, debit: 0, credit: order.overheadCostIrr },
       ];
   return finalizeBalancedJournal({
     idPrefix: 'j-prd',
@@ -1172,11 +1231,15 @@ export function buildPromissoryNoteJournal(params: {
   docNumber: string;
   isRelease?: boolean;
   date?: string;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { note, docNumber, isRelease = false } = params;
+  const { note, docNumber, isRelease = false, lockedPeriodUntilShamsi } = params;
   const date = params.date ?? getTodayShamsi();
+  assertValidShamsiDate(date, `سند انتظامی سفته ${note.serialNumber}`);
+  assertPeriodUnlocked(date, lockedPeriodUntilShamsi, `سند انتظامی سفته ${note.serialNumber}`);
   const isPayable = note.direction === 'پرداختنی';
   const label = isRelease ? 'آزادسازی / ابطال' : 'صدور / دریافت';
+  // Off-balance-sheet memo accounts (حساب‌های انتظامی) — intentionally outside 10xxx–70xxx chart
   const debitAcc = isPayable
     ? { code: '90201', name: 'حساب انتظامی — اسناد تضمینی نزد دیگران' }
     : { code: '90101', name: 'حساب انتظامی — اسناد تضمینی نزد صندوق' };

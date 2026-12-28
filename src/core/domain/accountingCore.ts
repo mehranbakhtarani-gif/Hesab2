@@ -5068,6 +5068,7 @@ export function runAccountingIntegrityAudit(params: {
   };
 }
 
+// One-time legacy migration heuristic for pre-double-entry single-line vouchers; not used for new journals.
 export function upgradeLegacySingleLineJournals(journals: JournalEntry[]): {
   nextJournals: JournalEntry[];
   upgradedCount: number;
@@ -5645,6 +5646,9 @@ export function buildSimpleCashflowEntry(params: {
   let mainAccountName = treasuryAccountName;
   const rawLines: NonNullable<JournalEntry['lineItems']> = [];
 
+  const accAr = resolveAccountCode('ar', accountMapping);
+  const accAp = resolveAccountCode('ap', accountMapping);
+
   if (input.kind === 'receipt_from_party') {
     const resolvedParty = partyName || 'مشتری مغازه';
     journalDesc =
@@ -5662,7 +5666,7 @@ export function buildSimpleCashflowEntry(params: {
         credit: 0,
       },
       {
-        accountCode: '10401',
+        accountCode: accAr,
         accountName: 'حساب‌های دریافتنی تجاری',
         description: `بستانکاری بابت دریافت از ${resolvedParty}`,
         partyName: resolvedParty,
@@ -5679,7 +5683,7 @@ export function buildSimpleCashflowEntry(params: {
       } به ${resolvedParty}`;
     rawLines.push(
       {
-        accountCode: '30101',
+        accountCode: accAp,
         accountName: 'حساب‌های پرداختنی تجاری',
         description: `بدهکاری بابت پرداخت به ${resolvedParty}`,
         partyName: resolvedParty,
@@ -5831,6 +5835,7 @@ export interface FreshStoreOpeningResult {
   keptParties: PartyRecord[];
 }
 
+// Seed/initial opening defaults only for brand-new fresh workspaces.
 export function buildFreshStoreOpeningData(params: {
   setup: FreshStoreSetupInput;
   existingInventory: InventoryItem[];

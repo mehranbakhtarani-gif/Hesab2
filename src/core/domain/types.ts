@@ -630,6 +630,18 @@ export interface AutoAccountMapping {
   commissionExpense?: string;
   subcontractExpense?: string;
   otherOperatingIncome?: string;
+  contractRetentionReceivable?: string;
+  contractInsuranceReceivable?: string;
+  contractPrepayment?: string;
+  contractServiceRevenue?: string;
+  consignmentCommissionExpense?: string;
+  consignmentCogs?: string;
+  consignmentCommissionIncome?: string;
+  inventoryShortageExpense?: string;
+  inventorySurplusIncome?: string;
+  productionFinishedGoods?: string;
+  wipInventory?: string;
+  overheadAbsorbed?: string;
 }
 
 export interface CompanySettings {

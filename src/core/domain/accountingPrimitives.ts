@@ -317,6 +317,7 @@ export function assertBalancedJournal(entry: JournalEntry): void {
   }
 }
 
+// Default/seed account codes only — runtime builders resolve via resolveAccountCode() so user mappings override these.
 export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   cash: '10101',
   pettyCash: '10102',
@@ -363,6 +364,18 @@ export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   commissionExpense: '70403',
   subcontractExpense: '70203',
   otherOperatingIncome: '60209',
+  contractRetentionReceivable: '10405',
+  contractInsuranceReceivable: '10406',
+  contractPrepayment: '30501',
+  contractServiceRevenue: '60103',
+  consignmentCommissionExpense: '70204',
+  consignmentCogs: '50102',
+  consignmentCommissionIncome: '60204',
+  inventoryShortageExpense: '70301',
+  inventorySurplusIncome: '60301',
+  productionFinishedGoods: '10502',
+  wipInventory: '10504',
+  overheadAbsorbed: '50202',
 };
 
 export function resolveAccountCode(
