@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { NavTab, ThemeMode } from '../core/domain/types';
 import { loadStored, saveStored, STORAGE_KEYS } from '../core/storage/localStorage';
+import { clearCapturedPwaPrompt, usePWAInstall } from './usePWAInstall';
 
 export function useShellPreferences() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
@@ -143,22 +144,24 @@ export function useShellPreferences() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const { deferredPrompt: deferredPwaPrompt } = usePWAInstall();
+  const setDeferredPwaPrompt = useCallback(
+    (val: { prompt: () => Promise<void> } | null) => {
+      if (val === null) {
+        clearCapturedPwaPrompt();
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
-    const handlePwaPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPwaPrompt(e as unknown as { prompt: () => Promise<void> });
-    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    window.addEventListener('beforeinstallprompt', handlePwaPrompt);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('beforeinstallprompt', handlePwaPrompt);
     };
   }, []);
 

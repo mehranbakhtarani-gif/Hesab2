@@ -36,9 +36,16 @@ import {
   shareGeneratedFile,
 } from '../../core/services/exportUtils';
 import {
-  FinancialHeatmapCalendar,
-  FinancialRatioBadge,
-} from '../components/PartiesAndReportsExtras';
+  ReportsAbcAnalysisTab,
+  ReportsCommissionsTab,
+} from '../components/reports/ReportsAnalyticsTabs';
+import {
+  ReportsAgingTab,
+  ReportsBalanceSheetTab,
+  ReportsCashflowTab,
+  ReportsPartyLedgerTab,
+  ReportsProfitLossTab,
+} from '../components/reports/ReportsStatementsTabs';
 import {
   AccountNode,
   ChequeItem,
@@ -1654,230 +1661,40 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
 
         {reportKind === 'profit_loss' && (
-          <div className="space-y-3 text-[12px]">
-            <div className="flex flex-wrap justify-between items-center gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-bold">صورت سود و زیان ۱۲ ماهه (میلیون ریال)</h2>
-                <FinancialRatioBadge
-                  label="نسبت جاری"
-                  valueText={toPersianDigits(liveRatios.currentRatio.toFixed(2))}
-                  formulaHint="محاسبه زنده از تراز دوره: دارایی‌های جاری (نقد + مطالبات + موجودی کالا) تقسیم بر بدهی‌های جاری."
-                />
-                <FinancialRatioBadge
-                  label="نسبت آنی"
-                  valueText={toPersianDigits(liveRatios.quickRatio.toFixed(2))}
-                  formulaHint="محاسبه زنده از تراز دوره: (دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری."
-                />
-                <FinancialRatioBadge
-                  label="حاشیه سود خالص"
-                  valueText={`${toPersianDigits(liveRatios.netMarginPct.toFixed(1))}٪`}
-                  formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص بر اساس اسناد روزنامه و فیلتر تاریخ فعلی."
-                />
-              </div>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={comparePeriods} onChange={(e) => setComparePeriods(e.target.checked)} />
-                <span>مقایسه با دوره مشابه پارسال</span>
-              </label>
-            </div>
-            <FinancialHeatmapCalendar
-              invoices={filteredInvoices}
-              journals={filteredJournals}
-              currencyUnit={currencyUnit}
-            />
-            <div className="md:hidden space-y-2.5">
-              {liveAnalytics.map((m) => (
-                <div key={m.month} className="bh-mobile-card text-[12px]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold">{m.month}</span>
-                    <span className={`font-bold bh-money sensitive-money ${m.netProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
-                      سود: {toPersianDigits(m.netProfit)} M
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-[11px]">
-                    <div>
-                      <div className="text-light-on-surface-variant">درآمد فروش</div>
-                      <div className="font-semibold bh-money sensitive-money">{toPersianDigits(m.revenue)}</div>
-                    </div>
-                    <div>
-                      <div className="text-light-on-surface-variant">بهای تمام‌شده</div>
-                      <div className="font-semibold bh-money sensitive-money">{toPersianDigits(m.cogs)}</div>
-                    </div>
-                    <div className="text-end">
-                      <div className="text-light-on-surface-variant">هزینه</div>
-                      <div className="font-semibold bh-money sensitive-money">{toPersianDigits(m.expense)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[540px] text-right border-collapse">
-              <thead>
-                <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  <th className="py-2 px-2">ماه</th>
-                  <th className="py-2 px-2 text-end">درآمد فروش (M)</th>
-                  <th className="py-2 px-2 text-end">بهای تمام‌شده (M)</th>
-                  <th className="py-2 px-2 text-end">هزینه عملیاتی (M)</th>
-                  <th className="py-2 px-2 text-end">سود خالص (M)</th>
-                  {comparePeriods && <th className="py-2 px-2 text-end">پارسال (M) / تغییر</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {liveAnalytics.map((m) => (
-                  <tr key={m.month}>
-                    <td className="py-2 px-2 font-semibold">{m.month}</td>
-                    <td className="py-2 px-2 text-end bh-money sensitive-money">{toPersianDigits(m.revenue)}</td>
-                    <td className="py-2 px-2 text-end bh-money sensitive-money">{toPersianDigits(m.cogs)}</td>
-                    <td className="py-2 px-2 text-end bh-money sensitive-money">{toPersianDigits(m.expense)}</td>
-                    <td className={`py-2 px-2 text-end font-bold bh-money sensitive-money ${m.netProfit >= 0 ? 'bh-credit' : 'bh-balance-neg'}`}>
-                      {toPersianDigits(m.netProfit)}
-                    </td>
-                    {comparePeriods && (
-                      <td className="py-2 px-2 text-end text-light-tertiary bh-money">
-                        {toPersianDigits(Math.round(m.netProfit * 0.84))} ({m.netProfit >= 0 ? '+۱۹٪' : '—'})
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-          </div>
+          <ReportsProfitLossTab
+            liveRatios={liveRatios}
+            comparePeriods={comparePeriods}
+            onToggleComparePeriods={setComparePeriods}
+            filteredInvoices={filteredInvoices}
+            filteredJournals={filteredJournals}
+            currencyUnit={currencyUnit}
+            liveAnalytics={liveAnalytics}
+          />
         )}
 
         {reportKind === 'balance_sheet' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
-            <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
-              <h2 className="font-bold text-[14px] text-light-tertiary">دارایی‌ها (Assets)</h2>
-              {filteredTrialRows
-                .filter((r) => r.group === 'دارایی')
-                .map((r) => (
-                  <div key={r.code} className="flex justify-between border-b border-light-outline-variant/60 pb-1">
-                    <span>{r.title}</span>
-                    <span className="font-bold sensitive-money">{formatMoney(r.closingDebit, currencyUnit, false)}</span>
-                  </div>
-                ))}
-            </div>
-            <div className="p-3.5 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant space-y-2">
-              <h2 className="font-bold text-[14px] text-light-primary">بدهی‌ها و حقوق صاحبان سهام</h2>
-              {filteredTrialRows
-                .filter((r) => r.group === 'بدهی' || r.group === 'سرمایه')
-                .map((r) => (
-                  <div key={r.code} className="flex justify-between border-b border-light-outline-variant/60 pb-1">
-                    <span>{r.title}</span>
-                    <span className="font-bold sensitive-money">{formatMoney(r.closingCredit, currencyUnit, false)}</span>
-                  </div>
-                ))}
-            </div>
-          </div>
+          <ReportsBalanceSheetTab
+            filteredTrialRows={filteredTrialRows}
+            currencyUnit={currencyUnit}
+          />
         )}
 
         {reportKind === 'cashflow' && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
-            <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">خالص جریان وجوه نقد عملیاتی</div>
-              <div className="text-[16px] font-bold text-success sensitive-money">{formatMoney(cashflow.netOperatingCash, currencyUnit)}</div>
-            </div>
-            <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">جریان فعالیت‌های سرمایه‌گذاری</div>
-              <div className="text-[16px] font-bold text-light-primary sensitive-money">-{formatMoney(cashflow.investingCashOut, currencyUnit)}</div>
-            </div>
-            <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
-              <div className="text-[16px] font-bold sensitive-money">{formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
-            </div>
-          </div>
+          <ReportsCashflowTab cashflow={cashflow} currencyUnit={currencyUnit} />
         )}
 
         {reportKind === 'party_ledger' && (
-          <div className="space-y-3 text-[12px]">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={includePartyCheques} onChange={(e) => setIncludePartyCheques(e.target.checked)} />
-              <span>لحاظ کردن چک‌های صیادی در جریان طرف‌حساب‌ها</span>
-            </label>
-            <div className="md:hidden space-y-2.5">
-              {partySummaries.map((s) => {
-                const pendingChq = pendingChequesByParty.get(normalizeFuzzyText(s.party.name)) ?? 0;
-                const displayNet = includePartyCheques ? s.netBalanceIrr + pendingChq : s.netBalanceIrr;
-                return (
-                <div key={s.party.id} className="bh-mobile-card text-[12px]">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-bold">{s.party.name}</span>
-                    <span className="font-mono text-[11px] text-light-on-surface-variant">{s.party.code}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                    <div>
-                      <div className="text-[11px] text-light-on-surface-variant">دریافتنی باز</div>
-                      <div className="font-semibold bh-money bh-debit sensitive-money">{formatMoney(s.openReceivableIrr, currencyUnit, false)}</div>
-                    </div>
-                    <div className="text-end">
-                      <div className="text-[11px] text-light-on-surface-variant">پرداختنی باز</div>
-                      <div className="font-semibold bh-money bh-credit sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</div>
-                    </div>
-                    <div className="col-span-2 flex items-center justify-between pt-1 border-t border-light-outline-variant/40">
-                      <span className="text-[11px] text-light-on-surface-variant">
-                        مانده نهایی {includePartyCheques && pendingChq !== 0 ? '(با چک در جریان)' : ''}
-                      </span>
-                      <span className="font-bold bh-money sensitive-money">
-                        {formatMoney(displayNet, currencyUnit)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                );
-              })}
-            </div>
-            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-            <table className="w-full min-w-[620px] text-start border-collapse">
-              <thead>
-                <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  <th className="py-2 px-2 text-start">کد</th>
-                  <th className="py-2 px-2 text-start">طرف‌حساب</th>
-                  <th className="py-2 px-2 text-end">کل فروش</th>
-                  <th className="py-2 px-2 text-end">دریافتنی باز</th>
-                  <th className="py-2 px-2 text-end">پرداختنی باز</th>
-                  {includePartyCheques && <th className="py-2 px-2 text-end">چک در جریان</th>}
-                  <th className="py-2 px-2 text-end">مانده نهایی</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {partySummaries.map((s) => {
-                  const pendingChq = pendingChequesByParty.get(normalizeFuzzyText(s.party.name)) ?? 0;
-                  const displayNet = includePartyCheques ? s.netBalanceIrr + pendingChq : s.netBalanceIrr;
-                  return (
-                  <tr key={s.party.id}>
-                    <td className="py-2 px-2 font-mono">{s.party.code}</td>
-                    <td className="py-2 px-2 font-semibold">{s.party.name}</td>
-                    <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(s.totalSalesIrr, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">{formatMoney(s.openReceivableIrr, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">{formatMoney(s.openPayableIrr, currencyUnit, false)}</td>
-                    {includePartyCheques && (
-                      <td className="py-2 px-2 text-end bh-money sensitive-money">
-                        {pendingChq !== 0 ? formatMoney(pendingChq, currencyUnit, false) : '—'}
-                      </td>
-                    )}
-                    <td className="py-2 px-2 text-end font-bold bh-money sensitive-money">
-                      {formatMoney(displayNet, currencyUnit)}
-                    </td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            </div>
-          </div>
+          <ReportsPartyLedgerTab
+            includePartyCheques={includePartyCheques}
+            onToggleIncludePartyCheques={setIncludePartyCheques}
+            partySummaries={partySummaries}
+            pendingChequesByParty={pendingChequesByParty}
+            currencyUnit={currencyUnit}
+          />
         )}
 
         {reportKind === 'aging' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
-            {agingBreakdown.map((b) => (
-              <div key={b.key} className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
-                <div className="font-bold">{b.label}</div>
-                <div className="text-[16px] font-bold text-light-primary sensitive-money">{formatMoney(b.amount, currencyUnit)}</div>
-                <div className="text-[11px] text-light-on-surface-variant">{toPersianDigits(b.count)} فاکتور · سهم {toPersianDigits(b.percent)}٪</div>
-              </div>
-            ))}
-          </div>
+          <ReportsAgingTab agingBreakdown={agingBreakdown} currencyUnit={currencyUnit} />
         )}
 
         {reportKind === 'product_profit' && (
@@ -2016,164 +1833,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
 
         {reportKind === 'commissions' && (
-          <>
-            <div className="md:hidden space-y-2.5">
-              {parties
-                .filter((p) => p.partyType === 'broker')
-                .map((b) => {
-                  const totalAssigned = filteredInvoices
-                    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
-                    .reduce((s, i) => s + i.amount, 0);
-                  const rate = b.commissionRate ?? 1.5;
-                  const commissionIrr = Math.round((totalAssigned * rate) / 100);
-                  return (
-                    <div key={b.id} className="bh-mobile-card">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-bold text-[13px] truncate">{b.name}</div>
-                          <div className="text-[11px] font-mono text-light-on-surface-variant">{b.code}</div>
-                        </div>
-                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-bold tabular-nums">
-                          نرخ {toPersianDigits(rate)}٪
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                        <div>
-                          <div className="text-[11px] text-light-on-surface-variant">فروش منتسب</div>
-                          <div className="font-semibold tabular-nums sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</div>
-                        </div>
-                        <div className="text-end">
-                          <div className="text-[11px] text-light-on-surface-variant">پورسانت قابل پرداخت</div>
-                          <div className="font-bold text-success tabular-nums sensitive-money">{formatMoney(commissionIrr, currencyUnit)}</div>
-                        </div>
-                      </div>
-                      {onSettleCommission && (
-                        <button
-                          type="button"
-                          disabled={commissionIrr <= 0}
-                          onClick={() =>
-                            onSettleCommission({
-                              brokerName: b.name,
-                              amountIrr: commissionIrr,
-                              ratePct: rate,
-                            })
-                          }
-                          className="w-full h-9 rounded-lg bg-indigo-600 text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-40"
-                        >
-                          ثبت سند تسویه پورسانت
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
-                <thead>
-                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                    <th className="py-2 px-2">کد کارگزار / بازاریاب</th>
-                    <th className="py-2 px-2">نام</th>
-                    <th className="py-2 px-2 text-end">نرخ پورسانت</th>
-                    <th className="py-2 px-2 text-end">فروش منتسب</th>
-                    <th className="py-2 px-2 text-end">پورسانت قابل پرداخت</th>
-                    {onSettleCommission && <th className="py-2 px-2 text-center">تسویه حسابداری</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-light-outline-variant">
-                  {parties
-                    .filter((p) => p.partyType === 'broker')
-                    .map((b) => {
-                      const totalAssigned = filteredInvoices
-                        .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
-                        .reduce((s, i) => s + i.amount, 0);
-                      const rate = b.commissionRate ?? 1.5;
-                      const commissionIrr = Math.round((totalAssigned * rate) / 100);
-                      return (
-                        <tr key={b.id}>
-                          <td className="py-2 px-2 font-mono">{b.code}</td>
-                          <td className="py-2 px-2 font-semibold">{b.name}</td>
-                          <td className="py-2 px-2 text-end">{toPersianDigits(rate)}٪</td>
-                          <td className="py-2 px-2 text-end sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</td>
-                          <td className="py-2 px-2 text-end font-bold text-success sensitive-money">
-                            {formatMoney(commissionIrr, currencyUnit)}
-                          </td>
-                          {onSettleCommission && (
-                            <td className="py-2 px-2 text-center">
-                              <button
-                                type="button"
-                                disabled={commissionIrr <= 0}
-                                onClick={() =>
-                                  onSettleCommission({
-                                    brokerName: b.name,
-                                    amountIrr: commissionIrr,
-                                    ratePct: rate,
-                                  })
-                                }
-                                className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap min-h-[32px]"
-                              >
-                                ثبت سند تسویه پورسانت
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          </>
+          <ReportsCommissionsTab
+            parties={parties}
+            filteredInvoices={filteredInvoices}
+            currencyUnit={currencyUnit}
+            onSettleCommission={onSettleCommission}
+          />
         )}
 
         {reportKind === 'abc_analysis' && (
-          <>
-            <div className="md:hidden space-y-2.5">
-              {abcRows.map((r) => (
-                <div key={r.sku} className="bh-mobile-card">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-bold text-[13px] truncate">{r.productName}</div>
-                      <div className="text-[11px] font-mono text-light-on-surface-variant">{r.sku}</div>
-                    </div>
-                    <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
-                      کلاس {r.abcClass}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 tabular-nums">
-                    <span className="text-light-on-surface-variant">سهم: {toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</span>
-                    <span className="font-bold sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
-              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
-                <thead>
-                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                    <th className="py-2 px-2">کد SKU</th>
-                    <th className="py-2 px-2">نام کالا</th>
-                    <th className="py-2 px-2 text-end">فروش تجمعی</th>
-                    <th className="py-2 px-2 text-end">سهم از فروش</th>
-                    <th className="py-2 px-2 text-center">کلاس پارتو (ABC)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-light-outline-variant">
-                  {abcRows.map((r) => (
-                    <tr key={r.sku}>
-                      <td className="py-2 px-2 font-mono">{r.sku}</td>
-                      <td className="py-2 px-2 font-semibold">{r.productName}</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end tabular-nums">{toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</td>
-                      <td className="py-2 px-2 text-center">
-                        <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
-                          کلاس {r.abcClass}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+          <ReportsAbcAnalysisTab abcRows={abcRows} currencyUnit={currencyUnit} />
         )}
 
       </article>

@@ -452,15 +452,14 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
   useEffect(() => {
     const preset = UI_ACCENT_PRESETS.find((p) => p.id === userPrefs.uiAccentPreset) ?? UI_ACCENT_PRESETS[0];
     const custom = userPrefs.customThemeColors;
-    const primaryHex =
-      custom?.primaryHex && custom.primaryHex.toLowerCase() !== '#b50c08'
-        ? custom.primaryHex
-        : themeMode === 'light'
-          ? preset.primaryHex
-          : preset.darkPrimaryHex;
+    const hasCustomPrimary =
+      Boolean(custom?.primaryHex) && custom!.primaryHex!.toLowerCase() !== '#b50c08';
+    const richPrimary = hasCustomPrimary ? custom!.primaryHex! : preset.primaryHex;
+    const darkTextPrimary = hasCustomPrimary ? custom!.primaryHex! : preset.darkPrimaryHex;
     const rootStyle = document.documentElement.style;
-    rootStyle.setProperty('--accent-primary', primaryHex);
-    rootStyle.setProperty('--color-light-primary', custom?.primaryHex || primaryHex);
+    rootStyle.setProperty('--accent-primary', richPrimary);
+    rootStyle.setProperty('--color-light-primary', richPrimary);
+    rootStyle.setProperty('--color-dark-primary', darkTextPrimary);
     if (custom?.accentHex) rootStyle.setProperty('--color-light-tertiary', custom.accentHex);
     if (custom?.warningHex) rootStyle.setProperty('--color-warning', custom.warningHex);
     if (custom?.dangerHex) rootStyle.setProperty('--color-light-error', custom.dangerHex);

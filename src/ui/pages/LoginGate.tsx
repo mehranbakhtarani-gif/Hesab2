@@ -14,6 +14,7 @@ import {
   type DeviceCredentialMeta,
 } from '../../core/auth';
 import type { SyncDeviceId } from '../../core/sync/types';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export interface LoginGateProps {
   companyName: string;
@@ -494,16 +495,20 @@ export const LoginGate: React.FC<LoginGateProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const triggerPinFeedback = (valLength: number) => {
+    setTypingPulse(true);
+    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = window.setTimeout(() => setTypingPulse(false), 160);
+    if (valLength > 0) {
+      playCrystalTone([TYPING_NOTES[valLength % TYPING_NOTES.length]], 0.08);
+    }
+  };
+
   const handlePasswordChange = (val: string) => {
     setPasscode(val);
     setShaking(false);
     if (errorBanner && cooldownSec === 0) setErrorBanner(null);
-    setTypingPulse(true);
-    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
-    pulseTimerRef.current = window.setTimeout(() => setTypingPulse(false), 160);
-    if (val.length > 0) {
-      playCrystalTone([TYPING_NOTES[val.length % TYPING_NOTES.length]], 0.08);
-    }
+    triggerPinFeedback(val.length);
   };
 
   const handleClosePanel = () => {
@@ -806,6 +811,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                 </button>
 
                 <div className="flex items-center gap-1.5">
+                  <PWAInstallButton compact className="h-8" />
                   <button
                     type="button"
                     onClick={() => {
@@ -1134,8 +1140,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                             autoComplete="new-password"
                             value={confirmPasscode}
                             onChange={(e) => {
-                              setConfirmPasscode(e.target.value);
+                              const nextVal = e.target.value;
+                              setConfirmPasscode(nextVal);
+                              setShaking(false);
                               if (errorBanner) setErrorBanner(null);
+                              triggerPinFeedback(nextVal.length);
                             }}
                             disabled={isLoading || exiting}
                             placeholder="تکرار رمز عبور جدید..."
@@ -1159,8 +1168,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                             autoComplete="off"
                             value={authorizingPasscode}
                             onChange={(e) => {
-                              setAuthorizingPasscode(e.target.value);
+                              const nextVal = e.target.value;
+                              setAuthorizingPasscode(nextVal);
+                              setShaking(false);
                               if (errorBanner) setErrorBanner(null);
+                              triggerPinFeedback(nextVal.length);
                             }}
                             disabled={isLoading || exiting}
                             placeholder={`رمز تایید مدیر فعلی (${otherEnrolledNames.join(' یا ') || 'مدیر ثبت‌شده'})...`}

@@ -427,21 +427,23 @@ export const ShortcutHelpModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="راهنمای کلیدهای میانبر"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bh-dialog-header p-3.5 sm:px-5 sm:pt-4 pb-3 border-b border-light-outline-variant flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="font-title text-[15px] font-bold">مرکز کلیدهای میانبر کیبورد بیلیون حساب</h2>
-              <p className="text-[11px] text-light-on-surface-variant">
+        <div className="bh-dialog-header px-3.5 pt-3 pb-3 sm:px-5 sm:pt-4 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2.5">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-title text-[14px] sm:text-[15px] font-bold leading-snug">
+                مرکز کلیدهای میانبر کیبورد بیلیون حساب
+              </h2>
+              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-5 mt-0.5">
                 همگام با کلیدهای استاندارد F1–F10 و میانبرهای ترکیبی سریع
               </p>
             </div>
@@ -456,7 +458,7 @@ export const ShortcutHelpModal: React.FC<{
           </div>
 
           <div className="bh-search-bar w-full sm:max-w-xs">
-            <Icon name="search" className="w-[14px] h-[14px] text-light-on-surface-variant shrink-0" />
+            <Icon name="search" className="w-[14px] h-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" />
             <input
               type="text"
               value={filterText}
@@ -464,52 +466,70 @@ export const ShortcutHelpModal: React.FC<{
               placeholder="جستجوی کلید یا عملکرد..."
               className="bh-search-input"
             />
+            {filterText && (
+              <button
+                type="button"
+                onClick={() => setFilterText('')}
+                aria-label="پاک کردن جستجو"
+                className="text-light-on-surface-variant hover:text-light-primary cursor-pointer shrink-0"
+              >
+                <Icon name="close" className="w-[14px] h-[14px]" />
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="bh-dialog-body p-4 sm:p-5 space-y-3">
-          {categories.map((cat) => {
-            const catRows = visibleShortcuts.filter((s) => s.category === cat);
-            if (catRows.length === 0) return null;
-            return (
-              <div key={cat} className="space-y-1.5">
-                <div className="text-[11px] font-bold text-light-tertiary dark:text-dark-tertiary px-1">
-                  {cat}
-                </div>
-                {catRows.map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60"
-                  >
-                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                      <span className="font-bold">{r.title}</span>
-                      <span className="text-[11px] text-light-on-surface-variant">{r.description}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <kbd
-                        dir="ltr"
-                        className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px] font-bold"
-                      >
-                        {r.keys}
-                      </kbd>
-                      {r.actionId && onRunShortcutAction && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onRunShortcutAction(r.actionId!);
-                            onClose();
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-light-primary/12 text-light-primary dark:text-dark-primary font-semibold text-[11px] hover:bg-light-primary hover:text-white cursor-pointer transition-colors"
-                        >
-                          اجرا
-                        </button>
-                      )}
-                    </div>
+        <div className="bh-dialog-body p-3.5 sm:p-5 space-y-3.5 overflow-x-hidden">
+          {visibleShortcuts.length === 0 ? (
+            <div className="py-10 px-4 text-center rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-dashed border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              میانبری مطابق «{filterText}» پیدا نشد.
+            </div>
+          ) : (
+            categories.map((cat) => {
+              const catRows = visibleShortcuts.filter((s) => s.category === cat);
+              if (catRows.length === 0) return null;
+              return (
+                <div key={cat} className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-light-tertiary dark:text-dark-tertiary px-1">
+                    {cat}
                   </div>
-                ))}
-              </div>
-            );
-          })}
+                  {catRows.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 min-w-0"
+                    >
+                      <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <span className="font-bold truncate sm:whitespace-normal">{r.title}</span>
+                        <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-5">
+                          {r.description}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-light-outline-variant/40 dark:border-dark-outline-variant/40">
+                        <kbd
+                          dir="ltr"
+                          className="px-2 py-0.5 rounded-md bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px] font-bold whitespace-nowrap"
+                        >
+                          {r.keys}
+                        </kbd>
+                        {r.actionId && onRunShortcutAction && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onRunShortcutAction(r.actionId!);
+                              onClose();
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-light-primary/12 text-light-primary dark:text-dark-primary font-semibold text-[11px] hover:bg-light-primary hover:text-white cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            اجرا
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
@@ -561,55 +581,81 @@ export const OnboardingTourModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="تور آشنایی تعاملی"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <h2 className="font-title text-[15px] font-bold">تور راهنمای تعاملی بیلیون حساب</h2>
+        <div className="bh-dialog-header px-3.5 pt-3 pb-2.5 sm:px-5 sm:pt-4 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-7 h-7 rounded-lg bg-light-primary/12 text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
+              <Icon name="explore" className="w-[16px] h-[16px]" aria-hidden="true" />
+            </span>
+            <h2 className="font-title text-[14px] sm:text-[15px] font-bold truncate">
+              تور راهنمای تعاملی بیلیون حساب
+            </h2>
+          </div>
           <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
-        <div className="p-4 rounded-xl bg-indigo-600/10 border border-indigo-500/20 space-y-2">
-          <div className="font-title text-[14px] font-bold text-indigo-800 dark:text-indigo-300">{cur.title}</div>
-          <p className="leading-6">{cur.body}</p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex gap-1.5">
-            {steps.map((_, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setStepIdx(i)}
-                className={`w-6 h-2 rounded-full cursor-pointer ${i === stepIdx ? 'bg-light-primary' : 'bg-light-surface-container'}`}
-                aria-label={`گام ${i + 1}`}
-              />
-            ))}
+
+        <div className="bh-dialog-body p-3.5 sm:p-5 space-y-3 overflow-x-hidden">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-light-primary/8 dark:bg-dark-primary/12 border border-light-primary/20 dark:border-dark-primary/25 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-title text-[13.5px] sm:text-[14px] font-bold text-light-primary dark:text-dark-primary">
+                {cur.title}
+              </div>
+              <span className="text-[10.5px] font-bold tabular-nums px-2 py-0.5 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container/80 text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                {toPersianDigits(stepIdx + 1)} / {toPersianDigits(steps.length)}
+              </span>
+            </div>
+            <p className="leading-6 text-light-on-surface dark:text-dark-on-surface">{cur.body}</p>
           </div>
-          <div className="flex gap-2">
-            {stepIdx > 0 && (
-              <button type="button" onClick={() => setStepIdx((i) => i - 1)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
-                قبلی
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            <div className="flex items-center gap-1.5">
+              {steps.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setStepIdx(i)}
+                  className={`h-2 rounded-full cursor-pointer transition-all ${
+                    i === stepIdx
+                      ? 'w-7 bg-light-primary'
+                      : 'w-2.5 bg-light-outline-variant/60 dark:bg-dark-outline-variant/60 hover:bg-light-primary/40'
+                  }`}
+                  aria-label={`گام ${i + 1}`}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ms-auto">
+              {stepIdx > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStepIdx((i) => i - 1)}
+                  className="px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-semibold cursor-pointer"
+                >
+                  قبلی
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateTab(cur.target);
+                  if (stepIdx < steps.length - 1) setStepIdx((i) => i + 1);
+                  else onClose();
+                }}
+                className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer hover:opacity-95"
+              >
+                {cur.cta}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                onNavigateTab(cur.target);
-                if (stepIdx < steps.length - 1) setStepIdx((i) => i + 1);
-                else onClose();
-              }}
-              className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
-            >
-              {cur.cta}
-            </button>
+            </div>
           </div>
         </div>
       </div>

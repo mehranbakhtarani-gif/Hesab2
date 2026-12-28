@@ -39,7 +39,25 @@ import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
 import { QuickPeekCard } from '../components/QuickPeekCard';
-import { AmountInput, BottomSheetGrabHandle, EmptyState, getSmartDefault, setSmartDefault } from '../components/UiPrimitives';
+import { HoverPreviewAnchor } from '../components/HoverPreviewCard';
+import { AmountInput, EmptyState, getSmartDefault, setSmartDefault } from '../components/UiPrimitives';
+import {
+  InvoiceCompareModal,
+  InvoiceConsolidatedStatementModal,
+  InvoiceMixedSettleModal,
+} from '../components/invoices/InvoiceSecondaryModals';
+import { InvoiceInspectorDrawer } from '../components/invoices/InvoiceInspectorDrawer';
+import { InvoiceSummaryCardModal } from '../components/invoices/InvoiceSummaryCardModal';
+import { ContextMenuPortal } from '../components/ContextMenuPortal';
+import { InvoiceAgingStrip } from '../components/invoices/InvoiceAgingStrip';
+import { SwipeableActionCard, triggerHaptic } from '../components/MotionPrimitives';
+import {
+  clearSavedInvoiceDraft,
+  InvoiceDraftBanner,
+  loadSavedInvoiceDraft,
+  saveInvoiceDraft,
+  type SavedInvoiceComposerDraft,
+} from '../components/invoices/invoiceDraftStorage';
 import {
   AgingBucketKey,
   ColumnPreferenceMap,
@@ -85,6 +103,7 @@ interface InvoicesWorkspaceProps {
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
+  onPrintThermalInvoice?: (invoice: InvoiceRecord, size?: 'thermal_80mm' | 'thermal_58mm') => void;
   onSendToCustomer: (invoice: InvoiceRecord) => void;
   onOpenInvoiceSettings: () => void;
   onOpenVoiceAssistant?: (mode?: 'voice' | 'chat') => void;
@@ -140,6 +159,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   onConvertProformaToSale,
   onCreateCorrectiveInvoice,
   onPrintInvoice,
+  onPrintThermalInvoice,
   onSendToCustomer,
   onOpenInvoiceSettings,
   onOpenVoiceAssistant,
@@ -165,6 +185,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [summaryCardTarget, setSummaryCardTarget] = useState<InvoiceRecord | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    invoice: InvoiceRecord;
+  } | null>(null);
+  const [onlyHighValue, setOnlyHighValue] = useState(false);
   const [inspectedInvoice, setInspectedInvoice] = useState<InvoiceRecord | null>(null);
   const [focusedRowIdx, setFocusedRowIdx] = useState<number>(-1);
   const [quickPeekInv, setQuickPeekInv] = useState<InvoiceRecord | null>(null);
@@ -261,6 +288,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       String(invoiceSettings.defaultVatRate)
     ),
   ]);
+  const [savedDraft, setSavedDraft] = useState<SavedInvoiceComposerDraft | null>(() =>
+    loadSavedInvoiceDraft()
+  );
   const [activeLineId, setActiveLineId] = useState<string>('');
   const [newPaymentTerms, setNewPaymentTerms] = useState(invoiceSettings.defaultPaymentTerms);
   const [settleMode, setSettleMode] = useState<'credit' | 'cash' | 'bank' | 'cheque' | 'mixed'>('credit');
@@ -282,6 +312,70 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [driverName, setDriverName] = useState('');
   const [plateNumber, setPlateNumber] = useState('');
   const [receiverName, setReceiverName] = useState('');
+
+  // Auto-save invoice composer draft whenever user types customer or items
+  useEffect(() => {
+    if (!composerOpen) return;
+    const hasContent =
+      newPartyName.trim().length > 0 ||
+      draftLines.some((l) => l.productName.trim().length > 0);
+    if (!hasContent) return;
+    const timer = window.setTimeout(() => {
+      const nextDraft: SavedInvoiceComposerDraft = {
+        savedAt: new Date().toISOString(),
+        newType,
+        newPartyName,
+        newPartyPhone,
+        newPartyEmail,
+        newWarehouse,
+        newDate,
+        newDueDate,
+        newCurrency,
+        newCostCenter,
+        newBrokerName,
+        draftLines,
+      };
+      saveInvoiceDraft(nextDraft);
+      setSavedDraft(nextDraft);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    composerOpen,
+    newType,
+    newPartyName,
+    newPartyPhone,
+    newPartyEmail,
+    newWarehouse,
+    newDate,
+    newDueDate,
+    newCurrency,
+    newCostCenter,
+    newBrokerName,
+    draftLines,
+  ]);
+
+  const handleRestoreSavedDraft = () => {
+    if (!savedDraft) return;
+    setNewType(savedDraft.newType);
+    setNewPartyName(savedDraft.newPartyName || '');
+    setNewPartyPhone(savedDraft.newPartyPhone || '');
+    setNewPartyEmail(savedDraft.newPartyEmail || '');
+    setNewWarehouse(savedDraft.newWarehouse || newWarehouse);
+    setNewDate(savedDraft.newDate || newDate);
+    setNewDueDate(savedDraft.newDueDate || newDueDate);
+    setNewCurrency(savedDraft.newCurrency || newCurrency);
+    setNewCostCenter(savedDraft.newCostCenter || newCostCenter);
+    setNewBrokerName(savedDraft.newBrokerName || '');
+    if (savedDraft.draftLines.length > 0) {
+      setDraftLines(savedDraft.draftLines);
+    }
+    setComposerOpen(true);
+  };
+
+  const handleDiscardSavedDraft = () => {
+    clearSavedInvoiceDraft();
+    setSavedDraft(null);
+  };
 
   const resolveTierPrice = (item: InventoryItem, tier: PriceTierKey): number => {
     if (tier === 'vip') return item.salePriceVip ?? Math.round(item.fifoUnitCost * 1.18);
@@ -310,6 +404,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     });
     const scoped = base.filter((inv) => {
       if (onlyReserved && !inv.isReserved) return false;
+      if (onlyHighValue && inv.amount < 50_000_000) return false;
       if (q && searchScope === 'partyName') {
         return inv.partyName.toLowerCase().includes(q);
       }
@@ -320,7 +415,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     });
     const pinSet = new Set(pinnedIds);
     return [...scoped].sort((a, b) => Number(pinSet.has(b.id)) - Number(pinSet.has(a.id)));
-  }, [invoices, debouncedFilter, searchScope, filterType, statusFilter, onlyNeedsAction, onlyCreditOpen, onlyFx, onlyReserved, agingBucket, dateFrom, dateTo, sortField, sortDir, pinnedIds]);
+  }, [invoices, debouncedFilter, searchScope, filterType, statusFilter, onlyNeedsAction, onlyCreditOpen, onlyFx, onlyReserved, onlyHighValue, agingBucket, dateFrom, dateTo, sortField, sortDir, pinnedIds]);
   const invoiceWindow = useWindowedRows(filteredInvoices, { rowHeight: 56, viewportHeight: 620, threshold: 100 });
 
   const hasActiveFilters =
@@ -331,6 +426,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     onlyCreditOpen ||
     onlyFx ||
     onlyReserved ||
+    onlyHighValue ||
     agingBucket !== 'all' ||
     Boolean(dateFrom.trim()) ||
     Boolean(dateTo.trim());
@@ -813,6 +909,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     setReceiverName('');
     setDeliveryOpen(false);
     setConfirmDiscardComposer(false);
+    clearSavedInvoiceDraft();
+    setSavedDraft(null);
+    triggerHaptic('success');
     if (keepOpen) {
       window.setTimeout(() => partyInputRef.current?.focus(), 40);
     } else {
@@ -950,55 +1049,24 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Interactive AR Aging Breakdown Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          {agingBreakdown.map((b) => {
-            const active = agingBucket === b.key;
-            return (
-              <button
-                key={b.key}
-                type="button"
-                onClick={() => setAgingBucket(active ? 'all' : b.key)}
-                className={`text-right rounded-xl p-2.5 border transition-all cursor-pointer ${
-                  active
-                    ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 border-light-primary'
-                    : 'bg-light-surface-container-low/55 dark:bg-dark-surface-container-low/65 border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/40'
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="font-semibold">{b.label}</span>
-                  <span className="font-bold tabular-nums">{toPersianDigits(b.count)} سند</span>
-                </div>
-                <div className="text-[12px] font-bold tabular-nums sensitive-money">
-                  {formatMoney(b.amount, currencyUnit)}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        {savedDraft && !composerOpen && (
+          <InvoiceDraftBanner
+            draft={savedDraft}
+            onRestore={handleRestoreSavedDraft}
+            onDiscard={handleDiscardSavedDraft}
+          />
+        )}
 
-        {/* Invoice Type Pills */}
-        <div className="pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <div className="flex items-center gap-1 overflow-x-auto p-1 rounded-full bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/55 dark:border-dark-outline-variant/55 no-scrollbar">
-          {INVOICE_TYPES.map((tp) => {
-            const active = filterType === tp;
-            return (
-              <button
-                key={tp}
-                type="button"
-                onClick={() => setFilterType(tp)}
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-light-primary dark:bg-dark-primary-container text-white'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                }`}
-              >
-                {tp === 'all' ? 'همه فاکتورها' : INVOICE_TYPE_LABELS[tp]}
-              </button>
-            );
-          })}
-          </div>
-        </div>
+        {/* Interactive AR Aging Breakdown Strip + Invoice Type Pills */}
+        <InvoiceAgingStrip
+          agingBreakdown={agingBreakdown}
+          agingBucket={agingBucket}
+          onSelectAgingBucket={setAgingBucket}
+          invoiceTypes={INVOICE_TYPES}
+          filterType={filterType}
+          onSelectFilterType={setFilterType}
+          currencyUnit={currencyUnit}
+        />
 
         {/* Mobile Sticky Search & Filter Bar */}
         <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
@@ -1210,12 +1278,26 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 + ذخیره فیلتر فعلی
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setOnlyHighValue((v) => !v)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer border transition-colors ${
+                onlyHighValue
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-light-outline-variant text-light-on-surface-variant hover:border-light-primary'
+              }`}
+            >
+              مبالغ بالا
+            </button>
           </div>
 
           {hasActiveFilters && (
             <button
               type="button"
-              onClick={resetAllTableFilters}
+              onClick={() => {
+                setOnlyHighValue(false);
+                resetAllTableFilters();
+              }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-semibold cursor-pointer"
             >
               <Icon name="filter_alt_off" className="w-[14px] h-[14px]" />
@@ -1224,61 +1306,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Multi-select Sticky Bulk Actions & Selected Live Total */}
-        {selectedIds.length > 0 && (
-          <div className="sticky top-[72px] z-30 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-md border border-light-primary/40 shadow-lg px-3 py-2 text-[12px] animate-dropdown">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-light-primary dark:text-dark-primary">
-                {toPersianDigits(selectedIds.length)} فاکتور انتخاب شده
-              </span>
-              <span className="text-light-outline dark:text-dark-outline">·</span>
-              <span className="text-[11.5px] font-semibold tabular-nums sensitive-money">
-                جمع: {formatMoney(
-                  filteredInvoices
-                    .filter((i) => selectedIds.includes(i.id))
-                    .reduce((s, i) => s + i.amount, 0),
-                  currencyUnit
-                )}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onBulkUpdateStatus(selectedIds, 'ارسال شده');
-                  setSelectedIds([]);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
-              >
-                تغییر وضعیت گروهی به ارسال‌شده
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onBulkUpdateStatus(selectedIds, 'تسویه شده');
-                  setSelectedIds([]);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-success text-white text-[11px] font-semibold cursor-pointer"
-              >
-                ثبت تسویه گروهی
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedIds([])}
-                className="px-2 py-1 text-[11px] underline cursor-pointer"
-              >
-                لغو انتخاب
-              </button>
-            </div>
-          </div>
-        )}
       </article>
 
-      {/* Invoices Table + Optional Side Inspector */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+      {/* Invoices Table + Adaptive Side Split-View Inspector (tablet landscape & desktop) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
         <article
           className={`${
-            inspectedInvoice ? 'xl:col-span-8' : 'xl:col-span-12'
+            inspectedInvoice ? 'lg:col-span-7 xl:col-span-8' : 'lg:col-span-12'
           } bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0`}
         >
           {filteredInvoices.length === 0 ? (
@@ -1299,8 +1333,30 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 const isSelected = selectedIds.includes(inv.id);
                 const isPinned = pinnedIds.includes(inv.id);
                 return (
-                  <div
+                  <SwipeableActionCard
                     key={inv.id}
+                    actions={[
+                      {
+                        id: 'inspect',
+                        label: 'جزئیات',
+                        icon: 'visibility',
+                        tone: 'neutral',
+                        onAction: () => setInspectedInvoice(inv),
+                      },
+                      ...(onPrintThermalInvoice
+                        ? [
+                            {
+                              id: 'thermal',
+                              label: 'فیش',
+                              icon: 'receipt_long',
+                              tone: 'primary' as const,
+                              onAction: () => onPrintThermalInvoice(inv, 'thermal_80mm'),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  >
+                  <div
                     className={`bh-mobile-card ${
                       inspectedInvoice?.id === inv.id ? 'border-light-primary/60 bg-light-primary/5 dark:bg-dark-primary-container/15' : ''
                     }`}
@@ -1374,6 +1430,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       >
                         <Icon name="print" className="w-[17px] h-[17px]" />
                       </button>
+                      {onPrintThermalInvoice && (
+                        <button
+                          type="button"
+                          onClick={() => onPrintThermalInvoice(inv, 'thermal_80mm')}
+                          aria-label={`چاپ فیش حرارتی فاکتور ${inv.invoiceNumber}`}
+                          title="چاپ مستقیم فیش ۸۰/۵۸ میلی‌متری"
+                          className="inline-flex items-center gap-1 px-2.5 h-9 rounded-lg bg-sky-600/12 text-sky-800 dark:text-sky-200 border border-sky-500/35 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Icon name="receipt_long" className="w-[15px] h-[15px]" />
+                          <span>فیش</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onSendToCustomer(inv)}
@@ -1398,6 +1466,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       )}
                     </div>
                   </div>
+                  </SwipeableActionCard>
                 );
               })}
             </div>
@@ -1462,7 +1531,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     key={inv.id}
                     data-inv-row={idx}
                     onClick={() => setFocusedRowIdx(idx)}
-                    className={`hover:bg-light-surface-container-low/65 dark:hover:bg-dark-surface-container/55 transition-colors ${
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setFocusedRowIdx(idx);
+                      setContextMenu({ x: e.clientX, y: e.clientY, invoice: inv });
+                    }}
+                    className={`bh-pro-row ${
                       inspectedInvoice?.id === inv.id
                         ? 'bg-light-primary/5 dark:bg-dark-primary-container/15'
                         : ''
@@ -1481,24 +1555,73 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       />
                     </td>
                     <td className="py-2.5 px-2">
-                      <button
-                        type="button"
-                        onClick={() => setInspectedInvoice(inv)}
-                        className="text-right cursor-pointer group"
+                      <HoverPreviewAnchor
+                        widthClass="w-[276px]"
+                        content={
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                              <span className="font-mono font-bold text-[12px] text-light-tertiary dark:text-dark-tertiary" dir="ltr">
+                                {inv.invoiceNumber}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface">
+                                {inv.status}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">طرف‌حساب:</span>
+                              <span className="font-semibold truncate">{inv.partyName}</span>
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تعداد اقلام:</span>
+                              <span className="font-semibold tabular-nums">{toPersianDigits(inv.items?.length ?? 0)} ردیف</span>
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع کل:</span>
+                              <span className="font-bold tabular-nums">{formatMoney(inv.amount, currencyUnit)}</span>
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده:</span>
+                              <span className={`font-bold tabular-nums ${inv.creditAmount > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
+                                {inv.creditAmount > 0 ? formatMoney(inv.creditAmount, currencyUnit) : 'تسویه شده'}
+                              </span>
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">سررسید:</span>
+                              <span className="tabular-nums">{inv.dueDate || '—'}</span>
+                            </div>
+                          </div>
+                        }
                       >
-                        <div className="font-mono font-bold text-light-tertiary dark:text-dark-tertiary group-hover:underline" dir="ltr">
-                          {inv.invoiceNumber}
-                        </div>
-                        <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          {INVOICE_TYPE_LABELS[inv.invoiceType]}
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setInspectedInvoice(inv)}
+                          className="text-right cursor-pointer group"
+                        >
+                          <div className="font-mono font-bold text-light-tertiary dark:text-dark-tertiary group-hover:underline" dir="ltr">
+                            {inv.invoiceNumber}
+                          </div>
+                          <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {INVOICE_TYPE_LABELS[inv.invoiceType]}
+                          </div>
+                        </button>
+                      </HoverPreviewAnchor>
                     </td>
                     <td className="py-2.5 px-2">
-                      <div className="font-semibold">{inv.partyName}</div>
-                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        {inv.warehouse}
-                      </div>
+                      <HoverPreviewAnchor
+                        widthClass="w-[260px]"
+                        content={
+                          <div className="space-y-1.5">
+                            <div className="font-bold text-[12px] text-light-on-surface dark:text-dark-on-surface truncate">
+                              {inv.partyName}
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              <span>انبار: {inv.warehouse || 'اصلی'}</span>
+                              <span>{INVOICE_TYPE_LABELS[inv.invoiceType]}</span>
+                            </div>
+                            <div className="pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center justify-between text-[11px]">
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تاریخ صدور:</span>
+                              <span className="font-semibold tabular-nums">{inv.date}</span>
+                            </div>
+                          </div>
+                        }
+                      >
+                        <div className="font-semibold">{inv.partyName}</div>
+                        <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {inv.warehouse}
+                        </div>
+                      </HoverPreviewAnchor>
                     </td>
                     {colPrefs.date !== false && (
                       <td className="hidden lg:table-cell py-2.5 px-2 tabular-nums">
@@ -1560,6 +1683,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         >
                           <Icon name="print" className="w-[16px] h-[16px]" />
                         </button>
+                        {onPrintThermalInvoice && (
+                          <button
+                            type="button"
+                            onClick={() => onPrintThermalInvoice(inv, 'thermal_80mm')}
+                            title="چاپ مستقیم فیش حرارتی ۸۰ و ۵۸ میلی‌متری"
+                            aria-label={`چاپ فیش فاکتور ${inv.invoiceNumber}`}
+                            className="p-1.5 rounded-lg bg-sky-600/12 text-sky-800 dark:text-sky-200 border border-sky-500/35 hover:bg-sky-600 hover:text-white cursor-pointer"
+                          >
+                            <Icon name="receipt_long" className="w-[16px] h-[16px]" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onSendToCustomer(inv)}
@@ -1625,108 +1759,157 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           />
         </article>
 
-        {/* Inspector Drawer Card */}
+        {/* Inspector Drawer Card (Side-by-side Split View on lg+/xl) */}
         {inspectedInvoice && (
-          <aside className="xl:col-span-4 xl:sticky xl:top-[80px] self-start bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
-            <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
-              <div>
-                <h2 className="font-title text-[14px] font-bold">
-                  جزئیات فاکتور {inspectedInvoice.invoiceNumber}
-                </h2>
-                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  {inspectedInvoice.partyName}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspectedInvoice(null)}
-                aria-label="بستن جزئیات فاکتور"
-                className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer"
-              >
-                <Icon name="close" className="w-[18px] h-[18px]" />
-              </button>
-            </div>
-
-            <div className="text-[12px] space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-light-on-surface-variant">شماره فاکتور:</span>
-                <span className="font-mono">{inspectedInvoice.invoiceNumber}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-light-on-surface-variant">شرایط پرداخت:</span>
-                <span>{inspectedInvoice.paymentTerms}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-light-on-surface-variant">مالیات و تخفیف:</span>
-                <span className="tabular-nums sensitive-money">
-                  مالیات {formatMoney(inspectedInvoice.vatAmount, currencyUnit)} · تخفیف{' '}
-                  {formatMoney(inspectedInvoice.discountAmount, currencyUnit)}
-                </span>
-              </div>
-              <div className="p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-[11px]">
-                <strong>به حروف:</strong> {numberToPersianWords(inspectedInvoice.amount, currencyUnit)}
-              </div>
-            </div>
-
-            <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2">
-              <div className="text-[11px] font-bold mb-1.5">اقلام کالا ({toPersianDigits(inspectedInvoice.items.length)} ردیف):</div>
-              <div className="space-y-1.5">
-                {inspectedInvoice.items.map((it) => (
-                  <div
-                    key={it.id}
-                    className="p-2 rounded-lg bg-light-surface-container-low/34 dark:bg-dark-surface-container/30 border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
-                  >
-                    <div className="font-semibold">{it.productName}</div>
-                    <div className="flex justify-between text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
-                      <span>
-                        {toPersianDigits(it.quantity)} {it.unit} · {it.lotNumber ?? '-'}
-                      </span>
-                      <span className="font-bold text-light-on-surface dark:text-dark-on-surface sensitive-money">
-                        {formatMoney(it.lineTotal, currencyUnit)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => onPrintInvoice(inspectedInvoice)}
-                className="py-2 rounded-xl bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
-              >
-                چاپ و دانلود PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => onSendToCustomer(inspectedInvoice)}
-                className="py-2 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold cursor-pointer"
-              >
-                ارسال به مشتری
-              </button>
-              {inspectedInvoice.invoiceType === 'sale' && permissions.canIssueInvoice && (
-                <button
-                  type="button"
-                  onClick={() => onCreateCorrectiveInvoice(inspectedInvoice)}
-                  className="col-span-2 py-1.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px] font-semibold cursor-pointer"
-                >
-                  صدور فاکتور اصلاحی
-                </button>
-              )}
-              {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
-                <button
-                  type="button"
-                  onClick={() => onUpdateInvoiceStatus(inspectedInvoice.id, 'تسویه شده')}
-                  className="col-span-2 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
-                >
-                  تسویه یکجا نقدی
-                </button>
-              )}
-            </div>
-          </aside>
+          <div className="lg:col-span-5 xl:col-span-4 min-w-0 lg:sticky lg:top-[76px]">
+            <InvoiceInspectorDrawer
+              invoice={inspectedInvoice}
+              currencyUnit={currencyUnit}
+              permissions={permissions}
+              onClose={() => setInspectedInvoice(null)}
+              onPrintInvoice={onPrintInvoice}
+              onPrintThermalInvoice={onPrintThermalInvoice}
+              onSendToCustomer={onSendToCustomer}
+              onOpenSummaryCard={(inv) => setSummaryCardTarget(inv)}
+              onCreateCorrectiveInvoice={onCreateCorrectiveInvoice}
+              onUpdateInvoiceStatus={onUpdateInvoiceStatus}
+            />
+          </div>
         )}
       </div>
+
+      {contextMenu && (
+        <ContextMenuPortal
+          x={contextMenu.x}
+          y={contextMenu.y}
+          title={`فاکتور ${contextMenu.invoice.invoiceNumber}`}
+          onClose={() => setContextMenu(null)}
+          items={[
+            {
+              id: 'inspect',
+              label: 'مشاهده جزئیات و یادداشت‌ها',
+              icon: 'visibility',
+              tone: 'primary',
+              onClick: () => setInspectedInvoice(contextMenu.invoice),
+            },
+            {
+              id: 'summary',
+              label: 'کارت خلاصه قابل اشتراک',
+              icon: 'share',
+              onClick: () => setSummaryCardTarget(contextMenu.invoice),
+            },
+            {
+              id: 'print',
+              label: 'چاپ و PDF',
+              icon: 'print',
+              onClick: () => onPrintInvoice(contextMenu.invoice),
+            },
+            {
+              id: 'send',
+              label: 'ارسال به مشتری',
+              icon: 'send',
+              tone: 'success',
+              onClick: () => onSendToCustomer(contextMenu.invoice),
+            },
+            {
+              id: 'copy',
+              label: 'کپی شماره فاکتور',
+              icon: 'content_copy',
+              onClick: () => {
+                void navigator.clipboard?.writeText(contextMenu.invoice.invoiceNumber);
+                _onNotify?.('شماره فاکتور کپی شد.');
+              },
+            },
+            ...(contextMenu.invoice.status !== 'تسویه شده' && permissions.canIssueInvoice
+              ? [
+                  {
+                    id: 'settle',
+                    label: 'ثبت تسویه نقدی',
+                    icon: 'check',
+                    tone: 'success' as const,
+                    onClick: () => onUpdateInvoiceStatus(contextMenu.invoice.id, 'تسویه شده'),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+
+      <InvoiceSummaryCardModal
+        invoice={summaryCardTarget}
+        currencyUnit={currencyUnit}
+        onClose={() => setSummaryCardTarget(null)}
+        onPrint={onPrintInvoice}
+        onNotify={(msg) => _onNotify?.(msg)}
+      />
+
+      {/* Floating Contextual Multi-Select Action Toolbar */}
+      {selectedIds.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="اقدامات گروهی فاکتورهای انتخاب‌شده"
+          className="no-print fixed bottom-[calc(5.1rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-[75] max-w-[calc(100vw-1.5rem)] bh-float-bar-in"
+        >
+          <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-900/94 dark:bg-slate-950/94 text-white backdrop-blur-xl border border-white/15 shadow-2xl px-3.5 py-2.5 text-[11.5px]">
+            <div className="flex items-center gap-2 pe-1">
+              <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full bg-indigo-500 text-white text-[11px] font-bold tabular-nums">
+                {toPersianDigits(selectedIds.length)}
+              </span>
+              <span className="font-bold whitespace-nowrap">انتخاب‌شده</span>
+              <span className="text-white/35 hidden sm:inline">·</span>
+              <span className="hidden sm:inline font-semibold text-emerald-300 tabular-nums sensitive-money whitespace-nowrap">
+                {formatMoney(
+                  filteredInvoices
+                    .filter((i) => selectedIds.includes(i.id))
+                    .reduce((s, i) => s + i.amount, 0),
+                  currencyUnit
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkUpdateStatus(selectedIds, 'ارسال شده');
+                  setSelectedIds([]);
+                }}
+                className="min-h-[34px] px-2.5 rounded-xl bg-sky-500/90 hover:bg-sky-500 text-white font-bold cursor-pointer whitespace-nowrap"
+              >
+                ارسال‌شده
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkUpdateStatus(selectedIds, 'تسویه شده');
+                  setSelectedIds([]);
+                }}
+                className="min-h-[34px] px-2.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-500 text-white font-bold cursor-pointer whitespace-nowrap"
+              >
+                تسویه گروهی
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const first = filteredInvoices.find((i) => selectedIds.includes(i.id));
+                  if (first) onPrintInvoice(first);
+                }}
+                className="min-h-[34px] px-2.5 rounded-xl bg-white/12 hover:bg-white/22 text-white font-semibold cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Icon name="print" className="w-[14px] h-[14px]" aria-hidden="true" />
+                چاپ
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                aria-label="لغو انتخاب"
+                className="min-h-[34px] min-w-[34px] rounded-xl bg-white/10 hover:bg-rose-500/80 text-white inline-flex items-center justify-center cursor-pointer"
+              >
+                <Icon name="close" className="w-[15px] h-[15px]" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* New Invoice Composer Modal */}
       {composerOpen && (
@@ -1819,14 +2002,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             </div>
 
             {confirmDiscardComposer && (
-              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 text-[11.5px]">
-                <span className="font-bold">اطلاعات فاکتور هنوز ثبت نشده است. بستن فرم؟</span>
-                <div className="flex gap-1.5">
-                  <button type="button" onClick={() => setConfirmDiscardComposer(false)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                <span className="font-bold">پیش‌نویس فاکتور ذخیره خودکار شده است. چه اقدامی انجام شود؟</span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setConfirmDiscardComposer(false)} className="min-h-[34px] px-2.5 py-1 rounded-lg bg-light-surface-container cursor-pointer">
                     ادامه ویرایش
                   </button>
-                  <button type="button" onClick={() => { setConfirmDiscardComposer(false); setComposerOpen(false); }} className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer">
-                    بستن فرم
+                  <button type="button" onClick={() => { setConfirmDiscardComposer(false); setComposerOpen(false); }} className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer">
+                    بستن و نگه‌داری پیش‌نویس
+                  </button>
+                  <button type="button" onClick={() => { handleDiscardSavedDraft(); setConfirmDiscardComposer(false); setComposerOpen(false); }} className="min-h-[34px] px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer">
+                    حذف پیش‌نویس و بستن
                   </button>
                 </div>
               </div>
@@ -2711,195 +2897,51 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
       {/* Mixed Settlement (F9) Modal */}
       {mixedSettleTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="تسویه ترکیبی فاکتور"
-          onClick={() => setMixedSettleTarget(null)}
-        >
-          <form
-            data-enter-nav
-            onSubmit={(e) => {
-              e.preventDefault();
-              onMixedSettleInvoice(
-                mixedSettleTarget.id,
-                Math.max(0, Number(mixCash) || 0),
-                Math.max(0, Number(mixBank) || 0),
-                Math.max(0, Number(mixCheque) || 0)
-              );
-              setMixedSettleTarget(null);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
-          >
-            <BottomSheetGrabHandle />
-            <h2 className="font-title text-[15px] font-bold">
-              تسویه ترکیبی (F9) — {mixedSettleTarget.invoiceNumber}
-            </h2>
-            <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
-              <span>مانده قابل تسویه:</span>
-              <strong className="bh-money sensitive-money">{formatMoney(mixedSettleTarget.creditAmount, currencyUnit)}</strong>
-            </div>
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
-              <AmountInput
-                value={mixCash}
-                onValueChange={setMixCash}
-                showWords
-                ariaLabel="دریافت نقدی صندوق به ریال"
-                className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
-              <AmountInput
-                value={mixBank}
-                onValueChange={setMixBank}
-                showWords
-                ariaLabel="کارتخوان یا حواله بانکی به ریال"
-                className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
-              <AmountInput
-                value={mixCheque}
-                onValueChange={setMixCheque}
-                showWords
-                ariaLabel="چک صیادی دریافتی به ریال"
-                className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-              />
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setMixedSettleTarget(null)} className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl bg-light-surface-container cursor-pointer font-semibold">
-                انصراف
-              </button>
-              <button type="submit" className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
-                ثبت تسویه ترکیبی
-              </button>
-            </div>
-          </form>
-        </div>
+        <InvoiceMixedSettleModal
+          target={mixedSettleTarget}
+          currencyUnit={currencyUnit}
+          mixCash={mixCash}
+          mixBank={mixBank}
+          mixCheque={mixCheque}
+          setMixCash={setMixCash}
+          setMixBank={setMixBank}
+          setMixCheque={setMixCheque}
+          onClose={() => setMixedSettleTarget(null)}
+          onSubmit={() => {
+            onMixedSettleInvoice(
+              mixedSettleTarget.id,
+              Math.max(0, Number(mixCash) || 0),
+              Math.max(0, Number(mixBank) || 0),
+              Math.max(0, Number(mixCheque) || 0)
+            );
+            setMixedSettleTarget(null);
+          }}
+        />
       )}
 
       {/* Consolidated Statement Modal */}
       {consolidatedOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="صورتحساب تجمیعی طرف‌حساب"
-          onClick={() => setConsolidatedOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
-          >
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">صورتحساب تجمیعی مشتری / تامین‌کننده</h2>
-              <button type="button" onClick={() => setConsolidatedOpen(false)} className="p-1 cursor-pointer">
-                <Icon name="close" className="" />
-              </button>
-            </div>
-            <select
-              value={consolidatedParty}
-              onChange={(e) => setConsolidatedParty(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-            >
-              {parties.map((p) => (
-                <option key={p.id} value={p.name}>{p.name} ({p.code})</option>
-              ))}
-            </select>
-            {(() => {
-              const rows = invoices.filter((i) => i.partyName === consolidatedParty && i.status !== 'ابطال‌شده');
-              const sumAmount = rows.reduce((s, r) => s + r.amount, 0);
-              const sumOpen = rows.reduce((s, r) => s + r.creditAmount, 0);
-              return (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
-                      <div className="text-[11px] text-light-on-surface-variant">تعداد فاکتورها</div>
-                      <div className="font-bold text-[14px]">{toPersianDigits(rows.length)} فقره</div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
-                      <div className="text-[11px] text-light-on-surface-variant">جمع کل گردش</div>
-                      <div className="font-bold text-[14px] sensitive-money">{formatMoney(sumAmount, currencyUnit)}</div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25">
-                      <div className="text-[11px] text-light-on-surface-variant">مانده بدهی باز</div>
-                      <div className="font-bold text-[14px] sensitive-money">{formatMoney(sumOpen, currencyUnit)}</div>
-                    </div>
-                  </div>
-                  <div className="divide-y divide-light-outline-variant">
-                    {rows.map((r) => (
-                      <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-1">
-                        <div>
-                          <span className="font-mono font-bold me-2">{r.invoiceNumber}</span>
-                          <span className="text-[11px] text-light-on-surface-variant">{r.date}</span>
-                        </div>
-                        <div className="font-bold tabular-nums sensitive-money">{formatMoney(r.amount, currencyUnit)}</div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        </div>
+        <InvoiceConsolidatedStatementModal
+          parties={parties}
+          invoices={invoices}
+          selectedParty={consolidatedParty}
+          onChangeParty={setConsolidatedParty}
+          currencyUnit={currencyUnit}
+          onClose={() => setConsolidatedOpen(false)}
+        />
       )}
 
       {/* Split Compare Two Invoices Modal */}
       {compareModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="مقایسه دو فاکتور کنار هم"
-          onClick={() => setCompareModalOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
-          >
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">مقایسه تطبیقی ۲ فاکتور در نمای Split</h2>
-              <button type="button" onClick={() => setCompareModalOpen(false)} className="p-1 cursor-pointer">
-                <Icon name="close" className="" />
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[
-                { id: compareLeftId, setId: setCompareLeftId, title: 'فاکتور اول' },
-                { id: compareRightId, setId: setCompareRightId, title: 'فاکتور دوم' },
-              ].map((col, idx) => {
-                const inv = invoices.find((i) => i.id === col.id) ?? invoices[0];
-                return (
-                  <div key={idx} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-2">
-                    <select
-                      value={col.id}
-                      onChange={(e) => col.setId(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-bold"
-                    >
-                      {invoices.map((i) => (
-                        <option key={i.id} value={i.id}>{i.invoiceNumber} — {i.partyName}</option>
-                      ))}
-                    </select>
-                    {inv && (
-                      <div className="space-y-1 text-[11.5px]">
-                        <div>طرف‌حساب: <strong>{inv.partyName}</strong></div>
-                        <div>تاریخ: {inv.date} · سررسید: {inv.dueDate}</div>
-                        <div>مبلغ کل: <strong className="sensitive-money">{formatMoney(inv.amount, currencyUnit)}</strong></div>
-                        <div>مانده باز: <strong className="sensitive-money">{formatMoney(inv.creditAmount, currencyUnit)}</strong></div>
-                        <div>وضعیت: <span className="font-bold">{inv.status}</span></div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <InvoiceCompareModal
+          invoices={invoices}
+          leftId={compareLeftId}
+          rightId={compareRightId}
+          setLeftId={setCompareLeftId}
+          setRightId={setCompareRightId}
+          currencyUnit={currencyUnit}
+          onClose={() => setCompareModalOpen(false)}
+        />
       )}
       <QuickPeekCard
         open={Boolean(quickPeekInv)}

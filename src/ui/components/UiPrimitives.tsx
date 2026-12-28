@@ -107,45 +107,75 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onAction,
   secondaryLabel,
   onSecondaryAction,
-}) => (
-  <div className="flex flex-col items-center justify-center text-center py-10 px-4 gap-2.5">
-    <div className="w-12 h-12 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70 flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant">
-      <Icon name={icon} className="w-6 h-6" aria-hidden="true" />
-    </div>
-    <div className="space-y-1 max-w-sm">
-      <h3 className="text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
-        {title}
-      </h3>
-      {description && (
-        <p className="text-[12px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {description}
-        </p>
-      )}
-    </div>
-    {(actionLabel || secondaryLabel) && (
-      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-        {actionLabel && onAction && (
-          <button
-            type="button"
-            onClick={onAction}
-            className="min-h-[40px] md:min-h-[34px] px-4 rounded-xl bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-bold cursor-pointer hover:opacity-95"
-          >
-            {actionLabel}
-          </button>
-        )}
-        {secondaryLabel && onSecondaryAction && (
-          <button
-            type="button"
-            onClick={onSecondaryAction}
-            className="min-h-[40px] md:min-h-[34px] px-3.5 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-[12px] font-semibold cursor-pointer"
-          >
-            {secondaryLabel}
-          </button>
+}) => {
+  const isFilterReset = Boolean(
+    actionLabel && (actionLabel.includes('پاک') || actionLabel.includes('همه') || actionLabel.includes('بازنشانی'))
+  );
+  return (
+    <div
+      role="status"
+      className="flex flex-col items-center justify-center text-center py-10 px-4 gap-3.5 bh-view-enter"
+    >
+      <div className="relative flex items-center justify-center">
+        <span
+          aria-hidden="true"
+          className="absolute -inset-3 rounded-3xl bg-gradient-to-br from-light-primary/10 via-sky-400/10 to-emerald-400/10 dark:from-dark-primary/12 dark:via-sky-400/10 dark:to-emerald-400/10 blur-md pointer-events-none"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -top-1.5 -end-1.5 w-2.5 h-2.5 rounded-full bg-light-primary/45 dark:bg-dark-primary/55 pointer-events-none"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-1 -start-2 w-2 h-2 rounded-full bg-sky-500/45 dark:bg-sky-400/50 pointer-events-none"
+        />
+        <div className="bh-empty-halo w-14 h-14 rounded-2xl bg-gradient-to-br from-light-surface-container-lowest to-light-surface-container dark:from-dark-surface-container dark:to-dark-surface-container-low border border-light-outline-variant/85 dark:border-dark-outline-variant/85 shadow-sm flex items-center justify-center text-light-primary dark:text-dark-primary">
+          <Icon name={icon} className="w-6 h-6" aria-hidden="true" />
+        </div>
+      </div>
+
+      <div className="space-y-1 max-w-sm">
+        <h3 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+          {title}
+        </h3>
+        {description && (
+          <p className="text-[12px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {description}
+          </p>
         )}
       </div>
-    )}
-  </div>
-);
+
+      {(actionLabel || secondaryLabel) && (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+          {actionLabel && onAction && (
+            <button
+              type="button"
+              onClick={onAction}
+              className="min-h-[40px] md:min-h-[36px] px-4 rounded-xl bg-light-primary text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 shadow-sm transition-opacity"
+            >
+              <Icon
+                name={isFilterReset ? 'filter_alt_off' : 'add'}
+                className="w-[15px] h-[15px]"
+                aria-hidden="true"
+              />
+              <span>{actionLabel}</span>
+            </button>
+          )}
+          {secondaryLabel && onSecondaryAction && (
+            <button
+              type="button"
+              onClick={onSecondaryAction}
+              className="min-h-[40px] md:min-h-[36px] px-3.5 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container/80 text-light-on-surface dark:text-dark-on-surface text-[12px] font-semibold inline-flex items-center gap-1.5 hover:border-light-primary/50 dark:hover:border-dark-primary/50 cursor-pointer transition-colors"
+            >
+              <Icon name="add" className="w-[15px] h-[15px]" aria-hidden="true" />
+              <span>{secondaryLabel}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 /* ============================================================================
  * 3. Keyboard-First Form Navigation (`Enter` → Next field, `Ctrl+Enter` → Submit)

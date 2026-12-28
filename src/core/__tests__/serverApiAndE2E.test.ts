@@ -412,3 +412,72 @@ test('UI components render AI Assistant modal cleanly when opened and BankReconc
   assert.ok(reconcileHtml.includes('تطابق دقیق خط بانکی (۱۰۲)'));
   assert.equal(reconcileHtml.includes('DOC-1404-7702-DRAFT'), false);
 });
+
+test('published PWA dist assets, manifest credentials, SW precache uniqueness, and production headers are valid', async () => {
+  const rootDir = process.cwd();
+  const distHtml = await fs.readFile(path.join(rootDir, 'dist/index.html'), 'utf8');
+  assert.ok(
+    distHtml.includes('rel="manifest"') && distHtml.includes('crossorigin="use-credentials"'),
+    'dist/index.html must include manifest link with crossorigin="use-credentials"'
+  );
+
+  const manifestRaw = await fs.readFile(path.join(rootDir, 'dist/manifest.webmanifest'), 'utf8');
+  const manifest = JSON.parse(manifestRaw) as {
+    id?: string;
+    start_url?: string;
+    scope?: string;
+    display?: string;
+    short_name?: string;
+    icons?: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+  };
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok((manifest.short_name?.length ?? 99) <= 12);
+  assert.ok(manifest.icons?.some((ic) => ic.sizes === '192x192' && ic.purpose === 'any'));
+  assert.ok(manifest.icons?.some((ic) => ic.sizes === '512x512' && ic.purpose === 'any'));
+  assert.ok(manifest.icons?.some((ic) => ic.sizes === '512x512' && ic.purpose === 'maskable'));
+
+  const swSrc = await fs.readFile(path.join(rootDir, 'dist/sw.js'), 'utf8');
+  const precacheUrls = Array.from(swSrc.matchAll(/\{url:"([^"]+)"/g)).map((m) => m[1]);
+  assert.ok(precacheUrls.length > 10);
+  assert.equal(
+    new Set(precacheUrls).size,
+    precacheUrls.length,
+    'dist/sw.js must not contain duplicate precache URLs'
+  );
+
+  const mainTsx = await fs.readFile(path.join(rootDir, 'src/main.tsx'), 'utf8');
+  assert.ok(mainTsx.includes('initPwaInstallCapture()'));
+
+  // Verify live production express.static headers for manifest, sw.js, and missing asset 404 guard
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bh-pwa-prod-'));
+  const app = await createServerApp({
+    enableVite: true,
+    serveDist: true,
+    meshSpoolFile: path.join(tmpDir, 'mesh.json'),
+  });
+  const srv = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = srv.address() as AddressInfo;
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.ok(manifestRes.headers.get('content-type')?.includes('application/manifest+json'));
+
+    const swRes = await fetch(`${base}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.equal(swRes.headers.get('service-worker-allowed'), '/');
+    assert.ok(swRes.headers.get('cache-control')?.includes('no-cache'));
+
+    const missingAssetRes = await fetch(`${base}/assets/does-not-exist.js`);
+    assert.equal(missingAssetRes.status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) => srv.close((err) => (err ? reject(err) : resolve())));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

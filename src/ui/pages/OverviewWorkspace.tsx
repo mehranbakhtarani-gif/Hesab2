@@ -29,6 +29,20 @@ import {
   WorkspaceMode,
 } from '../../core/domain/types';
 import { ViewportPopover } from '../components/ViewportPopover';
+import { DailyQuickActionsBar } from '../components/DailyQuickActionsBar';
+import {
+  AnimatedMoney,
+  triggerHaptic,
+  useCardGlassTilt,
+  useFlipListAnimation,
+} from '../components/MotionPrimitives';
+import {
+  DEFAULT_OVERVIEW_CARD_ORDER,
+  loadUiLayoutPrefs,
+  saveUiLayoutPrefs,
+  UI_LAYOUT_CHANGED_EVENT,
+  type OverviewCardKey,
+} from '../../core/storage/uiLayoutPrefs';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -46,6 +60,7 @@ interface OverviewWorkspaceProps {
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
   onOpenQuickCashflow?: (kind?: SimpleCashflowKind) => void;
+  onOpenQuickSearch?: () => void;
   onOpenFreshStoreWizard?: () => void;
   onActivateDemoMode?: () => void;
 }
@@ -102,6 +117,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   onOpenNewJournal,
   onOpenReconcile,
   onOpenQuickCashflow,
+  onOpenQuickSearch,
   onOpenFreshStoreWizard,
   onActivateDemoMode,
 }) => {
@@ -111,6 +127,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [cashflowId, setCashflowId] = useState<'inflow' | 'outflow' | 'net'>('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
   const [selectedDayIdx, setSelectedDayIdx] = useState(4);
+  const [selectedTurnoverIdx, setSelectedTurnoverIdx] = useState<number | null>(null);
+  const [expandedCard, setExpandedCard] = useState<'turnover' | 'calendar' | null>(null);
+  const [editLayoutMode, setEditLayoutMode] = useState(false);
+  const [draggingCard, setDraggingCard] = useState<OverviewCardKey | null>(null);
+  const [dragOverCard, setDragOverCard] = useState<OverviewCardKey | null>(null);
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
   const [heatmapYearMonth, setHeatmapYearMonth] = useState<string>(() =>
     findDefaultActiveShamsiMonth(cheques, invoices)
@@ -151,6 +172,65 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   };
 
+  const [cardOrder, setCardOrder] = useState<OverviewCardKey[]>(() =>
+    loadUiLayoutPrefs().overviewCardOrder
+  );
+  const leftColumnRef = useRef<HTMLElement>(null);
+  const rightColumnRef = useRef<HTMLElement>(null);
+  const flipSignature = `${cardOrder.join(',')}|${executiveMode}|${cardVisibility.riskAlerts}|${cardVisibility.kpis}|${cardVisibility.ledgers}|${cardVisibility.hubMap}|${cardVisibility.liquidity}|${cardVisibility.calendar}`;
+  useFlipListAnimation(leftColumnRef, flipSignature);
+  useFlipListAnimation(rightColumnRef, flipSignature);
+  const cardTiltProps = useCardGlassTilt(editLayoutMode);
+  const getCardOrder = (key: OverviewCardKey): number => {
+    const idx = cardOrder.indexOf(key);
+    return idx === -1 ? DEFAULT_OVERVIEW_CARD_ORDER.indexOf(key) : idx;
+  };
+  const swapCardOrder = (source: OverviewCardKey, target: OverviewCardKey) => {
+    if (source === target) return;
+    const prefs = loadUiLayoutPrefs();
+    const list = [...prefs.overviewCardOrder];
+    const fromIdx = list.indexOf(source);
+    const toIdx = list.indexOf(target);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    saveUiLayoutPrefs({ ...prefs, overviewCardOrder: list });
+    setCardOrder(list);
+    triggerHaptic('success');
+  };
+  const getDragProps = (key: OverviewCardKey) =>
+    editLayoutMode
+      ? {
+          draggable: true,
+          onDragStart: () => setDraggingCard(key),
+          onDragEnd: () => {
+            setDraggingCard(null);
+            setDragOverCard(null);
+          },
+          onDragOver: (e: React.DragEvent) => {
+            e.preventDefault();
+            if (draggingCard && draggingCard !== key && dragOverCard !== key) {
+              setDragOverCard(key);
+            }
+          },
+          onDragLeave: () => {
+            if (dragOverCard === key) setDragOverCard(null);
+          },
+          onDrop: (e: React.DragEvent) => {
+            e.preventDefault();
+            if (draggingCard && draggingCard !== key) {
+              swapCardOrder(draggingCard, key);
+            }
+            setDraggingCard(null);
+            setDragOverCard(null);
+          },
+        }
+      : {};
+  const getDragClass = (key: OverviewCardKey) =>
+    editLayoutMode
+      ? `bh-drag-editable ${dragOverCard === key ? 'bh-drag-over' : ''} ${draggingCard === key ? 'opacity-70' : ''}`
+      : '';
+
   useEffect(() => {
     const onOverviewPrefsChanged = () => {
       setExecutiveMode(loadStored<boolean>('bh_overview_exec_mode', false));
@@ -158,12 +238,18 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         ...DEFAULT_CARD_VISIBILITY,
         ...loadStored<Partial<typeof DEFAULT_CARD_VISIBILITY>>('bh_overview_cards', {}),
       });
+      setCardOrder(loadUiLayoutPrefs().overviewCardOrder);
+    };
+    const onLayoutChanged = () => {
+      setCardOrder(loadUiLayoutPrefs().overviewCardOrder);
     };
     const onRealStoreStateChanged = () => setShowFreshStoreCard(shouldShowFreshStoreOpeningCard());
     window.addEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChanged);
     window.addEventListener('bh-real-store-started', onRealStoreStateChanged);
     return () => {
       window.removeEventListener('bh-overview-prefs-changed', onOverviewPrefsChanged);
+      window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChanged);
       window.removeEventListener('bh-real-store-started', onRealStoreStateChanged);
     };
   }, []);
@@ -296,6 +382,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col gap-3">
+      <DailyQuickActionsBar
+        onNavigateTab={onNavigateTab}
+        onOpenNewJournal={onOpenNewJournal}
+        onOpenReconcile={onOpenReconcile}
+        onOpenQuickCashflow={onOpenQuickCashflow}
+        onOpenQuickSearch={onOpenQuickSearch}
+      />
       {workspaceMode === 'uninitialized' && onOpenFreshStoreWizard && (
         <div className="rounded-2xl p-3 sm:px-4 bg-amber-500/12 border border-amber-500/45 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -380,11 +473,23 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+      <div
+        style={{ gap: 'var(--bh-section-gap, 14px)' }}
+        className="grid grid-cols-1 lg:grid-cols-12 items-stretch"
+      >
         {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
-        <section className={`${executiveMode ? 'lg:col-span-5' : 'lg:col-span-4'} min-w-0 order-2 lg:order-1 flex flex-col gap-3`}>
+        <section
+          ref={leftColumnRef}
+          style={{ gap: 'var(--bh-section-gap, 14px)' }}
+          className={`${executiveMode ? 'lg:col-span-5' : 'lg:col-span-4'} min-w-0 order-2 lg:order-1 flex flex-col`}
+        >
         {/* Role-Adaptive Priority Focus Card */}
-        <article className="relative bg-light-surface-container-lowest/35 dark:bg-dark-surface-container-lowest/35 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5">
+        <article
+          data-flip-id="priorityFocus"
+          {...cardTiltProps}
+          style={{ order: -1 }}
+          className="bh-tilt-card relative bg-light-surface-container-lowest/35 dark:bg-dark-surface-container-lowest/35 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-light-primary dark:text-dark-primary">
               {baseRoleFocus.badge}
@@ -411,6 +516,23 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setEditLayoutMode((v) => !v);
+                  triggerHaptic('light');
+                }}
+                aria-pressed={editLayoutMode}
+                title={editLayoutMode ? 'پایان جابه‌جایی کارت‌ها' : 'جابه‌جایی مستقیم کارت‌ها با کشیدن و رها کردن'}
+                className={`inline-flex items-center gap-1 px-2.5 md:px-2 min-h-[36px] md:min-h-0 md:py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
+                  editLayoutMode
+                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <Icon name={editLayoutMode ? 'check' : 'swap_vert'} className="w-[14px] h-[14px] md:w-[13px] md:h-[13px]" aria-hidden="true" />
+                <span>{editLayoutMode ? 'ذخیره چیدمان' : 'جابه‌جایی'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setLayoutMenuOpen((v) => !v)}
                 aria-expanded={layoutMenuOpen}
                 aria-label="تنظیم چیدمان داشبورد"
@@ -425,7 +547,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   closeOutsideRef={layoutMenuRef}
                   onClose={() => setLayoutMenuOpen(false)}
                   ariaLabel="تنظیم نمایش کارت‌های نمای کلی"
-                  className="top-full end-0 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-50 space-y-1.5 text-[11.5px]"
+                  className="w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-50 space-y-1.5 text-[11.5px]"
                 >
                   <div className="font-bold pb-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
                     <span>نمایش کارت‌های نمای کلی</span>
@@ -497,7 +619,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Smart Risk & Alert Center */}
         {cardVisibility.riskAlerts && riskAlerts.length > 0 && (
-          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2">
+          <article
+            data-flip-id="riskAlerts"
+            {...cardTiltProps}
+            {...getDragProps('riskAlerts')}
+            style={{ order: getCardOrder('riskAlerts') }}
+            className={`bh-tilt-card bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2 ${getDragClass('riskAlerts')}`}
+          >
             <div className="flex items-center justify-between">
               <span className="font-title text-[12.5px] font-bold flex items-center gap-1.5">
                 <Icon name="notifications_active" className="w-[16px] h-[16px] text-amber-600 dark:text-amber-400" />
@@ -552,7 +680,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Card 1: Core Accounting & Journal Entries KPIs */}
         {cardVisibility.kpis && (
-        <article className={`bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${executiveMode ? 'flex-1 justify-between' : ''}`}>
+        <article
+          data-flip-id="kpis"
+          {...cardTiltProps}
+          {...getDragProps('kpis')}
+          style={{ order: getCardOrder('kpis') }}
+          className={`bh-tilt-card bh-stagger-1 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${executiveMode ? 'flex-1 justify-between' : ''} ${getDragClass('kpis')}`}
+        >
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
               شاخص‌های حسابداری و اسناد روزنامه
@@ -637,7 +771,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
 
           {/* 3 Interactive Cashflow Mini-Sparklines */}
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 sm:grid sm:grid-cols-3 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant no-scrollbar">
             {metrics.cashflowModes.map((mode) => {
               const selected = cashflowId === mode.id;
               return (
@@ -647,19 +781,21 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   aria-pressed={selected}
                   onClick={() => setCashflowId(mode.id)}
                   onMouseEnter={() => setCashflowId(mode.id)}
-                      className={`text-right rounded-lg p-1.5 transition-all cursor-pointer flex flex-col gap-1 border ${
+                      className={`min-w-[68%] sm:min-w-0 snap-start bh-card-interactive text-right rounded-xl p-2 transition-all cursor-pointer flex flex-col gap-1 border ${
                         selected
-                          ? 'bg-light-surface-container-lowest/42 dark:bg-dark-surface-container/45 border-light-outline-variant dark:border-dark-outline-variant shadow-sm'
-                          : 'bg-light-surface-container-low/22 dark:bg-dark-surface-container-low/24 border-transparent hover:bg-light-surface-container-lowest/35'
+                          ? 'bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/60 border-light-outline-variant dark:border-dark-outline-variant shadow-sm'
+                          : 'bg-light-surface-container-low/26 dark:bg-dark-surface-container-low/28 border-transparent hover:bg-light-surface-container-lowest/42'
                       }`}
                     >
                       <span className="text-[11px] font-medium text-light-on-surface dark:text-dark-on-surface">
                         {mode.label}
                       </span>
                       <div className="flex items-center justify-between gap-1 w-full">
-                        <span className={`text-[11.5px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
-                          {formatCompactRial(mode.valueIrr, currencyUnit)}
-                        </span>
+                        <AnimatedMoney
+                          value={mode.valueIrr}
+                          formatter={(val) => formatCompactRial(val, currencyUnit)}
+                          className={`text-[11.5px] font-bold tabular-nums sensitive-money ${mode.tone}`}
+                        />
                         <svg className={`w-10 h-5 shrink-0 ${mode.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
                           <path d={mode.area} fill="currentColor" fillOpacity="0.16" />
                           <path d={mode.path} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -690,7 +826,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
             {/* Card 2: Ledgers & General Accounts Status */}
             {!executiveMode && cardVisibility.ledgers && (
-            <article className="flex-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+            <article
+              data-flip-id="ledgers"
+              {...cardTiltProps}
+              {...getDragProps('ledgers')}
+              style={{ order: getCardOrder('ledgers') }}
+              className={`bh-tilt-card bh-stagger-2 flex-1 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${getDragClass('ledgers')}`}
+            >
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
               گزارش دفاتر کل و معین
@@ -832,10 +974,19 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       </section>
 
       {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row + Jalali Due-Date Heatmap */}
-      <section className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3`}>
+      <section
+        ref={rightColumnRef}
+        style={{ gap: 'var(--bh-section-gap, 14px)' }}
+        className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between`}
+      >
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
         {!executiveMode && cardVisibility.hubMap && (
-        <div className="bh-open-stage flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
+        <div
+          data-flip-id="hubMap"
+          {...getDragProps('hubMap')}
+          style={{ order: getCardOrder('hubMap') }}
+          className={`bh-open-stage flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none ${getDragClass('hubMap')}`}
+        >
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
             className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
@@ -922,7 +1073,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     closeOutsideRef={{ current: hotspotRefs.current[spot.id] }}
                     onClose={() => setActiveHotspotId(null)}
                     ariaLabel={spot.label}
-                    className="top-full w-64 max-w-[calc(100vw-1.5rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-50"
+                    className="w-64 max-w-[calc(100vw-1rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-50"
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -957,9 +1108,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Bottom 3-Card Core Accounting Row */}
         {cardVisibility.liquidity && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <div
+          data-flip-id="liquidity"
+          {...getDragProps('liquidity')}
+          style={{ order: getCardOrder('liquidity'), gap: 'var(--bh-section-gap, 14px)' }}
+          className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 ${getDragClass('liquidity')}`}
+        >
           {/* Card 3: Financial Summary & Trial Balance */}
-          <article className="bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article {...cardTiltProps} className="bh-tilt-card bh-stagger-3 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 نمای کلی مالی و تراز
@@ -1002,23 +1158,39 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   {activeLiquidityDay.day}: {formatCompactRial(activeLiquidityDay.amountIrr, currencyUnit)}
                 </span>
               </div>
-              <div className="grid grid-cols-7 gap-1 items-end h-9">
+              <div
+                className="grid grid-cols-7 gap-1 items-end h-10 touch-pan-y select-none"
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const rel = (rect.right - e.clientX) / rect.width;
+                  const idx = Math.min(6, Math.max(0, Math.floor(rel * 7)));
+                  if (idx !== selectedDayIdx) {
+                    setSelectedDayIdx(idx);
+                    triggerHaptic('light');
+                  }
+                }}
+              >
                 {metrics.liquidity7Days.map((d, idx) => {
                   const active = idx === selectedDayIdx;
                   return (
                     <button
                       key={d.day}
                       type="button"
-                      onClick={() => setSelectedDayIdx(idx)}
+                      onClick={() => {
+                        setSelectedDayIdx(idx);
+                        triggerHaptic('light');
+                      }}
                       onMouseEnter={() => setSelectedDayIdx(idx)}
-                      className="flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer"
+                      className={`relative flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer rounded-md transition-colors ${
+                        active ? 'bg-light-primary/10 dark:bg-dark-primary/12' : ''
+                      }`}
                     >
                       <span
-                        className={`w-full rounded-sm transition-colors ${d.heightClass} ${
-                          active ? 'bg-light-primary dark:bg-dark-primary' : d.tone
+                        className={`w-full rounded-sm transition-all duration-150 ${d.heightClass} ${
+                          active ? 'bg-light-primary dark:bg-dark-primary scale-x-105 shadow-sm' : d.tone
                         }`}
                       />
-                      <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <span className={`text-[10.5px] ${active ? 'font-bold text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>
                         {d.short}
                       </span>
                     </button>
@@ -1030,21 +1202,25 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2 flex flex-col gap-1 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بدهکار کل</span>
-                <span className="font-bold bh-money sensitive-money">
-                  {formatMoney(metrics.totalTrialDebitIrr, currencyUnit)}
-                </span>
+                <AnimatedMoney
+                  value={metrics.totalTrialDebitIrr}
+                  formatter={(v) => formatMoney(v, currencyUnit)}
+                  className="font-bold bh-money sensitive-money"
+                />
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بستانکار کل</span>
-                <span className="font-bold bh-money sensitive-money">
-                  {formatMoney(metrics.totalTrialCreditIrr, currencyUnit)}
-                </span>
+                <AnimatedMoney
+                  value={metrics.totalTrialCreditIrr}
+                  formatter={(v) => formatMoney(v, currencyUnit)}
+                  className="font-bold bh-money sensitive-money"
+                />
               </div>
             </div>
           </article>
 
           {/* Card 4: Chart of Accounts Matrix */}
-          <article className="bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article {...cardTiltProps} className="bh-tilt-card bh-stagger-4 bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/42 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 ماتریس کدینگ حساب‌ها
@@ -1095,7 +1271,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </article>
 
           {/* Card 5: Journal & Ledger Debit/Credit Chart */}
-          <article className="md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article {...cardTiltProps} className="bh-tilt-card md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/32 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 گردش اسناد و دفاتر (۶ ماهه)
@@ -1109,28 +1285,75 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   <span className="w-2 h-2 rounded-sm bg-warning inline-block" />
                   بستانکار
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setExpandedCard('turnover')}
+                  title="نمای تمرکز بزرگ‌نمایی"
+                  aria-label="بزرگ‌نمایی نمودار گردش ۶ ماهه"
+                  className="w-7 h-7 rounded-lg inline-flex items-center justify-center hover:bg-light-surface-container text-light-on-surface-variant hover:text-light-primary cursor-pointer"
+                >
+                  <Icon name="open_in_full" className="w-[14px] h-[14px]" aria-hidden="true" />
+                </button>
               </div>
             </header>
 
-            <div className="grid grid-cols-6 gap-1.5 items-end h-24 pt-1 flex-1">
-              {metrics.sixMonthTurnover.map((pt) => {
+            {selectedTurnoverIdx !== null && metrics.sixMonthTurnover[selectedTurnoverIdx] && (
+              <div className="bh-scrub-pop flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 border border-light-outline-variant/70 text-[10.5px] tabular-nums">
+                <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
+                  {metrics.sixMonthTurnover[selectedTurnoverIdx].month}
+                </span>
+                <span className="text-light-tertiary dark:text-dark-tertiary font-semibold sensitive-money">
+                  بدهکار: {toPersianDigits(metrics.sixMonthTurnover[selectedTurnoverIdx].debitM)}M
+                </span>
+                <span className="text-warning font-semibold sensitive-money">
+                  بستانکار: {toPersianDigits(metrics.sixMonthTurnover[selectedTurnoverIdx].creditM)}M
+                </span>
+              </div>
+            )}
+
+            <div
+              className="grid grid-cols-6 gap-1.5 items-end h-24 pt-1 flex-1 touch-pan-y select-none"
+              onPointerLeave={() => setSelectedTurnoverIdx(null)}
+              onPointerMove={(e) => {
+                const count = metrics.sixMonthTurnover.length;
+                if (count === 0) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const rel = (rect.right - e.clientX) / rect.width;
+                const idx = Math.min(count - 1, Math.max(0, Math.floor(rel * count)));
+                if (idx !== selectedTurnoverIdx) {
+                  setSelectedTurnoverIdx(idx);
+                  triggerHaptic('light');
+                }
+              }}
+            >
+              {metrics.sixMonthTurnover.map((pt, idx) => {
                 const debPct = Math.max(8, Math.round((pt.debitM / maxTurnoverM) * 100));
                 const credPct = Math.max(8, Math.round((pt.creditM / maxTurnoverM) * 100));
+                const active = selectedTurnoverIdx === idx;
                 return (
-                  <div key={pt.month} className="flex flex-col items-center justify-end gap-1 h-full">
+                  <div
+                    key={pt.month}
+                    onClick={() => {
+                      setSelectedTurnoverIdx(idx);
+                      triggerHaptic('light');
+                    }}
+                    className={`flex flex-col items-center justify-end gap-1 h-full rounded-lg px-0.5 cursor-pointer transition-colors ${
+                      active ? 'bg-light-primary/10 dark:bg-dark-primary/12' : ''
+                    }`}
+                  >
                     <div className="flex items-end gap-0.5 flex-1 w-full justify-center min-h-0">
                       <span
-                        className="w-2 rounded-t-sm bg-light-tertiary dark:bg-dark-tertiary"
+                        className={`w-2 rounded-t-sm bg-light-tertiary dark:bg-dark-tertiary transition-all ${active ? 'scale-x-125 shadow-sm' : ''}`}
                         style={{ height: `${debPct}%` }}
                         title={`بدهکار: ${toPersianDigits(pt.debitM)}M`}
                       />
                       <span
-                        className="w-2 rounded-t-sm bg-warning"
+                        className={`w-2 rounded-t-sm bg-warning transition-all ${active ? 'scale-x-125 shadow-sm' : ''}`}
                         style={{ height: `${credPct}%` }}
                         title={`بستانکار: ${toPersianDigits(pt.creditM)}M`}
                       />
                     </div>
-                    <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                    <span className={`text-[11px] shrink-0 ${active ? 'font-bold text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>
                       {pt.month}
                     </span>
                   </div>
@@ -1143,14 +1366,20 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Interactive Jalali Receivable / Payable Due-Date Heatmap */}
         {!executiveMode && cardVisibility.calendar && (
-        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+        <article
+          data-flip-id="calendar"
+          {...cardTiltProps}
+          {...getDragProps('calendar')}
+          style={{ order: getCardOrder('calendar') }}
+          className={`bh-tilt-card bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${getDragClass('calendar')}`}
+        >
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 تقویم گرمایی سررسیدهای جلالی — {metrics.dueDateHeatmap.monthTitle}
               </h2>
               <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                ورودی دریافتنی ماه: <strong className="text-emerald-700 dark:text-emerald-300 tabular-nums sensitive-money">{formatMoney(metrics.dueDateHeatmap.totalReceivableIrr, currencyUnit)}</strong> · خروجی پرداختنی ماه: <strong className="text-rose-700 dark:text-rose-300 tabular-nums sensitive-money">{formatMoney(metrics.dueDateHeatmap.totalPayableIrr, currencyUnit)}</strong>
+                ورودی دریافتنی ماه: <AnimatedMoney value={metrics.dueDateHeatmap.totalReceivableIrr} formatter={(v) => formatMoney(v, currencyUnit)} className="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums sensitive-money" /> · خروجی پرداختنی ماه: <AnimatedMoney value={metrics.dueDateHeatmap.totalPayableIrr} formatter={(v) => formatMoney(v, currencyUnit)} className="font-bold text-rose-700 dark:text-rose-300 tabular-nums sensitive-money" />
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1295,6 +1524,75 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         )}
       </section>
       </div>
+      {expandedCard && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="نمای بزرگ‌نمایی شده نمودار"
+          onClick={() => setExpandedCard(null)}
+          className="no-print fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-3xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-5 shadow-2xl bh-dialog-pop space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant/70 pb-2.5">
+              <h3 className="font-title text-[16px] font-bold">
+                {expandedCard === 'turnover'
+                  ? 'تحلیل بزرگ‌نمایی گردش اسناد (۶ ماهه)'
+                  : `نمای تفصیلی تقویم سررسیدها — ${metrics.dueDateHeatmap.monthTitle}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setExpandedCard(null)}
+                aria-label="بستن نمای بزرگ‌نمایی"
+                className="w-9 h-9 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer"
+              >
+                <Icon name="close_fullscreen" className="w-[18px] h-[18px]" aria-hidden="true" />
+              </button>
+            </div>
+
+            {expandedCard === 'turnover' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-6 gap-3 items-end h-56 pt-2">
+                  {metrics.sixMonthTurnover.map((pt) => {
+                    const debPct = Math.max(8, Math.round((pt.debitM / maxTurnoverM) * 100));
+                    const credPct = Math.max(8, Math.round((pt.creditM / maxTurnoverM) * 100));
+                    return (
+                      <div key={pt.month} className="flex flex-col items-center justify-end gap-2 h-full">
+                        <div className="text-[10px] font-semibold tabular-nums text-light-on-surface-variant">
+                          {toPersianDigits(pt.debitM)}M
+                        </div>
+                        <div className="flex items-end gap-1.5 flex-1 w-full justify-center min-h-0">
+                          <span
+                            className="w-5 rounded-t-md bg-light-tertiary dark:bg-dark-tertiary"
+                            style={{ height: `${debPct}%` }}
+                          />
+                          <span
+                            className="w-5 rounded-t-md bg-warning"
+                            style={{ height: `${credPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[12px] font-bold">{pt.month}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-center gap-4 text-[12px]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm bg-light-tertiary dark:bg-dark-tertiary inline-block" />
+                    بدهکار
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm bg-warning inline-block" />
+                    بستانکار
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

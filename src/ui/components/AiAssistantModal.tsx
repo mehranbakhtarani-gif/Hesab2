@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon';
+import { useIcePointerProps } from './MotionPrimitives';
 import { computeLiveTrialBalance } from '../../core/domain/accountingCore';
 import {
   formatMoney,
@@ -15,6 +16,13 @@ import {
   runLocalCopilotQuery,
   type VoiceParsedDraft,
 } from '../../core/services/enterpriseEngines';
+import {
+  getAdaptiveStarterPrompts,
+  getBehaviorProfile,
+  getProficiencySummary,
+  recordUserBehaviorEvent,
+  type AiBehaviorProfile,
+} from '../../core/services/aiBehaviorCoach';
 import type {
   ChequeItem,
   CurrencyRate,
@@ -104,12 +112,12 @@ const WELCOME_MESSAGE: ChatMessage = {
 };
 
 const STARTER_PROMPTS = [
-  'چک‌آپ جامع ۱۶ بخش بیلیون حساب',
-  'وضعیت موجودی انبار و کالاهای زیر نقطه سفارش',
+  'استودیوی شخصی‌سازی را باز کن',
+  'کارت تقویم را بیاور بالای داشبورد',
   'تم شیشه‌ای اورا فعال کن',
-  'واحد پول را تومان کن',
+  'منوی کناری را فعال کن و انیمیشن‌ها را ملایم کن',
+  'چک‌آپ جامع ۱۶ بخش بیلیون حساب',
   'خلاصه فروش، سود و نقدینگی',
-  'پایگاه داده را تست و همگام‌سازی کن',
 ];
 
 const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
@@ -180,6 +188,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<AiTab>('chat');
+  const chatIceProps = useIcePointerProps();
   const [engine, setEngine] = useState<AiEngine>('local_slm');
   const [isExpanded, setIsExpanded] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -192,13 +201,16 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [debtorReminders, setDebtorReminders] = useState<string[]>([]);
 
-  // Optional inline photo attached inside Chat composer
+  // Optional inline photo / data file attached inside Chat composer
   const [chatAttachedImageUrl, setChatAttachedImageUrl] = useState('');
   const [chatAttachedMime, setChatAttachedMime] = useState('image/jpeg');
+  const [chatAttachedFileName, setChatAttachedFileName] = useState('');
+  const [chatAttachedTextContent, setChatAttachedTextContent] = useState('');
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const chatImageInputRef = useRef<HTMLInputElement>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
 
   // Permissions & conversational speech recognition + TTS state
   const [micPermission, setMicPermission] = useState<MediaPermissionState>('unknown');
@@ -304,11 +316,25 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     };
   }, [open]);
 
-  // Auto-scroll chat feed to newest message
+  const [behaviorProfile, setBehaviorProfile] = useState<AiBehaviorProfile>(() =>
+    getBehaviorProfile()
+  );
+
+  useEffect(() => {
+    if (open) {
+      setBehaviorProfile(getBehaviorProfile());
+    }
+  }, [open]);
+
+  // Keep welcome screen anchored at top; only auto-scroll during active conversation
   useEffect(() => {
     if (!open || isMinimized || activeTab !== 'chat') return;
     const el = chatScrollRef.current;
     if (!el) return;
+    if (messages.length <= 1 && !loadingChat && debtorReminders.length === 0) {
+      el.scrollTop = 0;
+      return;
+    }
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [messages, loadingChat, debtorReminders, open, isMinimized, activeTab]);
 
@@ -382,8 +408,38 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, launchContext]);
 
-  const activeStarterPrompts =
-    CONTEXT_STARTER_PROMPTS[launchContext?.context ?? 'overview'] ?? STARTER_PROMPTS;
+  const proficiencySummary = useMemo(
+    () => getProficiencySummary(behaviorProfile),
+    [behaviorProfile]
+  );
+
+  const adaptiveSignals = useMemo(() => {
+    const draftJournalsCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
+    const overdueInvoicesCount = invoices.filter(
+      (i) => i.daysOverdue > 0 && i.creditAmount > 0 && i.status !== 'ابطال‌شده'
+    ).length;
+    const lowStockCount = inventory.filter((it) => it.qtyOnHand <= it.reorderPoint).length;
+    const fxInvoicesCount = invoices.filter(
+      (i) => i.currencyCode !== 'IRR' && i.status !== 'ابطال‌شده'
+    ).length;
+    return {
+      draftJournalsCount,
+      overdueInvoicesCount,
+      lowStockCount,
+      fxInvoicesCount,
+    };
+  }, [journals, invoices, inventory]);
+
+  const activeStarterPrompts = useMemo(() => {
+    const base =
+      CONTEXT_STARTER_PROMPTS[launchContext?.context ?? 'overview'] ?? STARTER_PROMPTS;
+    return getAdaptiveStarterPrompts(
+      launchContext?.context ?? 'overview',
+      base,
+      adaptiveSignals,
+      behaviorProfile
+    );
+  }, [launchContext?.context, adaptiveSignals, behaviorProfile]);
 
   if (!open) return null;
 
@@ -474,7 +530,14 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const handleChatImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setChatError('حجم تصویر پیوست‌شده نباید از ۵ مگابایت بیشتر باشد.');
+      e.target.value = '';
+      return;
+    }
     setChatAttachedMime(file.type || 'image/jpeg');
+    setChatAttachedFileName(file.name);
+    setChatAttachedTextContent('');
     setChatError(null);
     const reader = new FileReader();
     reader.onload = () => {
@@ -486,29 +549,77 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     e.target.value = '';
   };
 
+  const handleChatFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setChatError('حجم فایل پیوست‌شده نباید از ۵ مگابایت بیشتر باشد.');
+      e.target.value = '';
+      return;
+    }
+    setChatError(null);
+    if (file.type.startsWith('image/')) {
+      setChatAttachedMime(file.type);
+      setChatAttachedFileName(file.name);
+      setChatAttachedTextContent('');
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') setChatAttachedImageUrl(reader.result);
+      };
+      reader.readAsDataURL(file);
+    } else {
+      setChatAttachedMime(file.type || 'text/plain');
+      setChatAttachedFileName(file.name);
+      setChatAttachedImageUrl('');
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setChatAttachedTextContent(reader.result.slice(0, 60000));
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+    e.target.value = '';
+  };
+
+  const clearChatAttachment = () => {
+    setChatAttachedImageUrl('');
+    setChatAttachedFileName('');
+    setChatAttachedTextContent('');
+  };
+
   const handleSendChat = async (customText?: string) => {
     const rawText = (customText ?? promptInput).trim();
     const attachedImg = customText ? '' : chatAttachedImageUrl;
+    const attachedText = customText ? '' : chatAttachedTextContent;
+    const attachedName = customText ? '' : chatAttachedFileName;
     const attachedMime = chatAttachedMime;
-    if ((!rawText && !attachedImg) || loadingChat) return;
+    const hasAnyAttachment = Boolean(attachedImg || attachedText);
+    if ((!rawText && !hasAnyAttachment) || loadingChat) return;
 
-    const q = rawText || 'تصویر فاکتور یا رسید را اسکن و استخراج کن';
+    const q =
+      rawText ||
+      (attachedImg
+        ? 'تصویر پیوست‌شده را تحلیل کن و اگر فاکتور است استخراج کن یا اگر ظاهر/چیدمان است پیشنهاد و اعمال کن'
+        : `فایل «${attachedName || 'پیوست'}» را تحلیل کن و بهترین خروجی یا اقدام را پیشنهاد بده`);
     setChatError(null);
     setShowSuggestions(false);
+    setBehaviorProfile(recordUserBehaviorEvent('ai_query', q.slice(0, 60)));
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
-      text: q,
+      text: attachedText ? `${q}\n📎 ${attachedName}` : q,
       imagePreviewUrl: attachedImg || undefined,
     };
     setMessages((prev) => [...prev, userMsg]);
     if (!customText) {
       setPromptInput('');
-      setChatAttachedImageUrl('');
+      clearChatAttachment();
     }
 
-    // If user attached an image directly in Gemini chat bar, analyze via Gemini Vision OCR
-    if (attachedImg) {
+    // Only route pure explicit invoice-scan image requests to Vision OCR; otherwise let Gemini Copilot analyze & autonomously run UI commands or suggestions
+    const wantsStrictOcr = attachedImg && /(اسکن فاکتور|استخراج فاکتور|ocr)/i.test(rawText);
+    if (wantsStrictOcr) {
       setLoadingChat(true);
       try {
         const resp = await fetch('/api/ai/vision-scan', {
@@ -607,6 +718,16 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             role: m.role === 'user' ? 'user' : 'model',
             text: m.text,
           })),
+          ...(hasAnyAttachment
+            ? {
+                attachment: {
+                  name: attachedName || 'attachment',
+                  mimeType: attachedMime,
+                  ...(attachedImg ? { dataBase64: attachedImg } : {}),
+                  ...(attachedText ? { textContent: attachedText } : {}),
+                },
+              }
+            : {}),
         }),
       });
       const data = (await resp.json()) as {
@@ -615,10 +736,25 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         model?: string;
         reply?: string;
         suggestedActions?: ChatMessage['actions'];
+        uiCommands?: AiAppCommand[];
       };
       if (!resp.ok || !data.ok) {
         setChatError(data.error || 'خطا در ارتباط با هوش مصنوعی Gemini.');
         return;
+      }
+      let remoteApplied: string[] = [];
+      if (
+        Array.isArray(data.uiCommands) &&
+        data.uiCommands.length > 0 &&
+        onExecuteAiCommand
+      ) {
+        const inlineTypes = new Set(inlineCommands.map((c) => c.type));
+        const freshRemote = data.uiCommands.filter(
+          (c) => c && typeof c === 'object' && typeof c.type === 'string' && !inlineTypes.has(c.type)
+        );
+        if (freshRemote.length > 0) {
+          remoteApplied = await onExecuteAiCommand(freshRemote);
+        }
       }
       const replyText = data.reply || '';
       setMessages((prev) => [
@@ -628,7 +764,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           role: 'assistant',
           engineLabel: `Gemini (${data.model || 'gemini-4-hydrogen'})`,
           text: replyText,
-          appliedLabels: inlineApplied,
+          appliedLabels: [...inlineApplied, ...remoteApplied],
           actions: Array.isArray(data.suggestedActions) ? data.suggestedActions : [],
         },
       ]);
@@ -965,12 +1101,18 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   ];
 
   const hasConversation = messages.length > 1;
+  const headerEngineTitle =
+    engine === 'online_gemini'
+      ? 'Gemini 4'
+      : ensembleEnabled
+      ? 'موتور ترکیبی آفلاین'
+      : selectedModel?.name || 'مدل بومی آفلاین';
   const engineSubtitle =
     engine === 'local_slm'
       ? ensembleEnabled
-        ? `آفلاین · ترکیب ${toPersianDigits(activeModels.length)} مدل`
-        : `آفلاین · ${selectedModel?.name.split(' ')[0] ?? 'بومی'}`
-      : 'آنلاین · Gemini 4';
+        ? `آفلاین · ترکیب ${toPersianDigits(activeModels.length)} مدل بومی`
+        : `آفلاین · ${selectedModel?.provider ?? 'موتور بومی'}`
+      : 'آنلاین · هوش مصنوعی ابری';
 
   // Minimized sleek bar on desktop
   if (isMinimized) {
@@ -1056,8 +1198,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h2 className="text-[15px] font-bold bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-tight">
-                  Gemini
+                <h2 className="text-[14.5px] font-bold bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-tight truncate max-w-[175px] sm:max-w-[230px]">
+                  {headerEngineTitle}
                 </h2>
                 <button
                   type="button"
@@ -1307,10 +1449,26 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     </button>
                   </div>
 
+                  {/* Adaptive Learning Memory Strip */}
+                  <div className="px-3 py-2 rounded-2xl border border-indigo-500/20 bg-indigo-500/[0.06] dark:bg-indigo-500/[0.09] flex items-start gap-2 text-start">
+                    <Icon name="psychology" className="w-4 h-4 text-indigo-600 dark:text-indigo-300 mt-0.5 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                        <span>حافظه تطبیقی دستیار</span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/85 text-light-on-surface dark:text-dark-on-surface">
+                          {proficiencySummary.levelLabel}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                        {proficiencySummary.insightText}
+                      </p>
+                    </div>
+                  </div>
+
                   {/* Gemini Suggestion Prompt Cards */}
                   <div className="space-y-2">
                     <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant px-0.5">
-                      پیشنهادهای آماده
+                      پیشنهادهای هوشمند متناسب با کار شما
                     </div>
                     <div className={`grid gap-2 ${isExpanded ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
                       {activeStarterPrompts.map((sp) => (
@@ -1530,26 +1688,36 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             )}
 
-            {/* Inline Photo Attachment Preview */}
-            {chatAttachedImageUrl && (
+            {/* Inline Photo or File Attachment Preview */}
+            {(chatAttachedImageUrl || chatAttachedTextContent) && (
               <div className="mx-3.5 mb-1.5 flex items-center justify-between gap-2 p-2 rounded-2xl bg-indigo-500/[0.1] backdrop-blur-md border border-indigo-500/30 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <img
-                    src={chatAttachedImageUrl}
-                    alt="پیوست فاکتور"
-                    className="w-10 h-10 rounded-xl object-cover border border-indigo-500/35 shrink-0"
-                  />
+                  {chatAttachedImageUrl ? (
+                    <img
+                      src={chatAttachedImageUrl}
+                      alt="پیوست تصویر"
+                      className="w-10 h-10 rounded-xl object-cover border border-indigo-500/35 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-indigo-500/18 border border-indigo-500/35 flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-300">
+                      <Icon name="description" className="w-5 h-5" />
+                    </div>
+                  )}
                   <div className="min-w-0">
-                    <div className="text-[11.5px] font-bold truncate">تصویر آماده اسکن</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant truncate">
-                      دکمه ارسال را بزنید تا اطلاعات فاکتور استخراج شود
+                    <div className="text-[11.5px] font-bold truncate">
+                      {chatAttachedFileName || (chatAttachedImageUrl ? 'تصویر آماده تحلیل هوشمند' : 'فایل آماده تحلیل')}
+                    </div>
+                    <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      {chatAttachedImageUrl
+                        ? 'دستیار تصویر را تحلیل می‌کند و می‌تواند فرمان‌های ظاهری یا مالی اجرا کند'
+                        : 'محتوای فایل (CSV/JSON/TXT) همراه پرسش به هوش مصنوعی ارسال می‌شود'}
                     </div>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setChatAttachedImageUrl('')}
-                  aria-label="حذف تصویر پیوست"
+                  onClick={clearChatAttachment}
+                  aria-label="حذف فایل یا تصویر پیوست"
                   className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-rose-500/15 text-rose-600 cursor-pointer shrink-0"
                 >
                   <Icon name="close" className="w-[14px] h-[14px]" />
@@ -1573,12 +1741,32 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 className="hidden"
                 onChange={handleChatImagePick}
               />
-              <div className="flex items-center gap-1.5 p-1.5 rounded-[28px] bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-high/90 backdrop-blur-xl border border-light-outline-variant/90 dark:border-dark-outline-variant/85 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/25 shadow-md shadow-indigo-950/10 transition-all">
+              <input
+                ref={chatFileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,.csv,.json,.txt,.xml,text/csv,text/plain,application/json"
+                className="hidden"
+                onChange={handleChatFilePick}
+              />
+              <div
+                {...chatIceProps}
+                className="bh-ice-composer flex items-center gap-1 p-1.5 rounded-[28px] bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-high/90 backdrop-blur-xl border border-light-outline-variant/90 dark:border-dark-outline-variant/85 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/25 shadow-md shadow-indigo-950/10 transition-all"
+              >
+                <button
+                  type="button"
+                  onClick={() => chatFileInputRef.current?.click()}
+                  aria-label="پیوست فایل یا تصویر"
+                  title="پیوست فایل (CSV / JSON / TXT / XML) یا تصویر"
+                  className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer transition-colors"
+                >
+                  <Icon name="attach_file" className="w-[18px] h-[18px]" />
+                </button>
+
                 <button
                   type="button"
                   onClick={() => chatImageInputRef.current?.click()}
                   aria-label="افزودن عکس فاکتور یا دوربین"
-                  title="عکسبرداری یا بارگذاری تصویر فاکتور"
+                  title="عکسبرداری یا بارگذاری تصویر فاکتور / ظاهر برنامه"
                   className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-indigo-500/12 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer transition-colors"
                 >
                   <Icon name="photo_camera" className="w-[18px] h-[18px]" />
@@ -1615,13 +1803,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   type="text"
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder="از Gemini بپرسید..."
-                  className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/80 dark:placeholder:text-dark-on-surface-variant/80 outline-none"
+                  placeholder={`از ${headerEngineTitle} بپرسید یا دستور تغییر ظاهر بدهید...`}
+                  className="bh-ice-input flex-1 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/80 dark:placeholder:text-dark-on-surface-variant/80 outline-none"
                 />
 
                 <button
                   type="submit"
-                  disabled={loadingChat || (!promptInput.trim() && !chatAttachedImageUrl)}
+                  disabled={loadingChat || (!promptInput.trim() && !chatAttachedImageUrl && !chatAttachedTextContent)}
                   aria-label="ارسال پیام"
                   title="ارسال پیام"
                   className="w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white inline-flex items-center justify-center shrink-0 disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-all active:scale-95 shadow-sm"

@@ -339,7 +339,7 @@ export const FinancialRatioBadge: React.FC<{
           closeOutsideRef={badgeRef}
           onClose={() => setOpen(false)}
           ariaLabel={`توضیح ${label}`}
-          className="top-full start-0 w-60 max-w-[calc(100vw-1.5rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
+          className="w-60 max-w-[calc(100vw-1rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
         >
           {formulaHint}
         </ViewportPopover>

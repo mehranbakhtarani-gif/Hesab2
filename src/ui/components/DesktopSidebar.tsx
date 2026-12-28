@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { toPersianDigits, USER_ROLE_LABELS } from '../../core/domain/accountingData';
 import { isTabAllowedForRole, PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../../core/services/enterpriseEngines';
 import { NavTab, UserRole } from '../../core/domain/types';
-import { ViewportPopover } from './ViewportPopover';
+import { loadUiLayoutPrefs, UI_LAYOUT_CHANGED_EVENT } from '../../core/storage/uiLayoutPrefs';
 
 export interface SidebarGroupDef {
   id: string;
@@ -81,14 +81,9 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   pinnedModules,
   onTogglePinModule,
   badges,
-  onQuickNewInvoice,
-  onQuickNewJournal,
-  onQuickReconcile,
-  onQuickCashflow,
 }) => {
   const [hovered, setHovered] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [quickOpen, setQuickOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
     try {
       const saved = window.localStorage.getItem('bh_sidebar_groups');
@@ -99,8 +94,15 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     return getDefaultExpandedGroups(role);
   });
 
+  const [layoutPrefs, setLayoutPrefs] = useState(() => loadUiLayoutPrefs());
+
+  useEffect(() => {
+    const sync = () => setLayoutPrefs(loadUiLayoutPrefs());
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, sync);
+  }, []);
+
   const isExpanded = pinned || hovered;
-  const quickMenuRef = useRef<HTMLDivElement>(null);
   const railTrackRef = useRef<HTMLDivElement>(null);
   const itemBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [pill, setPill] = useState<{ y: number; h: number; visible: boolean }>({
@@ -125,17 +127,6 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     }
   }, [activeTab]);
 
-  useEffect(() => {
-    if (!quickOpen) return;
-    const onDoc = (e: MouseEvent) => {
-      if (quickMenuRef.current && !quickMenuRef.current.contains(e.target as Node)) {
-        setQuickOpen(false);
-      }
-    };
-    document.addEventListener('click', onDoc);
-    return () => document.removeEventListener('click', onDoc);
-  }, [quickOpen]);
-
   const allMeta = useMemo(() => {
     const map = new Map<NavTab, { id: NavTab; label: string; icon: string; desc?: string }>();
     PRIMARY_NAV_ITEMS.forEach((it) => map.set(it.id, { id: it.id, label: it.label, icon: it.icon }));
@@ -146,12 +137,14 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   }, []);
 
   const visibleTabsSet = useMemo(() => {
+    const hiddenSet = new Set(layoutPrefs.hiddenNavTabs);
     const set = new Set<NavTab>();
     allMeta.forEach((_, id) => {
+      if (id !== 'overview' && hiddenSet.has(id)) return;
       if (isTabAllowedForRole(id, role, showAllModules)) set.add(id);
     });
     return set;
-  }, [allMeta, role, showAllModules]);
+  }, [allMeta, role, showAllModules, layoutPrefs.hiddenNavTabs]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -206,103 +199,40 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   return (
     <div
+      style={pinned ? { width: `${layoutPrefs.navWidthPx}px` } : undefined}
       className={`hidden lg:block lg:self-stretch shrink-0 no-print relative transition-[width] duration-250 ease-out ${
-        quickOpen || (!pinned && hovered) ? 'z-[45]' : 'z-30'
-      } ${pinned ? 'w-[248px]' : 'w-[60px]'}`}
+        !pinned && hovered ? 'z-[45]' : 'z-30'
+      } ${pinned ? '' : 'w-[60px]'}`}
     >
       <aside
         aria-label="نوار کشویی ماژول‌های بیلیون حساب"
+        style={{
+          ...(isExpanded ? { width: `${layoutPrefs.navWidthPx}px` } : {}),
+          top: 'calc(var(--bh-header-height, 56px) + var(--bh-header-top-gap, 0px) + var(--bh-header-bottom-gap, 10px) + 6px)',
+          maxHeight:
+            'calc(100vh - var(--bh-header-height, 56px) - var(--bh-header-top-gap, 0px) - var(--bh-header-bottom-gap, 10px) - 22px)',
+        }}
         onMouseEnter={() => {
           if (!pinned) setHovered(true);
         }}
         onMouseLeave={() => {
           if (!pinned) {
             setHovered(false);
-            setQuickOpen(false);
           }
         }}
-        className={`sticky top-[78px] my-1 flex flex-col gap-2 rounded-2xl border border-white/60 dark:border-dark-outline-variant/55 glass-bento max-h-[calc(100vh-5.75rem)] transition-[width,background-color,box-shadow] duration-250 ease-out ${
+        className={`sticky my-1 flex flex-col gap-2 rounded-2xl border border-white/60 dark:border-dark-outline-variant/55 glass-bento transition-[width,background-color,box-shadow] duration-250 ease-out ${
           !pinned && hovered
             ? 'bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 shadow-2xl ring-1 ring-light-primary/15'
             : 'bg-light-surface-container-lowest/28 dark:bg-dark-surface-container-lowest/28 shadow-lg'
-        } ${isExpanded ? 'w-[248px] p-2.5' : 'w-[60px] p-1.5'}`}
+        } ${isExpanded ? 'p-2.5' : 'w-[60px] p-1.5'}`}
       >
-        {/* Top Row: Quick Create Action + Pin Toggle */}
-        <div className={`flex items-center gap-1.5 ${isExpanded ? 'justify-between' : 'flex-col'}`}>
-          <div className={`relative ${isExpanded ? 'flex-1 min-w-0' : ''}`} ref={quickMenuRef}>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setQuickOpen((v) => !v);
-              }}
-              title="ثبت سریع سند یا فاکتور"
-              aria-expanded={quickOpen}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl bg-light-primary text-white font-bold text-[12px] shadow-md hover:opacity-95 cursor-pointer transition-all ${
-                isExpanded ? 'w-full h-9 px-3' : 'w-10 h-10'
-              }`}
-            >
-              <Icon name="add" className="w-[18px] h-[18px]" aria-hidden="true" />
-              {isExpanded && <span className="truncate">ثبت سریع</span>}
-            </button>
-
-            {quickOpen && (
-              <ViewportPopover
-                preferredAlign="start"
-                onClose={() => setQuickOpen(false)}
-                ariaLabel="ثبت سریع سند یا فاکتور"
-                className="top-full start-0 w-52 max-w-[calc(100vw-1.5rem)] rounded-xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 z-[60] flex flex-col gap-0.5 text-[11.5px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickOpen(false);
-                    onQuickNewInvoice();
-                  }}
-                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-right cursor-pointer"
-                >
-                  <Icon name="receipt_long" className="w-[16px] h-[16px] text-light-primary" />
-                  <span>فاکتور فروش جدید</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickOpen(false);
-                    onQuickNewJournal();
-                  }}
-                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-right cursor-pointer"
-                >
-                  <Icon name="edit_note" className="w-[16px] h-[16px] text-light-tertiary" />
-                  <span>سند روزنامه جدید</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickOpen(false);
-                    onQuickReconcile();
-                  }}
-                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-right cursor-pointer"
-                >
-                  <Icon name="compare_arrows" className="w-[16px] h-[16px] text-emerald-600" />
-                  <span>تطبیق بانکی فوری</span>
-                </button>
-                {onQuickCashflow && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickOpen(false);
-                      onQuickCashflow();
-                    }}
-                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-right cursor-pointer"
-                  >
-                    <Icon name="payments" className="w-[16px] h-[16px] text-amber-600" />
-                    <span>دریافت / پرداخت و هزینه ساده</span>
-                  </button>
-                )}
-              </ViewportPopover>
-            )}
-          </div>
-
+        {/* Top Row: Pin Toggle */}
+        <div className={`flex items-center gap-1.5 ${isExpanded ? 'justify-between' : 'justify-center'}`}>
+          {isExpanded && (
+            <span className="text-[11.5px] font-bold text-light-on-surface-variant px-1.5 truncate">
+              بخش‌های سامانه
+            </span>
+          )}
           <button
             type="button"
             onClick={onTogglePinned}
@@ -378,7 +308,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                             : 'text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low/80 dark:hover:bg-dark-surface-container/70'
                         }`}
                       >
-                        <Icon name={meta.icon} className="w-[16px] h-[16px] shrink-0" aria-hidden="true" />
+                        <Icon name={layoutPrefs.navTabIcons?.[id] || meta.icon} className="w-[16px] h-[16px] shrink-0" aria-hidden="true" />
                         <span className="truncate flex-1 text-right">{meta.label}</span>
                         {badge > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary text-[10.5px] font-bold tabular-nums shrink-0">
@@ -470,7 +400,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                               }`}
                             >
-                              <Icon name={meta.icon} className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                              <Icon name={layoutPrefs.navTabIcons?.[id] || meta.icon} className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
                               {isExpanded && (
                                 <>
                                   <span className="truncate flex-1 text-right">{meta.label}</span>

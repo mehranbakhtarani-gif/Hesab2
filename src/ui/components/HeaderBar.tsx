@@ -7,6 +7,15 @@ import { ViewportPopover } from './ViewportPopover';
 import { useSyncEngine } from '../../hooks/useSyncEngine';
 import { getSyncDeviceInfo, SYNC_DEVICES } from '../../core/sync/types';
 import { EncryptedBackupMeta, getLastEncryptedBackupMeta } from '../../core/storage/localStorage';
+import { PWAInstallButton } from './PWAInstallButton';
+import { HeaderMobileDock } from './header/HeaderMobileDock';
+import { SmartHoverCoach } from './SmartHoverCoach';
+import {
+  applyMotionLevelAttribute,
+  loadUiLayoutPrefs,
+  UI_LAYOUT_CHANGED_EVENT,
+  type UiLayoutPreferences,
+} from '../../core/storage/uiLayoutPrefs';
 
 interface HeaderBarProps {
   activeTab: NavTab;
@@ -59,6 +68,10 @@ interface HeaderBarProps {
   onChangeFontScale?: (s: 'sm' | 'md' | 'lg') => void;
   highContrast?: boolean;
   onToggleHighContrast?: () => void;
+  cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error';
+  cloudConflictCount?: number;
+  onOpenCloudSync?: () => void;
+  onOpenCustomizeStudio?: () => void;
 }
 
 const THEME_LABELS: Record<ThemeMode, string> = {
@@ -124,6 +137,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onChangeFontScale,
   highContrast = false,
   onToggleHighContrast,
+  cloudSyncStatus = 'idle',
+  cloudConflictCount = 0,
+  onOpenCloudSync,
+  onOpenCustomizeStudio,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
@@ -158,6 +175,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     const onEncryptedUpdated = () => setEncryptedBackupMeta(getLastEncryptedBackupMeta());
     window.addEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
     return () => window.removeEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
+  }, []);
+
+  const [uiLayout, setUiLayout] = useState<UiLayoutPreferences>(() => {
+    const prefs = loadUiLayoutPrefs();
+    applyMotionLevelAttribute(prefs.motionLevel);
+    return prefs;
+  });
+  useEffect(() => {
+    const syncLayout = () => {
+      const prefs = loadUiLayoutPrefs();
+      applyMotionLevelAttribute(prefs.motionLevel);
+      setUiLayout(prefs);
+    };
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, syncLayout);
+    return () => window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, syncLayout);
+  }, []);
+
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setIsHeaderScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   useEffect(() => {
@@ -244,20 +284,47 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const visiblePrimaryNav = PRIMARY_NAV_ITEMS.filter((tab) =>
-    isTabAllowedForRole(tab.id, role, showAllModules)
+  const orderedPrimarySource = uiLayout.navOrder
+    .map((id) => PRIMARY_NAV_ITEMS.find((t) => t.id === id))
+    .filter((t): t is (typeof PRIMARY_NAV_ITEMS)[number] => Boolean(t));
+  for (const item of PRIMARY_NAV_ITEMS) {
+    if (!orderedPrimarySource.some((x) => x.id === item.id)) {
+      orderedPrimarySource.push(item);
+    }
+  }
+  const resolveTabIcon = useCallback(
+    (tabId: NavTab | 'settings', fallbackIcon: string) =>
+      tabId !== 'settings' && uiLayout.navTabIcons?.[tabId] ? uiLayout.navTabIcons[tabId]! : fallbackIcon,
+    [uiLayout.navTabIcons]
   );
+  const visiblePrimaryNav = orderedPrimarySource
+    .filter(
+      (tab) =>
+        isTabAllowedForRole(tab.id, role, showAllModules) &&
+        (tab.id === 'overview' || !uiLayout.hiddenNavTabs.includes(tab.id))
+    )
+    .map((tab) => ({ ...tab, icon: resolveTabIcon(tab.id, tab.icon) }));
   const visibleSecondaryNav = SECONDARY_NAV_ITEMS.filter((item) =>
     isTabAllowedForRole(item.id, role, showAllModules)
-  );
+  ).map((item) => ({ ...item, icon: resolveTabIcon(item.id, item.icon) }));
   const isSecondaryActive = visibleSecondaryNav.some((s) => s.id === activeTab);
-  const MOBILE_CORE_TABS: NavTab[] = ['overview', 'invoices', 'inventory', 'ledger'];
-  const visibleMobileDockNav = isMobileViewport
-    ? visiblePrimaryNav.filter((tab) => MOBILE_CORE_TABS.includes(tab.id))
-    : visiblePrimaryNav;
-  const overflowMobilePrimaryNav = isMobileViewport
-    ? visiblePrimaryNav.filter((tab) => !MOBILE_CORE_TABS.includes(tab.id))
-    : [];
+  const MOBILE_CORE_TABS: NavTab[] = uiLayout.mobileDockTabs;
+  const visibleMobileDockNav = (isMobileViewport
+    ? orderedPrimarySource.filter(
+        (tab) =>
+          isTabAllowedForRole(tab.id, role, showAllModules) &&
+          MOBILE_CORE_TABS.includes(tab.id)
+      )
+    : visiblePrimaryNav
+  ).map((tab) => ({ ...tab, icon: resolveTabIcon(tab.id, tab.icon) }));
+  const overflowMobilePrimaryNav = (isMobileViewport
+    ? orderedPrimarySource.filter(
+        (tab) =>
+          isTabAllowedForRole(tab.id, role, showAllModules) &&
+          !MOBILE_CORE_TABS.includes(tab.id)
+      )
+    : []
+  ).map((tab) => ({ ...tab, icon: resolveTabIcon(tab.id, tab.icon) }));
   const isMobileMoreActive =
     isSecondaryActive || overflowMobilePrimaryNav.some((tab) => tab.id === activeTab);
   const showClock = topBarPrefs?.showClock !== false;
@@ -349,7 +416,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
     };
-  }, [measureSlidingPills, visiblePrimaryNav.length, compactHeaderNav, navLayoutMode, fullWidthMode, fontScale, isMobileViewport]);
+  }, [
+    measureSlidingPills,
+    visiblePrimaryNav.length,
+    compactHeaderNav,
+    navLayoutMode,
+    fullWidthMode,
+    fontScale,
+    isMobileViewport,
+    uiLayout.navItemGapPx,
+    uiLayout.navSize,
+    uiLayout.headerHeightPx,
+  ]);
 
   useEffect(() => {
     const onResize = () => measureSlidingPills();
@@ -374,9 +452,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   return (
     <>
     <header
-      className="sticky top-0 z-[55] w-full no-print bg-light-surface-container-lowest/28 dark:bg-dark-surface-container-lowest/34 backdrop-blur-[10px] border-b border-light-outline-variant/45 dark:border-dark-outline-variant/45"
+      className={`bh-header-shell sticky top-0 z-[55] w-full no-print bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/38 backdrop-blur-[12px] border-b border-light-outline-variant/45 dark:border-dark-outline-variant/45 ${isHeaderScrolled ? 'bh-header-scrolled' : ''}`}
     >
-      <div className={`flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 xl:gap-2.5 px-3 sm:px-4 py-2 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto`}>
+      <div className={`flex flex-nowrap items-center justify-between gap-2 xl:gap-2.5 px-2.5 sm:px-4 py-2 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0`}>
       {/* Brand Mark + Direct Sidebar Toggle (Desktop lg+) */}
       <div className="order-1 flex items-center gap-1.5 shrink-0 min-w-0">
         {onToggleNavLayoutMode && (
@@ -407,27 +485,43 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           type="button"
           onClick={() => onSelectTab('overview')}
           title={companyName}
-          className="flex items-center gap-2 px-2.5 py-1 min-w-0 max-w-[52vw] sm:max-w-[205px] xl:max-w-none rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 shadow-sm cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50"
+          className="flex items-center gap-2 px-2 sm:px-2.5 py-1 min-w-0 max-w-[132px] sm:max-w-[205px] xl:max-w-none rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 shadow-sm cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50"
         >
-          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-light-primary dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0">
-            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M4 17L10 7L14 13L20 5"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path d="M4 20H20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
+          <div
+            className={`w-7 h-7 sm:w-8 sm:h-8 bg-light-primary dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0 transition-all duration-200 ${
+              uiLayout.brandShape === 'square'
+                ? 'rounded-sm'
+                : uiLayout.brandShape === 'rounded'
+                ? 'rounded-xl'
+                : uiLayout.brandShape === 'pill'
+                ? 'rounded-full w-9 sm:w-10'
+                : 'rounded-full'
+            }`}
+          >
+            {uiLayout.brandIconName ? (
+              <Icon name={uiLayout.brandIconName} className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+            ) : (
+              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M4 17L10 7L14 13L20 5"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path d="M4 20H20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            )}
           </div>
           <div className="flex flex-col text-right min-w-0">
             <span className="font-title text-[12.5px] sm:text-[13.5px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
               بیلیون حساب
             </span>
-            <span className="hidden xl:block font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-              سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
-            </span>
+            {uiLayout.showBrandSubtitle && (
+              <span className="hidden xl:block font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
+              </span>
+            )}
           </div>
         </button>
       </div>
@@ -463,7 +557,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
             <div
               onScroll={measureSlidingPills}
-              className="flex items-center gap-0.5 overflow-x-auto no-scrollbar rounded-full px-0.5 min-w-0"
+              style={{ gap: 'var(--bh-nav-gap, 4px)' }}
+              className="flex items-center overflow-x-auto no-scrollbar rounded-full px-0.5 min-w-0"
             >
               {visiblePrimaryNav.map((tab) => {
                 const active = activeTab === tab.id;
@@ -530,26 +625,31 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   gap={10}
                   onClose={() => setMoreModulesOpen(false)}
                   ariaLabel="سایر ماژول‌ها"
-                  className="top-full end-0 w-80 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1.5"
+                  className="w-[336px] max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2.5 z-[110] flex flex-col gap-2"
                 >
-                  <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
-                    <span>{showAllModules ? 'همه ۱۶ ماژول سامانه' : `ماژول‌های مجاز (${USER_ROLE_LABELS[role]})`}</span>
+                  <div className="sticky top-0 z-10 -mx-2.5 -mt-2.5 px-3.5 py-2.5 bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-md flex items-center justify-between gap-2 text-[11px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant shrink-0">
+                    <span className="truncate">{showAllModules ? 'همه ۱۶ ماژول سامانه' : `ماژول‌های مجاز (${USER_ROLE_LABELS[role]})`}</span>
                     {onToggleShowAllModules && (
                       <button
                         type="button"
                         onClick={onToggleShowAllModules}
-                        className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer whitespace-nowrap"
+                        className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {showAllModules ? 'نمای متمرکز نقش' : 'نمایش همه ۱۶ ماژول'}
                       </button>
                     )}
                   </div>
-                  {groups.map((grp) => {
+                  {groups.map((grp, grpIdx) => {
                     const grpItems = visibleSecondaryNav.filter((it) => grp.ids.includes(it.id));
                     if (grpItems.length === 0) return null;
                     return (
-                      <div key={grp.title} className="flex flex-col gap-0.5">
-                        <div className="px-2.5 pt-1 text-[11px] font-bold text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80">
+                      <div
+                        key={grp.title}
+                        className={`flex flex-col gap-1 shrink-0 ${
+                          grpIdx > 0 ? 'pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60' : ''
+                        }`}
+                      >
+                        <div className="px-2 py-0.5 text-[10.5px] font-bold text-light-on-surface-variant/85 dark:text-dark-on-surface-variant/85 shrink-0">
                           {grp.title}
                         </div>
                         {grpItems.map((item) => {
@@ -566,16 +666,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                                   onSelectTab(item.id);
                                 }
                               }}
-                              className={`text-right px-2.5 py-1.5 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
+                              className={`text-right px-2.5 py-2 rounded-xl flex items-start gap-2.5 cursor-pointer transition-colors shrink-0 ${
                                 active
-                                  ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
+                                  ? 'bg-light-primary/12 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
                                   : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
                               }`}
                             >
-                              <Icon name={item.icon} className="w-[18px] h-[18px] text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true" />
-                              <div className="flex flex-col min-w-0">
-                                <span className="text-[12px] font-semibold">{item.label}</span>
-                                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              <Icon name={item.icon} className="w-[18px] h-[18px] mt-0.5 text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true" />
+                              <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                <span className="text-[12px] font-bold leading-5 text-light-on-surface dark:text-dark-on-surface">
+                                  {item.label}
+                                </span>
+                                <span className="text-[10.5px] leading-4 text-light-on-surface-variant dark:text-dark-on-surface-variant">
                                   {item.desc}
                                 </span>
                               </div>
@@ -599,21 +701,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-1.5 flex-nowrap shrink-0">
 
         {showQuickSearch && (
-          <button
-            type="button"
-            onClick={onOpenQuickSearch}
-            aria-label="جستجوی هوشمند"
-            title="جستجوی هوشمند و دستورات فوری (Ctrl+K)"
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer text-[12px]"
-          >
-            <Icon name="search" className="w-[16px] h-[16px]" aria-hidden="true" />
-            <kbd
-              dir="ltr"
-              className="hidden 2xl:inline-flex items-center text-[11px] font-sans font-semibold px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant leading-none"
+          <SmartHoverCoach hintId="quick_search" className="hidden sm:inline-flex">
+            <button
+              type="button"
+              onClick={onOpenQuickSearch}
+              aria-label="جستجوی هوشمند"
+              className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer text-[12px]"
             >
-              Ctrl+K
-            </kbd>
-          </button>
+              <Icon name="search" className="w-[16px] h-[16px]" aria-hidden="true" />
+              <kbd
+                dir="ltr"
+                className="hidden 2xl:inline-flex items-center text-[11px] font-sans font-semibold px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant leading-none"
+              >
+                Ctrl+K
+              </kbd>
+            </button>
+          </SmartHoverCoach>
         )}
 
         {showCurrencyToggle && (
@@ -622,7 +725,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onToggleCurrencyUnit}
             title="تغییر واحد نمایش پول (ریال / تومان)"
             aria-label="تغییر واحد نمایش پول"
-            className="hidden md:inline-flex items-center justify-center px-2.5 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+            className="hidden xl:inline-flex items-center justify-center px-2.5 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
           >
             {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}
           </button>
@@ -634,7 +737,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           aria-pressed={privacyBlur}
           title={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Alt+H)'}
           aria-label={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس'}
-          className={`hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer transition-colors shrink-0 ${
+          className={`hidden xl:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer transition-colors shrink-0 ${
             privacyBlur
               ? 'bg-light-primary/18 border-light-primary text-light-primary dark:text-dark-primary'
               : 'bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45'
@@ -643,45 +746,52 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <Icon name={privacyBlur ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" aria-hidden="true" />
         </button>
 
-        <button
-          type="button"
-          onClick={onCycleThemeMode}
-          aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
-          title={`پوسته فعلی: ${THEME_LABELS[themeMode]} (روز / شب / بین شب و روز)`}
-          className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-2.5 sm:h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer text-[11px] font-bold shrink-0"
-        >
-          <Icon
-            name={THEME_ICONS[themeMode]}
-            className={`w-[17px] h-[17px] ${
-              themeMode === 'light'
-                ? 'text-amber-500'
-                : themeMode === 'dark'
-                ? 'text-sky-400'
-                : 'text-indigo-500 dark:text-indigo-300'
-            }`}
-            aria-hidden="true"
-          />
-          <span className="hidden xl:inline">{THEME_LABELS[themeMode]}</span>
-        </button>
+        <div className="hidden sm:inline-flex">
+          <PWAInstallButton compact />
+        </div>
+
+        <SmartHoverCoach hintId="theme_cycle" className="hidden sm:inline-flex shrink-0">
+          <button
+            type="button"
+            onClick={onCycleThemeMode}
+            aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
+            className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-2.5 sm:h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer text-[11px] font-bold shrink-0"
+          >
+            <Icon
+              name={THEME_ICONS[themeMode]}
+              className={`w-[17px] h-[17px] ${
+                themeMode === 'light'
+                  ? 'text-amber-500'
+                  : themeMode === 'dark'
+                  ? 'text-sky-400'
+                  : 'text-indigo-500 dark:text-indigo-300'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="hidden xl:inline">{THEME_LABELS[themeMode]}</span>
+          </button>
+        </SmartHoverCoach>
 
         {/* System Tools & Shortcuts Menu */}
         <div className="relative" ref={toolsRef}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setNotifOpen(false);
-              setRoleOpen(false);
-              setMoreModulesOpen(false);
-              setToolsOpen((v) => !v);
-            }}
-            aria-expanded={toolsOpen}
-            aria-label="ابزارهای سیستمی، ماشین‌حساب و راهنما"
-            title="ابزارها، ساعت زنده، تراکم جدول، ماشین‌حساب، لاگ ممیزی و راهنما"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer shrink-0"
-          >
-            <Icon name="tune" className="w-[18px] h-[18px]" aria-hidden="true" />
-          </button>
+          <SmartHoverCoach hintId="tools_menu">
+            <button
+              type="button"
+              data-spotlight="tools-menu"
+              onClick={(e) => {
+                e.stopPropagation();
+                setNotifOpen(false);
+                setRoleOpen(false);
+                setMoreModulesOpen(false);
+                setToolsOpen((v) => !v);
+              }}
+              aria-expanded={toolsOpen}
+              aria-label="ابزارهای سیستمی، ماشین‌حساب و راهنما"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer shrink-0"
+            >
+              <Icon name="tune" className="w-[18px] h-[18px]" aria-hidden="true" />
+            </button>
+          </SmartHoverCoach>
 
           {toolsOpen && (
             <ViewportPopover
@@ -689,7 +799,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               gap={8}
               onClose={() => setToolsOpen(false)}
               ariaLabel="ابزارهای سیستمی"
-              className="top-full end-0 w-72 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1 text-[12px]"
+              className="w-72 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1 text-[12px]"
             >
               {/* Live Clock & Quick Status Row */}
               {showClock && nowClock && (
@@ -704,6 +814,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
               {/* Compact Quick Utilities Grid (Desktop shows secondary tools, Mobile shows all) */}
               <div className="grid grid-cols-3 md:grid-cols-2 gap-1 pb-1.5 mb-1 border-b border-light-outline-variant dark:border-dark-outline-variant">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCycleThemeMode();
+                  }}
+                  className="sm:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-semibold cursor-pointer"
+                >
+                  <Icon name={THEME_ICONS[themeMode]} className="w-[16px] h-[16px] text-amber-500" />
+                  <span>{THEME_LABELS[themeMode]}</span>
+                </button>
+                {onOpenCustomizeStudio && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      onOpenCustomizeStudio();
+                    }}
+                    className="sm:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl bg-light-primary/12 text-light-primary dark:text-dark-primary text-[11px] font-bold cursor-pointer"
+                  >
+                    <Icon name="dashboard_customize" className="w-[16px] h-[16px]" />
+                    <span>شخصی‌سازی</span>
+                  </button>
+                )}
                 {showQuickSearch && (
                   <button
                     type="button"
@@ -721,7 +854,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <button
                     type="button"
                     onClick={onToggleCurrencyUnit}
-                    className="md:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-semibold cursor-pointer"
+                    className="xl:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-semibold cursor-pointer"
                   >
                     <Icon name="payments" className="w-[16px] h-[16px] text-emerald-600" />
                     <span>{currencyUnit === 'IRR' ? 'واحد: ریال' : 'واحد: تومان'}</span>
@@ -730,7 +863,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 <button
                   type="button"
                   onClick={onTogglePrivacyBlur}
-                  className={`md:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl text-[11px] font-semibold cursor-pointer ${
+                  className={`xl:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl text-[11px] font-semibold cursor-pointer ${
                     privacyBlur ? 'bg-light-primary/15 text-light-primary' : 'bg-light-surface-container-low dark:bg-dark-surface-container'
                   }`}
                 >
@@ -957,6 +1090,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 <Icon name="monitor_heart" className="w-[16px] h-[16px] text-emerald-600" />
                 <span>پایش سلامت سیستم و حافظه</span>
               </button>
+              <div className="px-2 py-1 flex items-center justify-between gap-2">
+                <PWAInstallButton showFallbackWhenUnavailable showInstalledBadge className="w-full justify-center" />
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -997,6 +1133,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
+        {/* Live Customization Studio Trigger */}
+        {onOpenCustomizeStudio && (
+          <SmartHoverCoach hintId="customize_studio" className="hidden sm:inline-flex shrink-0">
+            <button
+              type="button"
+              data-spotlight="customize-studio"
+              onClick={onOpenCustomizeStudio}
+              aria-label="شخصی‌سازی زنده برنامه و نوار ناوبری"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/82 dark:bg-dark-surface-container-low/86 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary/50 dark:hover:border-dark-primary/50 shadow-sm cursor-pointer shrink-0 transition-colors"
+            >
+              <Icon name="dashboard_customize" className="w-[17px] h-[17px]" aria-hidden="true" />
+            </button>
+          </SmartHoverCoach>
+        )}
+
         {/* Notifications */}
         <div className="relative" ref={notifRef}>
           <button
@@ -1027,7 +1178,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               gap={8}
               onClose={() => setNotifOpen(false)}
               ariaLabel="مرکز اعلان‌های هوشمند"
-              className="top-full end-0 w-80 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-[90] flex flex-col gap-2"
+              className="w-80 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-[90] flex flex-col gap-2"
             >
               <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
                 <span className="font-title text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -1076,51 +1227,79 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        {/* Active Sync Device & Mode Selector (replaces static role display) */}
+        {/* Active Sync Device & Mode Selector (unified live sync indicator across mobile, tablet & desktop) */}
         <div className="relative" ref={roleRef}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setToolsOpen(false);
-              setNotifOpen(false);
-              setMoreModulesOpen(false);
-              setRoleOpen((prev) => !prev);
-            }}
-            aria-expanded={roleOpen}
-            aria-label={`دستگاه فعال: ${activeDeviceShortLabel} — ${activeSyncBadgeLabel}`}
-            title={`همگام‌سازی زنده و پایگاه داده | دستگاه: ${activeDeviceShortLabel} | وضعیت: ${activeSyncBadgeLabel}`}
-            className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-9 rounded-full bg-light-surface-container-lowest/84 dark:bg-dark-surface-container-low/88 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-[11px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/45 shadow-sm cursor-pointer max-w-[215px]"
-          >
+          <SmartHoverCoach hintId="cloud_sync" className="inline-flex shrink-0">
+            <button
+              type="button"
+              data-spotlight="cloud-sync"
+              onClick={(e) => {
+                e.stopPropagation();
+                setToolsOpen(false);
+                setNotifOpen(false);
+                setMoreModulesOpen(false);
+                setRoleOpen((prev) => !prev);
+              }}
+              aria-expanded={roleOpen}
+              aria-label={
+                cloudConflictCount > 0
+                  ? `تعارض همگام‌سازی ابری (${toPersianDigits(cloudConflictCount)} بخش) — دستگاه: ${activeDeviceShortLabel}`
+                  : `دستگاه فعال: ${activeDeviceShortLabel} — ${activeSyncBadgeLabel}`
+              }
+              className={`relative inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-9 rounded-full border text-[11px] font-medium hover:border-light-primary/45 dark:hover:border-dark-primary/45 shadow-sm cursor-pointer max-w-[230px] shrink-0 transition-colors ${
+                cloudConflictCount > 0
+                  ? 'bg-amber-500/16 border-amber-500/55 text-amber-800 dark:text-amber-200'
+                  : cloudSyncStatus === 'syncing'
+                  ? 'bh-sync-live bg-sky-500/12 border-sky-500/45 text-light-on-surface dark:text-dark-on-surface'
+                  : 'bg-light-surface-container-lowest/84 dark:bg-dark-surface-container-low/88 border-light-outline-variant/85 dark:border-dark-outline-variant/85 text-light-on-surface dark:text-dark-on-surface'
+              }`}
+            >
             <span className="relative inline-flex items-center justify-center shrink-0">
               <Icon
                 name={
-                  supaSyncing || p2pSyncing || liveProbeBusy
+                  cloudConflictCount > 0
+                    ? 'sync_problem'
+                    : supaSyncing || p2pSyncing || liveProbeBusy || cloudSyncStatus === 'syncing'
                     ? 'sync'
-                    : !syncSnapshot.isNavigatorOnline || supaError
+                    : !syncSnapshot.isNavigatorOnline || supaError || cloudSyncStatus === 'offline'
                     ? 'cloud_off'
+                    : cloudSyncStatus === 'synced'
+                    ? 'cloud_done'
                     : 'cloud_sync'
                 }
                 className={`w-[16px] h-[16px] ${
-                  supaSyncing || p2pSyncing || liveProbeBusy
+                  supaSyncing || p2pSyncing || liveProbeBusy || cloudSyncStatus === 'syncing'
                     ? 'animate-spin text-sky-600 dark:text-sky-400'
-                    : supaError
+                    : cloudConflictCount > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : supaError || cloudSyncStatus === 'error'
                     ? 'text-rose-600 dark:text-rose-400'
-                    : !syncSnapshot.isNavigatorOnline
+                    : !syncSnapshot.isNavigatorOnline || cloudSyncStatus === 'offline'
                     ? 'text-amber-600 dark:text-amber-400'
                     : 'text-emerald-600 dark:text-emerald-400'
                 }`}
                 aria-hidden="true"
               />
-              <span className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-1 ring-white dark:ring-slate-900 ${syncDotClass}`} aria-hidden="true" />
+              <span
+                className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-1 ring-white dark:ring-slate-900 ${
+                  cloudConflictCount > 0 ? 'bg-amber-500 animate-pulse' : syncDotClass
+                }`}
+                aria-hidden="true"
+              />
             </span>
             <Icon name={activeDeviceIcon} className="w-[14px] h-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0 hidden sm:inline" aria-hidden="true" />
             <span className="hidden md:inline font-bold max-w-[82px] truncate">{activeDeviceShortLabel}</span>
             <span className="hidden 2xl:inline text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant whitespace-nowrap tabular-nums">
               {activeSyncBadgeLabel}
             </span>
+            {cloudConflictCount > 0 && (
+              <span className="absolute -top-1 -end-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-600 text-white text-[9.5px] font-bold flex items-center justify-center leading-none">
+                {toPersianDigits(cloudConflictCount)}
+              </span>
+            )}
             <Icon name="expand_more" className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />
           </button>
+          </SmartHoverCoach>
 
           {roleOpen && (
             <ViewportPopover
@@ -1128,7 +1307,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               gap={8}
               onClose={() => setRoleOpen(false)}
               ariaLabel="دستگاه فعال، همگام‌سازی و حساب کاربری"
-              className="top-full end-0 w-80 max-w-[calc(100vw-1.5rem)] max-h-[78dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2.5 z-[90] flex flex-col gap-1.5"
+              className="w-80 max-w-[calc(100vw-1rem)] max-h-[78dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2.5 z-[90] flex flex-col gap-1.5"
             >
               {/* Active Device & Live Sync Modes */}
               <div className="p-2.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-2">
@@ -1141,6 +1320,47 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     {syncSnapshot.isNavigatorOnline ? 'آنلاین' : 'آفلاین'}
                   </span>
                 </div>
+
+                {onOpenCloudSync && (cloudConflictCount > 0 || cloudSyncStatus !== 'idle') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleOpen(false);
+                      onOpenCloudSync();
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      cloudConflictCount > 0
+                        ? 'bg-amber-500/16 border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-500/24'
+                        : cloudSyncStatus === 'synced'
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+                        : cloudSyncStatus === 'syncing'
+                        ? 'bg-sky-500/12 border-sky-500/35 text-sky-800 dark:text-sky-200'
+                        : cloudSyncStatus === 'error'
+                        ? 'bg-rose-500/12 border-rose-500/35 text-rose-800 dark:text-rose-200'
+                        : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant/60 dark:border-dark-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Icon
+                        name={cloudConflictCount > 0 ? 'sync_problem' : cloudSyncStatus === 'synced' ? 'cloud_done' : cloudSyncStatus === 'offline' ? 'cloud_off' : 'cloud_sync'}
+                        className="w-[14px] h-[14px] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {cloudConflictCount > 0
+                          ? `${toPersianDigits(cloudConflictCount)} تعارض ابری نیازمند بررسی`
+                          : cloudSyncStatus === 'syncing'
+                          ? 'همگام‌سازی ابری در حال انجام...'
+                          : cloudSyncStatus === 'synced'
+                          ? 'همگام‌سازی ابری به‌روز است'
+                          : cloudSyncStatus === 'offline'
+                          ? 'حالت آفلاین ابری'
+                          : 'خطای همگام‌سازی ابری'}
+                      </span>
+                    </span>
+                    <span className="text-[10px] underline shrink-0">بررسی</span>
+                  </button>
+                )}
 
                 {/* Live Local IndexedDB Vault Status */}
                 <div className="px-2 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-[11px] text-emerald-800 dark:text-emerald-200">
@@ -1393,188 +1613,30 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
     </header>
 
-    {/* Mobile & Tablet Floating Bottom Navigation Dock (compact centered pill with balanced inner margins) */}
-    <nav
-      aria-label="منوی موبایل و تبلت بیلیون حساب"
-      className="flex lg:hidden fixed bottom-[calc(0.65rem+env(safe-area-inset-bottom,0px))] md:bottom-[calc(0.95rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100vw-2rem)] sm:max-w-[calc(100vw-2.75rem)] md:max-w-2xl z-[60] bh-bottom-dock px-2.5 py-1.5 rounded-full items-center overflow-visible no-print"
-    >
-      <div
-        ref={mobileTrackRef}
-        className="relative flex items-center justify-center gap-1 sm:gap-1.5 md:gap-2 px-0.5 min-w-0"
-      >
-        {/* Single Persistent Sliding Pill Background on Mobile & Tablet */}
-        <span
-          aria-hidden="true"
-          className="bh-sliding-pill"
-          style={{
-            width: `${mobilePill.w}px`,
-            transform: `translate3d(${mobilePill.x}px, 0, 0)`,
-            opacity: mobilePill.visible ? 1 : 0,
-          }}
-        />
-
-        {visibleMobileDockNav.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              ref={(el) => {
-                mobileBtnRefs.current[tab.id] = el;
-              }}
-              role="tab"
-              type="button"
-              aria-selected={active}
-              title={tab.label}
-              onClick={() => onSelectTab(tab.id)}
-              className={`relative z-10 flex items-center justify-center gap-1 rounded-full shrink min-w-0 transition-[padding,color,flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[38px] md:px-2.5 ${
-                active
-                  ? 'text-white px-2.5 sm:px-3 shrink-0'
-                  : 'w-8.5 sm:w-9 md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
-              }`}
-            >
-              <Icon name={tab.icon} className="w-[17px] h-[17px] md:w-[16px] md:h-[16px] shrink-0" aria-hidden="true" />
-              <span
-                className={`text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap overflow-hidden text-ellipsis transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
-                  active ? 'max-w-[56px] sm:max-w-[84px] opacity-100' : 'max-w-0 opacity-0'
-                }`}
-              >
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* Secondary Modules Dropdown for Mobile & Tablet */}
-        <div className="relative z-10 shrink-0" ref={mobileMoreRef}>
-          <button
-            ref={(el) => {
-              mobileBtnRefs.current['__more__'] = el;
-            }}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setNotifOpen(false);
-              setRoleOpen(false);
-              setToolsOpen(false);
-              setMoreModulesOpen((v) => !v);
-            }}
-            aria-expanded={moreModulesOpen}
-            aria-label="سایر ماژول‌ها"
-            className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 min-h-[38px] md:px-2.5 ${
-              isMobileMoreActive
-                ? 'text-white px-2.5 sm:px-3'
-                : 'w-8.5 sm:w-9 md:w-auto text-light-on-surface-variant dark:text-dark-on-surface-variant hover:md:text-light-on-surface dark:hover:md:text-dark-on-surface'
-            }`}
-          >
-            <Icon name="apps" className="w-[17px] h-[17px] md:w-[16px] md:h-[16px] shrink-0" aria-hidden="true" />
-            <span
-              className={`text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap overflow-hidden transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-none md:opacity-100 ${
-                isMobileMoreActive ? 'max-w-[44px] opacity-100' : 'max-w-0 opacity-0'
-              }`}
-            >
-              سایر
-            </span>
-          </button>
-
-          {moreModulesOpen && (
-            <ViewportPopover
-              preferredAlign="end"
-              placement="top"
-              gap={12}
-              onClose={() => setMoreModulesOpen(false)}
-              ariaLabel="سایر ماژول‌ها"
-              className="animate-dropdown-up bottom-full end-0 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1"
-            >
-              <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
-                <span>{showAllModules ? 'همه ماژول‌ها' : 'ماژول‌های نقش'}</span>
-                {onToggleShowAllModules && (
-                  <button
-                    type="button"
-                    onClick={onToggleShowAllModules}
-                    className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
-                  >
-                    {showAllModules ? 'نمای متمرکز' : 'نمایش همه'}
-                  </button>
-                )}
-              </div>
-              {overflowMobilePrimaryNav.length > 0 && (
-                <div className="flex flex-col gap-0.5 pb-1 mb-1 border-b border-light-outline-variant/70 dark:border-dark-outline-variant/70">
-                  <div className="px-2.5 pt-1 text-[10.5px] font-bold text-light-on-surface-variant/80">
-                    سایر بخش‌های اصلی
-                  </div>
-                  {overflowMobilePrimaryNav.map((item) => {
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setMoreModulesOpen(false);
-                          onSelectTab(item.id);
-                        }}
-                        className={`text-start px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
-                            : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
-                        }`}
-                      >
-                        <Icon name={item.icon} className="w-[18px] h-[18px] text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                        <span className="text-[12px] font-semibold">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {visibleSecondaryNav.map((item) => {
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setMoreModulesOpen(false);
-                      if (item.id === 'settings') {
-                        onOpenSettings();
-                      } else {
-                        onSelectTab(item.id);
-                      }
-                    }}
-                    className={`text-start px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
-                        : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
-                    }`}
-                  >
-                    <Icon name={item.icon} className="w-[18px] h-[18px] text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true" />
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-[12px] font-semibold">{item.label}</span>
-                      <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        {item.desc}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </ViewportPopover>
-          )}
-        </div>
-
-        {onOpenAi && (
-          <button
-            type="button"
-            onClick={() => {
-              closeAllMenus();
-              onOpenAi();
-            }}
-            aria-label="دستیار هوشمند"
-            title="دستیار هوشمند"
-            className="relative z-10 flex items-center justify-center w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full shrink-0 bg-gradient-to-br from-indigo-600 via-sky-600 to-teal-500 hover:brightness-110 text-white shadow-sm ring-1 ring-white/25 transition-transform active:scale-95 cursor-pointer"
-          >
-            <Icon name="auto_awesome" className="w-[16px] h-[16px]" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-    </nav>
+    <HeaderMobileDock
+      activeTab={activeTab}
+      onSelectTab={onSelectTab}
+      visibleMobileDockNav={visibleMobileDockNav}
+      overflowMobilePrimaryNav={overflowMobilePrimaryNav}
+      visibleSecondaryNav={visibleSecondaryNav}
+      isMobileMoreActive={isMobileMoreActive}
+      moreModulesOpen={moreModulesOpen}
+      setMoreModulesOpen={setMoreModulesOpen}
+      showAllModules={showAllModules}
+      onToggleShowAllModules={onToggleShowAllModules}
+      onOpenSettings={onOpenSettings}
+      onOpenAi={onOpenAi}
+      closeAllMenus={closeAllMenus}
+      onPrepareMoreToggle={() => {
+        setNotifOpen(false);
+        setRoleOpen(false);
+        setToolsOpen(false);
+      }}
+      mobileTrackRef={mobileTrackRef}
+      mobileMoreRef={mobileMoreRef}
+      mobileBtnRefs={mobileBtnRefs}
+      mobilePill={mobilePill}
+    />
     </>
   );
 };

@@ -7,7 +7,20 @@ import { HeaderBar } from './components/HeaderBar';
 import { OverviewWorkspace } from './pages/OverviewWorkspace';
 import { FloatingBottomActions } from './components/FloatingBottomActions';
 import { WorkspaceLoader } from './components/WorkspaceLoader';
+import { WorkspaceTabsBar } from './components/WorkspaceTabsBar';
+import { ActionReceiptCard, type ActionReceiptPayload } from './components/ActionReceiptCard';
+import {
+  KeyboardChordHintBar,
+  SpotlightTourOverlay,
+} from './components/SpotlightTourOverlay';
+import { MobileSwipeBackGesture } from './components/MobileSwipeBackGesture';
 import { useAccountingApp } from '../hooks/useAccountingApp';
+import { useCloudAutoSync } from '../hooks/useCloudAutoSync';
+import {
+  resolveCloudConflict,
+  type CloudSyncConflict,
+} from '../core/services/cloudSyncService';
+import { recordUserBehaviorEvent } from '../core/services/aiBehaviorCoach';
 
 // Lazy-loaded workspaces (downloaded on demand when navigated to)
 const LedgerWorkspace = lazy(() =>
@@ -108,7 +121,21 @@ const SystemHealthModal = lazy(() =>
 const TimeMachineModal = lazy(() =>
   import('./components/UtilityModals').then((m) => ({ default: m.TimeMachineModal }))
 );
+const CloudConflictModal = lazy(() =>
+  import('./components/CloudConflictModal').then((m) => ({ default: m.CloudConflictModal }))
+);
+const CustomizationStudioDrawer = lazy(() =>
+  import('./components/CustomizationStudioDrawer').then((m) => ({
+    default: m.CustomizationStudioDrawer,
+  }))
+);
+const LiveRatesTickerRibbon = lazy(() =>
+  import('./components/LiveRatesTickerRibbon').then((m) => ({
+    default: m.LiveRatesTickerRibbon,
+  }))
+);
 import {
+  formatMoney,
   generateNextInvoiceNumber,
   getTodayShamsi,
   toPersianDigits,
@@ -152,15 +179,30 @@ import {
   type AiAppCommand,
   isTabAllowedForRole,
   playAudioCue,
-  PRIMARY_NAV_ITEMS,
   SECONDARY_NAV_ITEMS,
 } from '../core/services/enterpriseEngines';
 import { resolveOfflineConflict } from '../core/services/parityEngines';
 import {
+  createFullBackupSnapshot,
+  loadStored,
   saveStored,
   STORAGE_KEYS,
   type VaultHydrationReport,
 } from '../core/storage/localStorage';
+import {
+  applyAtmosphereAttribute,
+  applyCustomUiTokens,
+  applyMotionLevelAttribute,
+  DEFAULT_PRIMARY_NAV_ORDER,
+  loadUiLayoutPrefs,
+  moveItemInList,
+  resetUiLayoutPrefs,
+  resolveAutoDayNightMode,
+  saveUiLayoutPrefs,
+  UI_LAYOUT_CHANGED_EVENT,
+  type OverviewCardKey,
+  type WorkspacePresetDef,
+} from '../core/storage/uiLayoutPrefs';
 import { syncManager } from '../core/sync/syncManager';
 import type { SyncDeviceId } from '../core/sync/types';
 import type {
@@ -217,7 +259,6 @@ export default function AuthenticatedAppShell({
     conflictItemTarget,
     costCenters,
     currencies,
-    deferredPwaPrompt,
     dyeLots,
     editingJournal,
     employees,
@@ -278,7 +319,6 @@ export default function AuthenticatedAppShell({
     quickCashflowInitialKind,
     quickCashflowOpen,
     quickSearchOpen,
-    recentTabs,
     reconcileOpen,
     recordOfflineMutationAndBroadcast,
     recurringVouchers,
@@ -306,7 +346,6 @@ export default function AuthenticatedAppShell({
     setConflictItemTarget,
     setCostCenters,
     setCurrencies,
-    setDeferredPwaPrompt,
     setDyeLots,
     setEditingJournal,
     setEmployees,
@@ -340,7 +379,6 @@ export default function AuthenticatedAppShell({
     setPrintTarget,
     setQuickCashflowOpen,
     setQuickSearchOpen,
-    setRecentTabs,
     setReconcileOpen,
     setRecurringVouchers,
     setSavedFilterPresets,
@@ -406,6 +444,153 @@ export default function AuthenticatedAppShell({
   const requestSwitchOperator = (op: RbacOperatorRecord) => {
     setPinPromptError(null);
     setPinPrompt({ kind: 'operator', op });
+  };
+
+  const [cloudConflicts, setCloudConflicts] = useState<CloudSyncConflict[]>([]);
+  const [cloudConflictModalOpen, setCloudConflictModalOpen] = useState(false);
+  const [cloudConflictBusyKey, setCloudConflictBusyKey] = useState<string | null>(null);
+  const [customizeStudioOpen, setCustomizeStudioOpen] = useState(false);
+  const [spotlightTourOpen, setSpotlightTourOpen] = useState(false);
+  const [autoDayNight, setAutoDayNight] = useState<boolean>(() => loadUiLayoutPrefs().autoDayNight);
+  const [showRatesTicker, setShowRatesTicker] = useState<boolean>(() => loadUiLayoutPrefs().showRatesTicker);
+  const [actionReceipt, setActionReceipt] = useState<ActionReceiptPayload | null>(null);
+
+  const prevActiveTabRef = useRef(activeTab);
+  const tabOrderList = [
+    ...DEFAULT_PRIMARY_NAV_ORDER,
+    ...SECONDARY_NAV_ITEMS.map((s) => s.id),
+  ];
+  const prevTabIdx = tabOrderList.indexOf(prevActiveTabRef.current);
+  const currTabIdx = tabOrderList.indexOf(activeTab);
+  const viewTransitionClass =
+    prevActiveTabRef.current === activeTab || prevTabIdx === -1 || currTabIdx === -1
+      ? 'bh-view-enter'
+      : currTabIdx > prevTabIdx
+      ? 'bh-view-enter-next'
+      : 'bh-view-enter-prev';
+
+  useEffect(() => {
+    prevActiveTabRef.current = activeTab;
+    recordUserBehaviorEvent('tab_visit', activeTab);
+    if (activeTab === 'currencies') {
+      recordUserBehaviorEvent('fx_check', activeTab);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    const prefs = loadUiLayoutPrefs();
+    applyMotionLevelAttribute(prefs.motionLevel);
+    applyAtmosphereAttribute(prefs.ambientAtmosphere);
+    applyCustomUiTokens(prefs);
+    const onLayoutChange = () => {
+      const latest = loadUiLayoutPrefs();
+      applyMotionLevelAttribute(latest.motionLevel);
+      applyAtmosphereAttribute(latest.ambientAtmosphere);
+      applyCustomUiTokens(latest);
+      setAutoDayNight(latest.autoDayNight);
+      setShowRatesTicker(latest.showRatesTicker);
+    };
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChange);
+    return () => window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChange);
+  }, []);
+
+  useEffect(() => {
+    if (!autoDayNight) return;
+    const applyByClock = () => {
+      const next = resolveAutoDayNightMode();
+      setThemeMode((prev) => (prev === next.themeMode ? prev : next.themeMode));
+      applyAtmosphereAttribute(next.atmosphere);
+    };
+    applyByClock();
+    const timer = window.setInterval(applyByClock, 10 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoDayNight, setThemeMode]);
+
+  const cloudAutoSync = useCloudAutoSync({
+    enabledByRole: role !== 'auditor',
+    onConflicts: (next) => {
+      setCloudConflicts(next);
+      setCloudConflictModalOpen(true);
+      showToast(
+        `${toPersianDigits(next.length)} تعارض نسخه هنگام همگام‌سازی شناسایی شد.`
+      );
+    },
+  });
+
+  const handleResolveGlobalCloudConflict = async (
+    conflict: CloudSyncConflict,
+    resolution: 'local' | 'server'
+  ) => {
+    if (!cloudAutoSync.activeWsId) return;
+    setCloudConflictBusyKey(conflict.storageKey);
+    try {
+      const res = await resolveCloudConflict({
+        workspaceId: cloudAutoSync.activeWsId,
+        conflict,
+        resolution,
+      });
+      if (res.appliedServerData) {
+        const merged = {
+          ...createFullBackupSnapshot(),
+          ...res.appliedServerData,
+          exportedAt: new Date().toISOString(),
+        };
+        handleImportBackup(JSON.stringify(merged));
+      }
+      setCloudConflicts((prev) => {
+        const next = prev.filter((c) => c.storageKey !== conflict.storageKey);
+        if (next.length === 0) setCloudConflictModalOpen(false);
+        return next;
+      });
+      cloudAutoSync.markBaselineNow();
+      showToast(
+        resolution === 'local'
+          ? 'نسخه این دستگاه روی سرور مرکزی ثبت شد.'
+          : 'نسخه سرور مرکزی دریافت و اعمال شد.'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'حل تعارض همگام‌سازی ناموفق بود.');
+    } finally {
+      setCloudConflictBusyKey(null);
+    }
+  };
+
+  const handleResolveAllGlobalCloudConflicts = async (resolution: 'local' | 'server') => {
+    if (!cloudAutoSync.activeWsId || cloudConflicts.length === 0) return;
+    setCloudConflictBusyKey('__all__');
+    try {
+      const mergedServer: Record<string, unknown> = {};
+      for (const conflict of cloudConflicts) {
+        const res = await resolveCloudConflict({
+          workspaceId: cloudAutoSync.activeWsId,
+          conflict,
+          resolution,
+        });
+        if (res.appliedServerData) {
+          Object.assign(mergedServer, res.appliedServerData);
+        }
+      }
+      if (Object.keys(mergedServer).length > 0) {
+        const merged = {
+          ...createFullBackupSnapshot(),
+          ...mergedServer,
+          exportedAt: new Date().toISOString(),
+        };
+        handleImportBackup(JSON.stringify(merged));
+      }
+      setCloudConflicts([]);
+      setCloudConflictModalOpen(false);
+      cloudAutoSync.markBaselineNow();
+      showToast(
+        resolution === 'local'
+          ? 'تمام تعارض‌ها با نسخه این دستگاه همگام شدند.'
+          : 'تمام تعارض‌ها با نسخه سرور مرکزی جایگزین شدند.'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'حل گروهی تعارض‌ها ناموفق بود.');
+    } finally {
+      setCloudConflictBusyKey(null);
+    }
   };
 
   const noticeShownRef = useRef(false);
@@ -498,6 +683,116 @@ export default function AuthenticatedAppShell({
           }
           applied.push(cmd.label);
           break;
+        case 'set_motion_level': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({ ...prefs, motionLevel: cmd.level });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'set_ambient_atmosphere': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({ ...prefs, ambientAtmosphere: cmd.atmosphere });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'set_show_all_modules':
+          setUserPrefs((prev) => ({ ...prev, showAllModules: cmd.enabled }));
+          applied.push(cmd.label);
+          break;
+        case 'set_header_style': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({
+            ...prefs,
+            ...(typeof cmd.heightPx === 'number' ? { headerHeightPx: cmd.heightPx } : {}),
+            ...(cmd.headerStyle ? { headerStyle: cmd.headerStyle } : {}),
+            ...(typeof cmd.brandIconName === 'string' ? { brandIconName: cmd.brandIconName } : {}),
+            ...(cmd.brandShape ? { brandShape: cmd.brandShape } : {}),
+          });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'set_nav_style': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({
+            ...prefs,
+            ...(typeof cmd.widthPx === 'number' ? { navWidthPx: cmd.widthPx } : {}),
+            ...(cmd.navStyle ? { navStyle: cmd.navStyle } : {}),
+            ...(cmd.navSize ? { navSize: cmd.navSize } : {}),
+            ...(typeof cmd.dockRadiusPx === 'number' ? { dockRadiusPx: cmd.dockRadiusPx } : {}),
+            ...(typeof cmd.dockHeightPx === 'number' ? { dockHeightPx: cmd.dockHeightPx } : {}),
+          });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'set_card_style': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({
+            ...prefs,
+            ...(typeof cmd.radiusPx === 'number' ? { cardRadiusPx: cmd.radiusPx } : {}),
+            ...(cmd.cardDensity ? { cardDensity: cmd.cardDensity } : {}),
+            ...(cmd.cardStyle ? { cardStyle: cmd.cardStyle } : {}),
+          });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'toggle_topbar_widget':
+          setUserPrefs((prev) => ({
+            ...prev,
+            topBarPrefs: {
+              ...(prev.topBarPrefs ?? {
+                showClock: true,
+                showAudioToggle: true,
+                showCurrencyToggle: true,
+                showQuickSearch: true,
+              }),
+              [cmd.widget]: cmd.visible,
+            },
+          }));
+          applied.push(cmd.label);
+          break;
+        case 'toggle_nav_tab': {
+          const prefs = loadUiLayoutPrefs();
+          const nextHidden = cmd.visible
+            ? prefs.hiddenNavTabs.filter((t) => t !== cmd.tab)
+            : Array.from(new Set([...prefs.hiddenNavTabs, cmd.tab]));
+          saveUiLayoutPrefs({ ...prefs, hiddenNavTabs: nextHidden });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'move_nav_tab': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({
+            ...prefs,
+            navOrder: moveItemInList(prefs.navOrder, cmd.tab, cmd.direction),
+          });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'toggle_overview_card': {
+          const prevCards = loadStored<Partial<Record<OverviewCardKey, boolean>>>(
+            'bh_overview_cards',
+            {}
+          );
+          saveStored('bh_overview_cards', { ...prevCards, [cmd.card]: cmd.visible });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('bh-overview-prefs-changed'));
+          }
+          applied.push(cmd.label);
+          break;
+        }
+        case 'move_overview_card': {
+          const prefs = loadUiLayoutPrefs();
+          saveUiLayoutPrefs({
+            ...prefs,
+            overviewCardOrder: moveItemInList(prefs.overviewCardOrder, cmd.card, cmd.direction),
+          });
+          applied.push(cmd.label);
+          break;
+        }
+        case 'reset_ui_layout':
+          resetUiLayoutPrefs();
+          applied.push(cmd.label);
+          break;
         case 'navigate':
           handleSelectTab(cmd.tab);
           setAiAssistantOpen(false);
@@ -505,7 +800,9 @@ export default function AuthenticatedAppShell({
           break;
         case 'open_tool':
           setAiAssistantOpen(false);
-          if (cmd.tool === 'settings') {
+          if (cmd.tool === 'customize_studio') {
+            setCustomizeStudioOpen(true);
+          } else if (cmd.tool === 'settings') {
             setSettingsInitialTab('company');
             setSettingsModalOpen(true);
           } else if (cmd.tool === 'sync_settings') {
@@ -711,7 +1008,10 @@ export default function AuthenticatedAppShell({
           }
           notifications={notifications}
           onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
-          onOpenQuickSearch={() => setQuickSearchOpen(true)}
+          onOpenQuickSearch={() => {
+            recordUserBehaviorEvent('search_action');
+            setQuickSearchOpen(true);
+          }}
           onOpenActionPalette={() => setActionPaletteOpen(true)}
           onOpenOfflineGuide={() => setOfflineGuideOpen(true)}
           onOpenOfflineQueue={() => setOfflineQueueOpen(true)}
@@ -729,6 +1029,10 @@ export default function AuthenticatedAppShell({
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
           onLockSession={() => setSessionLocked(true)}
           onOpenAi={() => setAiAssistantOpen((v) => !v)}
+          onOpenCustomizeStudio={() => {
+            recordUserBehaviorEvent('customize_ui');
+            setCustomizeStudioOpen(true);
+          }}
           onOpenSyncSettings={() => {
             setSettingsInitialTab('p2p');
             setSettingsModalOpen(true);
@@ -742,6 +1046,16 @@ export default function AuthenticatedAppShell({
           onChangeFontScale={setFontScale}
           highContrast={highContrast}
           onToggleHighContrast={() => setHighContrast((v) => !v)}
+          cloudSyncStatus={cloudConflicts.length > 0 ? 'conflict' : cloudAutoSync.status}
+          cloudConflictCount={cloudConflicts.length}
+          onOpenCloudSync={() => {
+            if (cloudConflicts.length > 0) {
+              setCloudConflictModalOpen(true);
+            } else {
+              setSettingsInitialTab('backup');
+              setSettingsModalOpen(true);
+            }
+          }}
         />
       ) : (
         <div className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print">
@@ -787,68 +1101,35 @@ export default function AuthenticatedAppShell({
             onQuickCashflow={() => openQuickCashflow('receipt_from_party')}
           />
         )}
-      <main className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : 'px-3 sm:px-4'} pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] md:pb-24 pt-1 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}>
-        {/* Desktop Recent Workspace Tabs Strip (with Alt+1..5 & Pin toggle) */}
-        {!zenTableMode && recentTabs.length > 1 && (
-          <div className="hidden lg:flex items-center gap-1.5 mb-2.5 text-[11px] no-print flex-wrap">
-            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant font-semibold shrink-0">
-              اخیر:
-            </span>
-            {recentTabs.map((rt, idx) => {
-              const meta = [...PRIMARY_NAV_ITEMS, ...SECONDARY_NAV_ITEMS].find((x) => x.id === rt);
-              if (!meta) return null;
-              const isCurr = activeTab === rt;
-              const isPinnedMod = pinnedModules.includes(rt);
-              return (
-                <div
-                  key={rt}
-                  className={`inline-flex items-center gap-0.5 rounded-full border transition-colors ${
-                    isCurr
-                      ? 'bg-light-primary/10 border-light-primary/35 text-light-primary dark:text-dark-primary font-bold'
-                      : 'bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    title={`میان‌بر Alt+${idx + 1}`}
-                    onClick={() => handleSelectTab(rt)}
-                    className="inline-flex items-center gap-1 ps-2.5 pe-1 py-1 cursor-pointer whitespace-nowrap"
-                  >
-                    <kbd dir="ltr" className="text-[9px] font-mono opacity-60 px-1 rounded bg-black/5 dark:bg-white/10">
-                      {idx + 1}
-                    </kbd>
-                    <Icon name={meta.icon} className="w-[13px] h-[13px]" aria-hidden="true" />
-                    <span>{meta.label}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={isPinnedMod ? `برداشتن سنجاق ${meta.label}` : `سنجاق کردن ${meta.label}`}
-                    title={isPinnedMod ? 'حذف از سنجاق‌شده‌ها' : 'سنجاق در نوار کناری'}
-                    onClick={() => togglePinModule(rt)}
-                    className={`p-0.5 cursor-pointer transition-colors ${
-                      isPinnedMod ? 'text-amber-500' : 'opacity-45 hover:opacity-100'
-                    }`}
-                  >
-                    <Icon name={isPinnedMod ? 'star' : 'star_outline'} className="w-[12px] h-[12px]" />
-                  </button>
-                  {recentTabs.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={`بستن تب ${meta.label}`}
-                      onClick={() => setRecentTabs((prev) => prev.filter((x) => x !== rt))}
-                      className="pe-2 py-1 opacity-65 hover:opacity-100 cursor-pointer"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            <span className="text-[10px] text-light-on-surface-variant/65 ms-auto hidden xl:inline" dir="ltr">
-              Alt + 1..5
-            </span>
+      <main
+        style={{
+          paddingInline: !zenTableMode && navLayoutMode === 'rail' ? undefined : 'var(--bh-page-px, 16px)',
+          paddingTop: '2px',
+          paddingBottom:
+            'calc(var(--bh-dock-height, 54px) + var(--bh-dock-bottom-gap, 10px) + 2.5rem + env(safe-area-inset-bottom, 0px))',
+        }}
+        className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : ''} md:pb-24 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}
+      >
+        {/* Optional Live Currency & Gold Rate Ticker Ribbon */}
+        {!zenTableMode && showRatesTicker && (
+          <Suspense fallback={null}>
+            <LiveRatesTickerRibbon onNotify={showToast} />
+          </Suspense>
+        )}
+        {/* Persistent Multi-Tab Workspace Bar with Pinning */}
+        {!zenTableMode && (
+          <div className="mb-2">
+            <WorkspaceTabsBar
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+            />
           </div>
         )}
+        <div
+          key={activeTab}
+          style={{ gap: 'var(--bh-section-gap, 14px)' }}
+          className={`${viewTransitionClass} flex flex-col min-w-0`}
+        >
         {activeTab === 'overview' && (
           <OverviewWorkspace
             role={role}
@@ -876,6 +1157,7 @@ export default function AuthenticatedAppShell({
               if (!assertCanMutate('manage_treasury')) return;
               openQuickCashflow(kind);
             }}
+            onOpenQuickSearch={() => setQuickSearchOpen(true)}
             onOpenFreshStoreWizard={() => setFreshStoreWizardOpen(true)}
             onActivateDemoMode={handleActivateDemoMode}
           />
@@ -951,6 +1233,9 @@ export default function AuthenticatedAppShell({
             }}
             onReverseJournal={handleReverseJournal}
             onPrintJournal={(entry) => setPrintTarget({ journal: entry })}
+            onPrintThermalJournal={(entry, size = 'thermal_80mm') =>
+              setPrintTarget({ journal: entry, initialPaperSize: size })
+            }
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onBulkImportJournals={(entries) => {
               if (!userPrefs.permissions.canCreateVoucher) {
@@ -1029,9 +1314,17 @@ export default function AuthenticatedAppShell({
               openVoiceAssistant('invoices', { tab: mode ?? 'voice', autoListen: true })
             }
             onNotify={showToast}
-            onAddInvoice={(inv, initialSettlement) =>
-              issueInvoiceWithAccounting(inv, undefined, initialSettlement)
-            }
+            onAddInvoice={(inv, initialSettlement) => {
+              issueInvoiceWithAccounting(inv, undefined, initialSettlement);
+              setActionReceipt({
+                id: `rcpt-${Date.now()}`,
+                title: `فاکتور ${inv.invoiceNumber} ثبت شد`,
+                subtitle: inv.partyName || 'ثبت موفق در دفتر فروش',
+                amountLabel: formatMoney(inv.amount, userPrefs.currencyUnit),
+                onPrint: () => setPrintTarget({ invoice: inv }),
+                onSend: () => setSendCustomerInvoice(inv),
+              });
+            }}
             onBulkImportInvoices={bulkImportInvoicesWithAccounting}
             onUpdateInvoiceStatus={(id, status) => {
               if (!assertCanMutate('issue_invoice')) return;
@@ -1141,7 +1434,7 @@ export default function AuthenticatedAppShell({
                 `وضعیت فاکتور ${target.invoiceNumber} به ${status} تغییر یافت.`,
                 { entityRef: target.invoiceNumber }
               );
-              playAudioCue('click', audioEnabled);
+              playAudioCue(status === 'تسویه شده' ? 'settle' : 'click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
@@ -1370,6 +1663,9 @@ export default function AuthenticatedAppShell({
               showToast(`فاکتور اصلاحی ${nextNum} صادر شد.`);
             }}
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
+            onPrintThermalInvoice={(inv, size = 'thermal_80mm') =>
+              setPrintTarget({ invoice: inv, initialPaperSize: size })
+            }
             onSendToCustomer={(inv) => setSendCustomerInvoice(inv)}
             onOpenInvoiceSettings={() => {
               setSettingsInitialTab('invoice');
@@ -1685,6 +1981,24 @@ export default function AuthenticatedAppShell({
             onOpenReconcile={() => setReconcileOpen(true)}
             parties={parties}
             companyName={company.companyName}
+            fiscalYear={company.fiscalYear}
+            isPeriodLocked={Boolean(
+              company.closedFiscalYears?.includes(company.fiscalYear) ||
+                (company.lockedPeriodUntilShamsi &&
+                  company.lockedPeriodUntilShamsi >= getTodayShamsi())
+            )}
+            nextDocNumber={generateNextDocNumber(journals)}
+            onPostRevaluationJournal={(entry) => {
+              if (!assertCanMutate('manage_treasury')) return;
+              setJournals((prev) => [entry, ...prev]);
+              appendAudit(
+                'سند تسعیر ارز پایان دوره (استاندارد ۱۶)',
+                'خزانه و ارز',
+                `${entry.docNumber} · ${entry.reference || ''}`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`سند تسعیر ارز پایان دوره ${entry.docNumber} با تراز کامل در دفتر کل ثبت شد.`);
+            }}
             onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
               const target = assets.find((a) => a.id === assetId);
               if (!target || target.status === 'خارج از رده') return;
@@ -1864,6 +2178,7 @@ export default function AuthenticatedAppShell({
           activeTab === 'corporate') && (
           <ExtraModulesWorkspace
             mode={activeTab}
+            onNotify={showToast}
             accounts={accounts}
             onAddAccount={(node) => {
               setAccounts((prev) => [...prev, node]);
@@ -2567,6 +2882,7 @@ export default function AuthenticatedAppShell({
           />
         )}
         </Suspense>
+        </div>
       </main>
       </div>
 
@@ -3047,12 +3363,6 @@ export default function AuthenticatedAppShell({
         onSelectiveReset={handleSelectiveReset}
         onResetDemo={handleResetDemo}
         onOpenFreshStoreWizard={() => setFreshStoreWizardOpen(true)}
-        canInstallPwa={Boolean(deferredPwaPrompt)}
-        onInstallPwa={async () => {
-          if (!deferredPwaPrompt) return;
-          await deferredPwaPrompt.prompt();
-          setDeferredPwaPrompt(null);
-        }}
         compactHeaderNav={compactHeaderNav}
         onToggleCompactHeaderNav={() => setCompactHeaderNav((v) => !v)}
         onSyncRelayNow={runMeshRelaySyncRound}
@@ -3077,6 +3387,7 @@ export default function AuthenticatedAppShell({
         company={company}
         invoiceSettings={invoiceSettings}
         currencyUnit={userPrefs.currencyUnit}
+        initialPaperSize={printTarget?.initialPaperSize}
         onClose={() => setPrintTarget(null)}
         onOpenSendToCustomer={(inv) => {
           setPrintTarget(null);
@@ -3201,7 +3512,73 @@ export default function AuthenticatedAppShell({
       />
       )}
 
+      {cloudConflictModalOpen && cloudConflicts.length > 0 && (
+        <CloudConflictModal
+          conflicts={cloudConflicts}
+          busyKey={cloudConflictBusyKey}
+          onResolveOne={(conflict, resolution) =>
+            void handleResolveGlobalCloudConflict(conflict, resolution)
+          }
+          onResolveAll={(resolution) => void handleResolveAllGlobalCloudConflicts(resolution)}
+          onClose={() => setCloudConflictModalOpen(false)}
+        />
+      )}
+
+      {customizeStudioOpen && (
+        <CustomizationStudioDrawer
+          open={customizeStudioOpen}
+          onClose={() => setCustomizeStudioOpen(false)}
+          themeMode={themeMode}
+          onChangeThemeMode={setThemeMode}
+          userPrefs={userPrefs}
+          onUpdateUserPrefs={setUserPrefs}
+          navLayoutMode={navLayoutMode}
+          onChangeNavLayoutMode={(mode) => {
+            if (navLayoutMode !== mode) toggleNavLayoutMode();
+          }}
+          fullWidthMode={fullWidthMode}
+          onToggleFullWidthMode={toggleFullWidthMode}
+          fontScale={fontScale}
+          onChangeFontScale={setFontScale}
+          highContrast={highContrast}
+          onToggleHighContrast={() => setHighContrast((v) => !v)}
+          onOpenAiCustomize={() => {
+            setCustomizeStudioOpen(false);
+            setAiAssistantOpen(true);
+          }}
+          onOpenSpotlightTour={() => setSpotlightTourOpen(true)}
+          onApplyWorkspacePreset={(preset: WorkspacePresetDef) => {
+            const current = loadUiLayoutPrefs();
+            saveUiLayoutPrefs({
+              ...current,
+              ...preset.layout,
+              hiddenNavTabs: current.hiddenNavTabs,
+              autoDayNight: false,
+            });
+            setThemeMode(preset.themeMode);
+            setUserPrefs((prev) => ({ ...prev, tableDensity: preset.density }));
+            if (navLayoutMode !== preset.navLayout) toggleNavLayoutMode();
+            saveStored('bh_overview_exec_mode', preset.execMode);
+            window.dispatchEvent(new CustomEvent('bh-overview-prefs-changed'));
+            playAudioCue('settle', audioEnabled);
+            showToast(`پروفایل کاری «${preset.label}» فعال شد.`);
+          }}
+          onNotify={showToast}
+        />
+      )}
+
       </Suspense>
+
+      <SpotlightTourOverlay
+        open={spotlightTourOpen}
+        onClose={() => setSpotlightTourOpen(false)}
+      />
+      <MobileSwipeBackGesture />
+      <KeyboardChordHintBar />
+      <ActionReceiptCard
+        receipt={actionReceipt}
+        onClose={() => setActionReceipt(null)}
+      />
 
       {toastMsg && (
         <div

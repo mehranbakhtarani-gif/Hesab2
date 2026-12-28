@@ -3,12 +3,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatMoney,
   getTodayShamsi,
-  CURRENCY_META,
   normalizeIranianPhoneForWhatsApp,
   toPersianDigits,
 } from '../../core/domain/accountingData';
 import { buildChequeReminderMessage, normalizeAndValidateSayadiId } from '../../core/domain/accountingCore';
-import { parseBankSmsText } from '../../core/services/enterpriseEngines';
 import {
   exportBulkImportTemplateXlsx,
   parseDelimitedTextRows,
@@ -19,7 +17,10 @@ import { BulkExcelImportModal } from '../components/BulkExcelImportModal';
 import { ChequeSmartPreset, filterChequesAdvanced } from '../../core/services/parityEngines';
 import { LiveTableTotalsBar } from '../components/ParityOverlays';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
-import { AmountInput, EmptyState, KbdHint, getSmartDefault, handleFormEnterKeyDown, setSmartDefault } from '../components/UiPrimitives';
+import { AmountInput, KbdHint, getSmartDefault, handleFormEnterKeyDown, setSmartDefault } from '../components/UiPrimitives';
+import { AssetsCurrenciesTab, AssetsFixedAssetsTab } from '../components/assets/AssetsSecondaryTabs';
+import { AssetsQuickTreasuryModals } from '../components/assets/AssetsQuickTreasuryModals';
+import { FxRevaluationModal } from '../components/FxRevaluationModal';
 import {
   CalibratedChequePrintModal,
   ChequeCashflowCalendar,
@@ -74,6 +75,10 @@ interface AssetsWorkspaceProps {
   onNotify?: (msg: string) => void;
   onDisposeAsset?: (payload: { assetId: string; disposalKind: 'sale' | 'scrap'; proceedsIrr: number }) => void;
   onBulkImportAssets?: (assets: FixedAsset[]) => void;
+  fiscalYear?: string;
+  isPeriodLocked?: boolean;
+  nextDocNumber?: string;
+  onPostRevaluationJournal?: (entry: JournalEntry) => void;
 }
 
 export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
@@ -101,9 +106,14 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onNotify,
   onDisposeAsset,
   onBulkImportAssets,
+  fiscalYear = '1404',
+  isPeriodLocked = false,
+  nextDocNumber = '1001',
+  onPostRevaluationJournal,
 }) => {
   const [subTab, setSubTab] = useState<'cheques' | 'currencies' | 'assets'>(initialSubTab);
   const [endorseTarget, setEndorseTarget] = useState<ChequeItem | null>(null);
+  const [fxRevalOpen, setFxRevalOpen] = useState(false);
   const chequeDueAlerts = useMemo(() => getChequeDueAlerts(cheques), [cheques]);
 
   useEffect(() => {
@@ -264,7 +274,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('cheques')}
-            className={`px-3 py-2 md:py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'cheques'
                 ? 'bg-light-primary text-white'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -275,7 +285,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('currencies')}
-            className={`px-3 py-2 md:py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'currencies'
                 ? 'bg-light-primary text-white'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -286,7 +296,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('assets')}
-            className={`px-3 py-2 md:py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'assets'
                 ? 'bg-light-primary text-white'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -297,7 +307,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={onOpenReconcile}
-            className="px-3 py-2 md:py-1.5 rounded-full bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             تطبیق بانکی
           </button>
@@ -830,284 +840,39 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       )}
 
       {subTab === 'currencies' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
-          <article className="xl:col-span-8 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0">
-            <h2 className="font-title text-[14px] font-bold mb-3">نرخ ارزهای مبادلاتی و تسعیر پایان دوره</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
-                <thead>
-                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                    <th className="py-2 px-2">ارز</th>
-                    <th className="py-2 px-2">عنوان</th>
-                    <th className="py-2 px-2 text-end">نرخ معادل (ریال)</th>
-                    <th className="py-2 px-2 text-center">تغییر روزانه</th>
-                    <th className="py-2 px-2">به‌روزرسانی</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                  {currencies.map((cur) => (
-                    <tr key={cur.code}>
-                      <td className="py-2.5 px-2 font-mono font-bold">
-                        {cur.code} ({CURRENCY_META[cur.code].symbol})
-                      </td>
-                      <td className="py-2.5 px-2">{cur.title}</td>
-                      <td className="py-2.5 px-2 text-end">
-                        <AmountInput
-                          ariaLabel={`نرخ ${cur.title}`}
-                          disabled={!permissions.canManageCurrencies}
-                          value={cur.rateToIrr}
-                          onValueChange={(raw) => onUpdateCurrencyRate(cur.code, Number(raw) || 0)}
-                          className="w-28 sm:w-32 px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] text-end"
-                        />
-                      </td>
-                      <td className="py-2.5 px-2 text-center tabular-nums">
-                        <span className={cur.changePct >= 0 ? 'text-success' : 'text-light-primary'}>
-                          {cur.changePct >= 0 ? '+' : ''}
-                          {toPersianDigits(cur.changePct)}٪
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-2 text-[11px] text-light-on-surface-variant">{cur.updatedAt}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </article>
-
-          <article className="xl:col-span-4 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
-            <h2 className="font-title text-[14px] font-bold">مبدل فوری ارز به ریال / تومان</h2>
-            <label className="flex flex-col gap-1 text-[12px]">
-              <span className="font-semibold">انتخاب ارز</span>
-              <select
-                value={fxCode}
-                onChange={(e) => setFxCode(e.target.value as ForeignCurrencyCode)}
-                className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-              >
-                {currencies.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {c.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-[12px]">
-              <span className="font-semibold">مبلغ ارزی</span>
-              <AmountInput
-                ariaLabel="مبلغ ارزی"
-                value={fxAmount}
-                onValueChange={setFxAmount}
-                className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-              />
-            </label>
-            <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[12px] space-y-1">
-              <div className="text-light-on-surface-variant">معادل ریالی:</div>
-              <div className="font-bold text-[15px] text-light-primary dark:text-dark-primary sensitive-money">
-                {formatMoney(convertedIrr, 'IRR')}
-              </div>
-              <div className="text-[11px] text-light-on-surface-variant sensitive-money">
-                معادل تومانی: {formatMoney(convertedIrr, 'IRT')}
-              </div>
-            </div>
-          </article>
-        </div>
+        <AssetsCurrenciesTab
+          currencies={currencies}
+          permissions={permissions}
+          onUpdateCurrencyRate={onUpdateCurrencyRate}
+          onOpenFxRevaluation={onPostRevaluationJournal ? () => setFxRevalOpen(true) : undefined}
+          fxCode={fxCode}
+          setFxCode={setFxCode}
+          fxAmount={fxAmount}
+          setFxAmount={setFxAmount}
+          convertedIrr={convertedIrr}
+        />
       )}
 
       {subTab === 'assets' && (
-        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-[12px] font-bold">گروه دارایی:</span>
-              {['همه', 'ماشین‌آلات انبار', 'ساختمان و سوله', 'تجهیزات IT', 'ناوگان حمل‌ونقل'].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setAssetCategoryFilter(cat)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                    assetCategoryFilter === cat
-                      ? 'bg-light-primary text-white'
-                      : 'bg-light-surface-container-low dark:bg-dark-surface-container'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {onBulkImportAssets && (
-                <button
-                  type="button"
-                  onClick={() => setAssetExcelOpen(true)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant hover:border-light-primary text-[12px] font-semibold cursor-pointer"
-                >
-                  <Icon name="upload_file" className="w-[15px] h-[15px]" />
-                  ورود گروهی اکسل
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={!permissions.canCreateVoucher}
-                onClick={onRunMonthlyDepreciation}
-                className="px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                اجرای استهلاک ماه جاری
-              </button>
-            </div>
-          </div>
-
-          {filteredAssets.length === 0 ? (
-            <EmptyState
-              icon="domain"
-              title="دارایی ثابتی در این گروه ثبت نشده است"
-              description="با تغییر فیلتر گروه دارایی می‌توانید کل دفتر اموال ثابت را مشاهده کنید."
-              actionLabel="نمایش همه گروه‌ها"
-              onAction={() => setAssetCategoryFilter('همه')}
-            />
-          ) : (
-            <>
-              {/* Compact Mobile Card View for Fixed Assets */}
-              <div className="md:hidden space-y-2.5">
-                {filteredAssets.map((a) => {
-                  const bv = Math.max(0, a.cost - a.accumulatedDepreciation);
-                  const retired = a.status === 'خارج از رده';
-                  return (
-                    <div
-                      key={a.id}
-                      className={`p-3 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2 text-[12px] ${retired ? 'opacity-70' : ''}`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-bold truncate">{a.name}</div>
-                          <div className="text-[11px] text-light-on-surface-variant">
-                            {a.category} · <span className="font-mono">{a.code}</span>
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            retired
-                              ? 'bg-light-error-container text-light-on-error-container'
-                              : 'bg-success-container text-on-success-container'
-                          }`}
-                        >
-                          {a.status}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                        <div>
-                          <div className="text-[11px] text-light-on-surface-variant">بهای تمام‌شده</div>
-                          <div className="bh-money sensitive-money">{formatMoney(a.cost, currencyUnit)}</div>
-                        </div>
-                        <div className="text-end">
-                          <div className="text-[11px] text-light-on-surface-variant">ارزش دفتری خالص</div>
-                          <div className="font-bold bh-money sensitive-money">{formatMoney(bv, currencyUnit)}</div>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setLabelAsset(a)}
-                          className="flex-1 py-2 px-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                        >
-                          برچسب اموال
-                        </button>
-                        {!retired && onDisposeAsset && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDisposeAsset(a);
-                              setDisposalKind('sale');
-                              setDisposalProceeds(String(bv));
-                            }}
-                            className="flex-1 py-2 px-2 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                          >
-                            فروش / اسقاط
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full min-w-[720px] text-right border-collapse text-[12px]">
-                  <thead>
-                    <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                      <th className="py-2 px-2">کد اموال</th>
-                      <th className="py-2 px-2">عنوان دارایی</th>
-                      <th className="py-2 px-2">روش استهلاک</th>
-                      <th className="py-2 px-2 text-end">بهای تمام‌شده</th>
-                      <th className="py-2 px-2 text-end">استهلاک انباشته</th>
-                      <th className="py-2 px-2 text-end">ارزش دفتری خالص</th>
-                      <th className="py-2 px-2 text-center">وضعیت</th>
-                      <th className="py-2 px-2 text-end">عملیات</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                    {filteredAssets.map((a) => {
-                      const bv = Math.max(0, a.cost - a.accumulatedDepreciation);
-                      const retired = a.status === 'خارج از رده';
-                      return (
-                        <tr key={a.id} className={retired ? 'opacity-65' : ''}>
-                          <td className="py-2.5 px-2 font-mono">{a.code}</td>
-                          <td className="py-2.5 px-2">
-                            <div className="font-semibold">{a.name}</div>
-                            <div className="text-[11px] text-light-on-surface-variant">{a.category}</div>
-                          </td>
-                          <td className="py-2.5 px-2">{a.method} ({toPersianDigits(a.usefulLifeYears)} سال)</td>
-                          <td className="py-2.5 px-2 text-end bh-money sensitive-money">
-                            {formatMoney(a.cost, currencyUnit)}
-                          </td>
-                          <td className="py-2.5 px-2 text-end bh-money sensitive-money">
-                            {formatMoney(a.accumulatedDepreciation, currencyUnit)}
-                          </td>
-                          <td className="py-2.5 px-2 text-end font-bold bh-money sensitive-money">
-                            {formatMoney(bv, currencyUnit)}
-                          </td>
-                          <td className="py-2.5 px-2 text-center">
-                            <span
-                              className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                                retired
-                                  ? 'bg-light-error-container text-light-on-error-container'
-                                  : 'bg-success-container text-on-success-container'
-                              }`}
-                            >
-                              {a.status}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-2 text-end">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => setLabelAsset(a)}
-                                className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                              >
-                                برچسب اموال
-                              </button>
-                              {!retired && onDisposeAsset && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setDisposeAsset(a);
-                                    setDisposalKind('sale');
-                                    setDisposalProceeds(String(bv));
-                                  }}
-                                  className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                                >
-                                  فروش / اسقاط
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </article>
+        <AssetsFixedAssetsTab
+          filteredAssets={filteredAssets}
+          assetCategoryFilter={assetCategoryFilter}
+          setAssetCategoryFilter={setAssetCategoryFilter}
+          currencyUnit={currencyUnit}
+          permissions={permissions}
+          onRunMonthlyDepreciation={onRunMonthlyDepreciation}
+          onOpenAssetExcel={onBulkImportAssets ? () => setAssetExcelOpen(true) : undefined}
+          onPrintLabel={(a) => setLabelAsset(a)}
+          onOpenDispose={
+            onDisposeAsset
+              ? (a, bv) => {
+                  setDisposeAsset(a);
+                  setDisposalKind('sale');
+                  setDisposalProceeds(String(bv));
+                }
+              : undefined
+          }
+        />
       )}
       {/* Add Sayadi Cheque Modal */}
       {addChequeOpen && (
@@ -1445,129 +1210,29 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         );
       })()}
 
-      {/* Bank SMS Parser Modal */}
-      {smsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setSmsOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
-            <h2 className="font-title text-[15px] font-bold">تجزیه هوشمند پیامک واریز و برداشت بانکی (SMS Parser)</h2>
-            <textarea rows={3} value={smsInput} onChange={(e) => setSmsInput(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            {(() => {
-              const parsed = parseBankSmsText(smsInput);
-              return parsed ? (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
-                  <div className="font-bold">{parsed.kind} · {parsed.bankName} · مرجع {parsed.refCode}</div>
-                  <div className="text-[13px] font-bold sensitive-money">{formatMoney(parsed.amountIrr, currencyUnit)}</div>
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAddBankTx({
-                          id: `btx-${Date.now()}`,
-                          date: parsed.date,
-                          bankName: parsed.bankName,
-                          description: `پیامک بانکی (${parsed.refCode}): ${parsed.description}`,
-                          amount: parsed.amountIrr,
-                          type: parsed.kind,
-                          reconciled: false,
-                        });
-                        setSmsOpen(false);
-                      }}
-                      className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
-                    >
-                      ثبت در گردش بانکی و صف تطبیق
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-rose-600">مبلغ معتبر در متن پیامک شناسایی نشد.</div>
-              );
-            })()}
-          </div>
-        </div>
-      )}
-
-      {/* Fund Transfer Modal */}
-      {transferOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setTransferOpen(false)}>
-          <form
-            data-enter-nav="true"
-            onKeyDown={(e) => handleFormEnterKeyDown(e)}
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSmartDefault('cashbox', txFrom);
-              onFundTransfer(txFrom, txTo, Math.max(1000, Number(txAmt) || 0), txNote);
-              setTransferOpen(false);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
-          >
-            <h2 className="font-title text-[15px] font-bold">انتقال وجه بین صندوق، بانک و تنخواه</h2>
-            <select value={txFrom} onChange={(e) => setTxFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-              <option value="صندوق مرکزی (۱۰۱۰۱)">از: صندوق مرکزی (۱۰۱۰۱)</option>
-              <option value="بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)">از: بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)</option>
-            </select>
-            <select value={txTo} onChange={(e) => setTxTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-              <option value="بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)">به: بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)</option>
-              <option value="صندوق مرکزی (۱۰۱۰۱)">به: صندوق مرکزی (۱۰۱۰۱)</option>
-              <option value="تنخواه‌گردان دفتر تهران (۱۰۱۰۲)">به: تنخواه‌گردان دفتر تهران (۱۰۱۰۲)</option>
-            </select>
-            <AmountInput ariaLabel="مبلغ انتقال (ریال)" showWords value={txAmt} onValueChange={setTxAmt} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <input type="text" value={txNote} onChange={(e) => setTxNote(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setTransferOpen(false)} className="min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-              <button type="submit" className="min-h-[44px] md:min-h-0 px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">ثبت سند انتقال</button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Cash Shift Close Modal */}
-      {shiftOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setShiftOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
-            <h2 className="font-title text-[15px] font-bold">بستن شیفت صندوق و تطبیق موجودی نقد (Z-Report)</h2>
-            <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container space-y-1">
-              <div className="flex justify-between">
-                <span>موجودی دفتری صندوق (۱۰۱۰۱):</span>
-                <strong className="bh-money sensitive-money">{formatMoney(22_500_000, currencyUnit)}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span>موجودی شمارش‌شده فیزیکی:</span>
-                <strong className="bh-money sensitive-money">{formatMoney(Number(shiftCountedCash) || 0, currencyUnit)}</strong>
-              </div>
-              <div className="flex justify-between border-t border-light-outline-variant pt-1">
-                <span>کسری / اضافی صندوق:</span>
-                <strong className="bh-money sensitive-money">{formatMoney((Number(shiftCountedCash) || 0) - 22_500_000, currencyUnit)}</strong>
-              </div>
-            </div>
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold">مبلغ شمارش‌شده نقد در دخل (ریال)</span>
-              <AmountInput ariaLabel="مبلغ شمارش‌شده نقد در دخل" showWords value={shiftCountedCash} onValueChange={setShiftCountedCash} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShiftOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">بستن</button>
-              <button
-                type="button"
-                onClick={() => {
-                  onAddBankTx({
-                    id: `btx-shift-${Date.now()}`,
-                    date: getTodayShamsi(),
-                    bankName: 'صندوق مرکزی',
-                    description: `بستن شیفت صندوق (شمارش: ${toPersianDigits(Number(shiftCountedCash) || 0)})`,
-                    amount: Number(shiftCountedCash) || 0,
-                    type: 'واریز',
-                    reconciled: true,
-                  });
-                  setShiftOpen(false);
-                }}
-                className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
-              >
-                ثبت نهایی و بستن شیفت
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AssetsQuickTreasuryModals
+        currencyUnit={currencyUnit}
+        smsOpen={smsOpen}
+        setSmsOpen={setSmsOpen}
+        smsInput={smsInput}
+        setSmsInput={setSmsInput}
+        onAddBankTx={onAddBankTx}
+        transferOpen={transferOpen}
+        setTransferOpen={setTransferOpen}
+        txFrom={txFrom}
+        setTxFrom={setTxFrom}
+        txTo={txTo}
+        setTxTo={setTxTo}
+        txAmt={txAmt}
+        setTxAmt={setTxAmt}
+        txNote={txNote}
+        setTxNote={setTxNote}
+        onFundTransfer={onFundTransfer}
+        shiftOpen={shiftOpen}
+        setShiftOpen={setShiftOpen}
+        shiftCountedCash={shiftCountedCash}
+        setShiftCountedCash={setShiftCountedCash}
+      />
 
       {/* Printable Fixed Asset Property Label Modal */}
       {labelAsset && (
@@ -1885,6 +1550,21 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         currencyUnit={currencyUnit}
         onClose={() => setRasGiriOpen(false)}
       />
+      {onPostRevaluationJournal && (
+        <FxRevaluationModal
+          open={fxRevalOpen}
+          onClose={() => setFxRevalOpen(false)}
+          invoices={invoices}
+          journals={journals}
+          currencies={currencies}
+          currencyUnit={currencyUnit}
+          fiscalYear={fiscalYear}
+          isPeriodLocked={isPeriodLocked}
+          nextDocNumber={nextDocNumber}
+          onPostJournal={onPostRevaluationJournal}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };

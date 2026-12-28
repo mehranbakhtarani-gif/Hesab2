@@ -26,6 +26,7 @@ import {
   parseHolooImportDossierRows,
 } from '../../core/services/holooExcelImport';
 import { BulkExcelImportModal } from '../components/BulkExcelImportModal';
+import { PayrollStatutoryExportModal } from '../components/PayrollStatutoryExportModal';
 import { AmountInput, handleFormEnterKeyDown } from '../components/UiPrimitives';
 
 interface ExtraModulesWorkspaceProps {
@@ -74,6 +75,7 @@ interface ExtraModulesWorkspaceProps {
   onSyncFifoValues?: () => void;
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
@@ -113,6 +115,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   onSyncFifoValues,
   onNavigateTab,
   onSelectAccount,
+  onNotify,
 }) => {
   // Chart of accounts filters
   const [accSearch, setAccSearch] = useState('');
@@ -145,6 +148,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [accountsExcelOpen, setAccountsExcelOpen] = useState(false);
   const [dossiersExcelOpen, setDossiersExcelOpen] = useState(false);
   const [employeesExcelOpen, setEmployeesExcelOpen] = useState(false);
+  const [statutoryExportOpen, setStatutoryExportOpen] = useState(false);
   const [costCentersExcelOpen, setCostCentersExcelOpen] = useState(false);
 
   // Subcontract creation form
@@ -1116,6 +1120,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               )}
               <button
                 type="button"
+                onClick={() => setStatutoryExportOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/15 text-sky-800 dark:text-sky-200 border border-sky-500/30 text-[11px] font-bold cursor-pointer min-h-[32px]"
+              >
+                <Icon name="assignment_turned_in" className="w-[15px] h-[15px]" aria-hidden="true" />
+                خروجی رسمی بیمه (DSK) و مالیات (TTMS)
+              </button>
+              <button
+                type="button"
                 onClick={() => setGuideOpen((g) => ({ ...g, payroll: !g.payroll }))}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer min-h-[32px]"
               >
@@ -1387,6 +1399,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               onConfirm={(emps) => onBulkImportEmployees(emps)}
             />
           )}
+          <PayrollStatutoryExportModal
+            open={statutoryExportOpen}
+            onClose={() => setStatutoryExportOpen(false)}
+            companyName={companyName}
+            employees={employees}
+            currencyUnit={currencyUnit}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
         </article>
       ) : (
         <div className="flex flex-col gap-4 text-[12px]">

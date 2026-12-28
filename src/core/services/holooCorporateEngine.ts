@@ -5,7 +5,9 @@ import {
   toPersianDigits,
 } from '../domain/accountingData';
 import {
+  getShamsiMonthDays,
   isShamsiDateLocked,
+  isShamsiLeapYear,
   normalizeShamsiDatePadded,
   parseShamsiParts,
 } from '../domain/accountingPrimitives';
@@ -80,12 +82,15 @@ export interface CashAccountLiveBalance {
 
 export function computeCashAccountBalances(
   accounts: CashAccountRecord[],
-  journals: JournalEntry[]
+  journals: JournalEntry[],
+  options?: { includeDrafts?: boolean }
 ): CashAccountLiveBalance[] {
+  const includeDrafts = options?.includeDrafts ?? false;
   return accounts.map((acc) => {
     let debit = 0;
     let credit = 0;
     for (const j of journals) {
+      if (!includeDrafts && j.status === 'پیش‌نویس') continue;
       if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
         for (const line of j.lineItems) {
           if (line.accountCode === acc.code) {
@@ -213,8 +218,15 @@ function parseSimpleShamsiDayIndex(dateStr: string): number | null {
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const d = Number(m[3]);
-  const monthOffset = mo <= 6 ? (mo - 1) * 31 : 6 * 31 + (mo - 7) * 30;
-  return y * 365 + monthOffset + d;
+  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1) return null;
+  let total = 0;
+  for (let yr = 1300; yr < y; yr += 1) {
+    total += isShamsiLeapYear(yr) ? 366 : 365;
+  }
+  for (let mn = 1; mn < mo; mn += 1) {
+    total += getShamsiMonthDays(y, mn);
+  }
+  return total + d;
 }
 
 export interface ChequeDueAlert {
@@ -234,7 +246,14 @@ export function getChequeDueAlerts(
 
   const alerts: ChequeDueAlert[] = [];
   for (const ch of cheques) {
-    if (ch.status === 'پاس شده' || ch.status === 'خرج شده') continue;
+    if (
+      ch.status === 'پاس شده' ||
+      ch.status === 'خرج شده' ||
+      ch.status === 'باطل شده' ||
+      ch.status === 'تنزیل شده'
+    ) {
+      continue;
+    }
     const dueIdx = parseSimpleShamsiDayIndex(ch.dueDate);
     if (dueIdx === null) continue;
     const diff = dueIdx - todayIdx;

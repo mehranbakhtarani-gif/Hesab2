@@ -231,13 +231,24 @@ export function applyInvoiceInventoryAndFifo(params: {
 
       let qtyRemainingToIssue = line.quantity;
       let lineCogs = 0;
+      const weightedAvgBeforeIssue =
+        invItem && invItem.fifoUnitCost > 0
+          ? invItem.fifoUnitCost
+          : orderedLayers.length > 0
+          ? orderedLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0) /
+            Math.max(1, availableInWarehouse)
+          : Math.round(line.unitPrice * 0.78);
 
       for (const layer of orderedLayers) {
         if (qtyRemainingToIssue <= 0) break;
         const take = Math.min(layer.remainingQty, qtyRemainingToIssue);
         layer.remainingQty -= take;
         qtyRemainingToIssue -= take;
-        lineCogs += take * layer.unitCost;
+        if (costingMethod === 'weighted_avg') {
+          lineCogs += take * weightedAvgBeforeIssue;
+        } else {
+          lineCogs += take * layer.unitCost;
+        }
       }
 
       // Only permit fallback valuation when allowNegativeInventory is explicitly true
@@ -248,9 +259,11 @@ export function applyInvoiceInventoryAndFifo(params: {
           );
         }
         const fallbackUnitCost =
-          line.originalUnitCostIrr ??
-          invItem?.fifoUnitCost ??
-          Math.round(line.unitPrice * 0.78);
+          costingMethod === 'weighted_avg'
+            ? weightedAvgBeforeIssue
+            : line.originalUnitCostIrr ??
+              invItem?.fifoUnitCost ??
+              Math.round(line.unitPrice * 0.78);
         lineCogs += qtyRemainingToIssue * fallbackUnitCost;
       }
 
@@ -263,11 +276,16 @@ export function applyInvoiceInventoryAndFifo(params: {
         const remainingSkuLayers = nextLayers.filter(
           (l) => l.sku === targetSku && l.remainingQty > 0
         );
-        const nextValue = Math.round(
-          remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0)
-        );
+        const nextValue =
+          costingMethod === 'weighted_avg'
+            ? Math.round(nextQty * weightedAvgBeforeIssue)
+            : Math.round(
+                remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0)
+              );
         const nextUnitCost =
-          remainingSkuLayers.length > 0
+          costingMethod === 'weighted_avg'
+            ? Math.round(weightedAvgBeforeIssue)
+            : remainingSkuLayers.length > 0
             ? remainingSkuLayers[0].unitCost
             : invItem.fifoUnitCost;
         const nextCartons = Math.max(
@@ -286,7 +304,12 @@ export function applyInvoiceInventoryAndFifo(params: {
           qtyOnHand: nextQty,
           cartonCount: nextCartons,
           fifoUnitCost: nextUnitCost,
-          totalValue: remainingSkuLayers.length > 0 ? nextValue : nextQty * invItem.fifoUnitCost,
+          totalValue:
+            costingMethod === 'weighted_avg'
+              ? nextValue
+              : remainingSkuLayers.length > 0
+              ? nextValue
+              : nextQty * invItem.fifoUnitCost,
           warehouseBalances: Object.keys(nextWhBalances).length > 0 ? nextWhBalances : undefined,
           lastBatchDate: invoice.date || getTodayShamsi(),
         };
@@ -1096,10 +1119,11 @@ export function executeInvoiceVoidAtomically(params: {
       nextFifoLayers = cloneLayers;
     } else if (reverseMap[invoice.invoiceType]) {
       // Compute exact COGS from existing journals if present to pass into FIFO restore
+      const accCogsCode = resolveAccountCode('cogs', accountMapping);
       const matched = journals.filter((j) => j.reference === invoice.invoiceNumber);
       for (const j of matched) {
         for (const l of j.lineItems ?? []) {
-          if (l.accountCode === '70101' && l.debit > 0) reversedCogs += l.debit;
+          if (l.accountCode === accCogsCode && l.debit > 0) reversedCogs += l.debit;
         }
       }
       const pseudoInvoice: InvoiceRecord = {
@@ -1743,7 +1767,7 @@ export const DEFAULT_PAYROLL_STATUTORY_1404: PayrollStatutoryTable = {
   employeeInsuranceRate: 0.07,
   employerInsuranceRate: 0.23,
   monthlyInsuranceCeilingIrr: 727_641_600,
-  childAllowancePerChildIrr: 7_166_184,
+  childAllowancePerChildIrr: 10_300_000,
   overtimeMultiplier: 1.4,
   monthlyWorkHours: 220,
   monthlyAbsenceDivisor: 30,
@@ -3610,7 +3634,13 @@ export function computeLiveFinancialRatios(trialRows: TrialBalanceRow[]): LiveFi
   const currentAssets = cashBankAr + inventoryVal;
   const currentLiabilities = Math.max(1, sumCreditsByPrefix(['301', '302', '305']));
 
-  const totalRevenueIrr = sumCreditsByPrefix(['601', '602', '6']);
+  // Net revenue subtracts contra-revenue debit balances (e.g. 60102 sales returns & discounts)
+  const totalRevenueIrr = Math.max(
+    0,
+    trialRows
+      .filter((r) => r.code.startsWith('6'))
+      .reduce((s, r) => s + (r.closingCredit - r.closingDebit), 0)
+  );
   const cogsIrr = sumDebitsByPrefix(['701']);
   const totalExpenseIrr = sumDebitsByPrefix(['7']);
   const netProfitIrr = totalRevenueIrr - totalExpenseIrr;
@@ -4514,12 +4544,16 @@ export function buildAssetDisposalJournal(params: {
   proceedsIrr: number;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
 }): {
   journal: JournalEntry;
   bookValueIrr: number;
   gainLossIrr: number;
 } {
-  const { asset, disposalKind, proceedsIrr, docNumber, date } = params;
+  const { asset, disposalKind, proceedsIrr, docNumber, date, accountMapping } = params;
+  const accFixedAssets = resolveAccountCode('fixedAssets', accountMapping);
+  const accAccumDep = resolveAccountCode('accumulatedDepreciation', accountMapping);
+  const accBank = resolveAccountCode('bank', accountMapping);
   const cost = Math.max(0, Math.round(asset.cost));
   const accum = Math.min(cost, Math.max(0, Math.round(asset.accumulatedDepreciation)));
   const bookValueIrr = cost - accum;
@@ -4534,7 +4568,7 @@ export function buildAssetDisposalJournal(params: {
   const rawLines: NonNullable<JournalEntry['lineItems']> = [];
   if (proceeds > 0) {
     rawLines.push({
-      accountCode: '10201',
+      accountCode: accBank,
       accountName: 'بانک و خزانه',
       description: desc,
       debit: proceeds,
@@ -4543,7 +4577,7 @@ export function buildAssetDisposalJournal(params: {
   }
   if (accum > 0) {
     rawLines.push({
-      accountCode: '10602',
+      accountCode: accAccumDep,
       accountName: 'استهلاک انباشته دارایی‌های ثابت',
       description: desc,
       debit: accum,
@@ -4561,7 +4595,7 @@ export function buildAssetDisposalJournal(params: {
   }
   if (cost > 0) {
     rawLines.push({
-      accountCode: '10601',
+      accountCode: accFixedAssets,
       accountName: 'دارایی‌های ثابت مشهود',
       description: desc,
       debit: 0,
@@ -4587,7 +4621,7 @@ export function buildAssetDisposalJournal(params: {
       docNumber,
       date: date || getTodayShamsi(),
       description: desc,
-      accountCode: '10601',
+      accountCode: accFixedAssets,
       accountName: 'دارایی‌های ثابت مشهود',
       voucherType: 'عمومی',
       debit: total,
@@ -4611,8 +4645,8 @@ export interface ShopExpenseCategory {
 export const SHOP_EXPENSE_CATEGORIES: readonly ShopExpenseCategory[] = [
   { code: '70401', title: 'اجاره و شارژ مغازه / انبار' },
   { code: '70201', title: 'کرایه حمل، پیک و باربری' },
-  { code: '70101', title: 'حقوق و دستمزد روزمزد' },
-  { code: '70301', title: 'قبوض آب، برق، گاز و اینترنت' },
+  { code: '70301', title: 'حقوق و دستمزد روزمزد' },
+  { code: '70404', title: 'قبوض آب، برق، گاز و اینترنت' },
   { code: '70501', title: 'پذیرایی و ملزومات مصرفی' },
   { code: '70901', title: 'تعمیرات، بسته‌بندی و سایر هزینه‌ها' },
 ];
@@ -4779,7 +4813,7 @@ export function buildSimpleCashflowEntry(params: {
       reason: journalDesc,
       amount: amountIrr,
       type: input.kind === 'receipt_from_party' ? 'دریافتنی' : 'پرداختنی',
-      status: 'نزد صندوق',
+      status: input.kind === 'receipt_from_party' ? 'نزد صندوق' : 'در جریان',
     };
   }
 

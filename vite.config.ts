@@ -16,6 +16,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
+      useCredentials: true,
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
       manifest: {
         id: '/',
@@ -62,14 +63,9 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        // Precache all core + lazy UI chunks, WOFF2 fonts, icons, and local backgrounds for 100% offline operation
+        // Precache all core + lazy UI chunks, WOFF2 fonts, and local backgrounds (icons & manifest added automatically by VitePWA)
         globPatterns: [
           'index.html',
-          'manifest.webmanifest',
-          'favicon.ico',
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-*.png',
           'fonts/*.woff2',
           'assets/*.{js,css}',
           'assets/aistudio/*.webp',
@@ -78,6 +74,7 @@ export default defineConfig({
         globIgnores: [
           '**/vendor-pdf-*',
           '**/vendor-xlsx-*',
+          '**/vendor-firebase-*',
           '**/purify.es-*',
           '**/index.es-*',
         ],
@@ -150,6 +147,9 @@ export default defineConfig({
           }
           if (id.includes('node_modules/qrcode')) {
             return 'vendor-qr';
+          }
+          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+            return 'vendor-firebase';
           }
           if (id.includes('node_modules/lucide-react')) {
             return 'vendor-icons';

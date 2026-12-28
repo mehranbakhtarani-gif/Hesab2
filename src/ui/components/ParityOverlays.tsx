@@ -45,7 +45,7 @@ export const AccountingActionPaletteModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl glass-bento bh-dialog-shell text-[12px]"
+        className="bh-dialog-pop w-full max-w-xl rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl glass-bento bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bh-dialog-header flex items-center gap-2 px-3 py-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -524,7 +524,7 @@ export const TableColumnCustomizer: React.FC<{
           preferredAlign="end"
           onClose={() => setOpen(false)}
           ariaLabel="شخصی‌سازی ستون‌ها"
-          className="top-full end-0 w-52 max-w-[calc(100vw-1.5rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
+          className="w-52 max-w-[calc(100vw-1rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
         >
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-1 mb-1">
             <span className="font-bold">شخصی‌سازی ستون‌ها</span>

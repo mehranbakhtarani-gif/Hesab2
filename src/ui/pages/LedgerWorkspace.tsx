@@ -38,6 +38,7 @@ interface LedgerWorkspaceProps {
   onEditJournal?: (entry: JournalEntry) => void;
   onReverseJournal?: (entry: JournalEntry) => void;
   onPrintJournal: (entry: JournalEntry) => void;
+  onPrintThermalJournal?: (entry: JournalEntry, size?: 'thermal_80mm' | 'thermal_58mm') => void;
   onSelectAccount: (code: string, title: string) => void;
 }
 
@@ -64,6 +65,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   onEditJournal,
   onReverseJournal,
   onPrintJournal,
+  onPrintThermalJournal,
   onSelectAccount,
 }) => {
   const [search, setSearch] = useState('');
@@ -651,9 +653,11 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           <EmptyState
             icon="search_off"
             title="هیچ سندی با فیلترهای انتخاب‌شده یافت نشد"
-            description="بازه تاریخ، حساب معین یا عبارت جستجو را تغییر دهید."
+            description="بازه تاریخ، حساب معین یا عبارت جستجو را تغییر دهید یا یک سند جدید ثبت کنید."
             actionLabel="نمایش همه اسناد"
             onAction={resetAllLedgerFilters}
+            secondaryLabel="ثبت سند جدید"
+            onSecondaryAction={() => onOpenNewJournal()}
           />
         ) : (
           <>
@@ -722,6 +726,18 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                     >
                       <Icon name="print" className="w-[16px] h-[16px]" aria-hidden="true" />
                     </button>
+                    {onPrintThermalJournal && (
+                      <button
+                        type="button"
+                        onClick={() => onPrintThermalJournal(j, 'thermal_80mm')}
+                        aria-label={`چاپ فیش رسید سند ${j.docNumber}`}
+                        title="چاپ مستقیم فیش ۸۰/۵۸ میلی‌متری"
+                        className="inline-flex items-center gap-1 px-2.5 h-9 rounded-lg bg-sky-600/12 text-sky-800 dark:text-sky-200 border border-sky-500/35 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Icon name="receipt_long" className="w-[15px] h-[15px]" aria-hidden="true" />
+                        <span>فیش</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -877,6 +893,17 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                           >
                             <Icon name="print" className="w-[15px] h-[15px]" aria-hidden="true" />
                           </button>
+                          {onPrintThermalJournal && (
+                            <button
+                              type="button"
+                              onClick={() => onPrintThermalJournal(j, 'thermal_80mm')}
+                              aria-label={`چاپ فیش رسید سند ${j.docNumber}`}
+                              title="چاپ مستقیم فیش حرارتی ۸۰ و ۵۸ میلی‌متری"
+                              className="p-1.5 rounded bg-sky-600/12 text-sky-800 dark:text-sky-200 border border-sky-500/35 hover:bg-sky-600 hover:text-white cursor-pointer"
+                            >
+                              <Icon name="receipt_long" className="w-[15px] h-[15px]" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1271,10 +1298,30 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onPrintJournal(doc)}
-                  className="flex-1 py-2 rounded-xl bg-light-tertiary text-white font-bold cursor-pointer"
+                  className="flex-1 min-h-[38px] py-2 rounded-xl bg-light-tertiary text-white font-bold cursor-pointer"
                 >
                   چاپ / PDF
                 </button>
+                {onPrintThermalJournal && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onPrintThermalJournal(doc, 'thermal_80mm')}
+                      className="flex-1 min-h-[38px] py-2 px-2 rounded-xl bg-sky-600/12 border border-sky-500/35 text-sky-800 dark:text-sky-200 font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Icon name="receipt_long" className="w-4 h-4" />
+                      <span>فیش ۸۰</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPrintThermalJournal(doc, 'thermal_58mm')}
+                      className="flex-1 min-h-[38px] py-2 px-2 rounded-xl bg-sky-600/12 border border-sky-500/35 text-sky-800 dark:text-sky-200 font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Icon name="receipt_long" className="w-4 h-4" />
+                      <span>فیش ۵۸</span>
+                    </button>
+                  </>
+                )}
               </div>
             </aside>
           </div>

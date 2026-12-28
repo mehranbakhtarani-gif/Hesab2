@@ -195,7 +195,7 @@ export const SECONDARY_NAV_ITEMS: { id: NavTab; label: string; icon: string; des
  * ============================================================================ */
 
 export function playAudioCue(
-  kind: 'success' | 'click' | 'warning',
+  kind: 'success' | 'click' | 'warning' | 'settle' | 'error' | 'nav',
   enabled = true
 ): void {
   if (!enabled || typeof window === 'undefined') return;
@@ -219,6 +219,23 @@ export function playAudioCue(
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.start(now);
       osc.stop(now + 0.19);
+    } else if (kind === 'settle') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.16);
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.start(now);
+      osc.stop(now + 0.29);
+    } else if (kind === 'error') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(145, now + 0.18);
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.start(now);
+      osc.stop(now + 0.23);
     } else if (kind === 'warning') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(340, now);
@@ -227,6 +244,13 @@ export function playAudioCue(
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.start(now);
       osc.stop(now + 0.19);
+    } else if (kind === 'nav') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      gain.gain.setValueAtTime(0.016, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.start(now);
+      osc.stop(now + 0.05);
     } else {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(660, now);
@@ -584,25 +608,56 @@ export function calculateIranPayrollItem(emp: EmployeeRecord): {
   incomeTaxIrr: number;
   netPayIrr: number;
 } {
+  const hourlyRate = emp.baseMonthlySalaryIrr / 220;
+  const overtimePay = Math.round((emp.overtimeHours ?? 0) * hourlyRate * 1.4);
+  const absenceDeduction = Math.round((emp.absenceDays ?? 0) * (emp.baseMonthlySalaryIrr / 30));
   const childBenefit = emp.childrenCount * 10_300_000;
-  const grossPayIrr = Math.round(
-    emp.baseMonthlySalaryIrr + emp.housingAllowanceIrr + emp.groceryBonusIrr + childBenefit
+  const otherBenefits = Math.round(emp.otherBenefitsIrr ?? 0);
+  const grossPayIrr = Math.max(
+    0,
+    Math.round(
+      emp.baseMonthlySalaryIrr +
+        emp.housingAllowanceIrr +
+        emp.groceryBonusIrr +
+        childBenefit +
+        overtimePay +
+        otherBenefits -
+        absenceDeduction
+    )
   );
-  const employeeInsuranceIrr = Math.round(grossPayIrr * 0.07);
-  const employerInsuranceIrr = Math.round(grossPayIrr * 0.23);
+  // 1404 Tamin Ejtemaei monthly insurable ceiling: 727,641,600 IRR
+  const insurableBase = Math.min(grossPayIrr, 727_641_600);
+  const employeeInsuranceIrr = Math.round(insurableBase * 0.07);
+  const employerInsuranceIrr = Math.round(insurableBase * 0.23);
   const taxableIncomeIrr = Math.max(0, grossPayIrr - employeeInsuranceIrr);
 
-  // 1404 progressive monthly exemption: 240,000,000 IRR
-  const exemption = 240_000_000;
+  // 1404 progressive monthly brackets: 0-240M (0%), 240-300M (10%), 300-380M (15%), 380-500M (20%), >500M (30%)
+  const brackets: Array<{ upTo: number | null; rate: number }> = [
+    { upTo: 240_000_000, rate: 0 },
+    { upTo: 300_000_000, rate: 0.1 },
+    { upTo: 380_000_000, rate: 0.15 },
+    { upTo: 500_000_000, rate: 0.2 },
+    { upTo: null, rate: 0.3 },
+  ];
   let incomeTaxIrr = 0;
-  if (taxableIncomeIrr > exemption) {
-    const excess = taxableIncomeIrr - exemption;
-    const tier1 = Math.min(excess, 60_000_000);
-    const tier2 = Math.max(0, Math.min(excess - 60_000_000, 120_000_000));
-    const tier3 = Math.max(0, excess - 180_000_000);
-    incomeTaxIrr = Math.round(tier1 * 0.1 + tier2 * 0.15 + tier3 * 0.2);
+  if (emp.taxExemptionOverrideIrr !== undefined) {
+    incomeTaxIrr = Math.round(Math.max(0, taxableIncomeIrr - emp.taxExemptionOverrideIrr) * 0.1);
+  } else {
+    let prev = 0;
+    let rawTax = 0;
+    for (const b of brackets) {
+      if (taxableIncomeIrr <= prev) break;
+      const cap = b.upTo ?? Number.POSITIVE_INFINITY;
+      const slice = Math.min(taxableIncomeIrr, cap) - prev;
+      if (slice > 0) rawTax += slice * b.rate;
+      prev = cap;
+    }
+    incomeTaxIrr = Math.round(rawTax);
   }
-  const netPayIrr = Math.max(0, grossPayIrr - employeeInsuranceIrr - incomeTaxIrr);
+  const loanAdvance = Math.round(
+    (emp.loanInstallmentDeductionIrr ?? 0) + (emp.advanceDeductionIrr ?? 0)
+  );
+  const netPayIrr = Math.max(0, grossPayIrr - employeeInsuranceIrr - incomeTaxIrr - loanAdvance);
   return {
     grossPayIrr,
     employeeInsuranceIrr,
@@ -1360,6 +1415,58 @@ export type AiAppCommand =
   | { type: 'set_audio_feedback'; enabled: boolean; label: string }
   | { type: 'set_voice_output'; enabled: boolean; label: string }
   | { type: 'set_executive_mode'; enabled: boolean; label: string }
+  | { type: 'toggle_nav_tab'; tab: NavTab; visible: boolean; label: string }
+  | { type: 'move_nav_tab'; tab: NavTab; direction: 'up' | 'down' | 'first' | 'last'; label: string }
+  | {
+      type: 'toggle_topbar_widget';
+      widget: 'showClock' | 'showAudioToggle' | 'showCurrencyToggle' | 'showQuickSearch';
+      visible: boolean;
+      label: string;
+    }
+  | {
+      type: 'toggle_overview_card';
+      card: 'riskAlerts' | 'kpis' | 'ledgers' | 'hubMap' | 'liquidity' | 'calendar';
+      visible: boolean;
+      label: string;
+    }
+  | {
+      type: 'move_overview_card';
+      card: 'riskAlerts' | 'kpis' | 'ledgers' | 'hubMap' | 'liquidity' | 'calendar';
+      direction: 'up' | 'down' | 'first' | 'last';
+      label: string;
+    }
+  | { type: 'set_motion_level'; level: 'full' | 'subtle' | 'off'; label: string }
+  | {
+      type: 'set_ambient_atmosphere';
+      atmosphere: 'default' | 'paper' | 'oled' | 'calm-aurora' | 'ocean-mist';
+      label: string;
+    }
+  | { type: 'set_show_all_modules'; enabled: boolean; label: string }
+  | {
+      type: 'set_header_style';
+      heightPx?: number;
+      headerStyle?: 'glass' | 'solid' | 'floating' | 'minimal';
+      brandIconName?: string;
+      brandShape?: 'circle' | 'rounded' | 'square' | 'pill';
+      label: string;
+    }
+  | {
+      type: 'set_nav_style';
+      widthPx?: number;
+      navStyle?: 'pills' | 'underline' | 'minimal' | 'boxed';
+      navSize?: 'sm' | 'md' | 'lg';
+      dockRadiusPx?: number;
+      dockHeightPx?: number;
+      label: string;
+    }
+  | {
+      type: 'set_card_style';
+      radiusPx?: number;
+      cardDensity?: 'compact' | 'normal' | 'spacious';
+      cardStyle?: 'glass' | 'bordered' | 'elevated' | 'flat';
+      label: string;
+    }
+  | { type: 'reset_ui_layout'; label: string }
   | { type: 'navigate'; tab: NavTab; label: string }
   | {
       type: 'open_tool';
@@ -1368,6 +1475,7 @@ export type AiAppCommand =
         | 'sync_settings'
         | 'backup_settings'
         | 'theme_settings'
+        | 'customize_studio'
         | 'audit_log'
         | 'calculator'
         | 'time_machine'
@@ -1461,6 +1569,200 @@ export function parseOfflineAiAppCommands(
     });
   }
 
+  // 4b. Header, Brand Icon/Shape, Nav/Sidebar Width/Style & Card Style/Radius
+  const mentionsHeader = /(هدر|سربرگ|نوار بالا|بالای صفحه|ایکون دست راست|آیکون دست راست|ایکون برند|آیکون برند|لوگو)/.test(q);
+  if (mentionsHeader) {
+    const headerPatch: {
+      heightPx?: number;
+      headerStyle?: 'glass' | 'solid' | 'floating' | 'minimal';
+      brandIconName?: string;
+      brandShape?: 'circle' | 'rounded' | 'square' | 'pill';
+    } = {};
+    const headerLabels: string[] = [];
+
+    if (/(شناور|floating)/.test(q)) {
+      headerPatch.headerStyle = 'floating';
+      headerLabels.push('استایل شناور');
+    } else if (/(یکدست|ساده سفید|توپر|solid)/.test(q)) {
+      headerPatch.headerStyle = 'solid';
+      headerLabels.push('استایل یکدست');
+    } else if (/(مینیمال|شفاف|minimal)/.test(q)) {
+      headerPatch.headerStyle = 'minimal';
+      headerLabels.push('استایل مینیمال');
+    } else if (/(شیشه|glass)/.test(q)) {
+      headerPatch.headerStyle = 'glass';
+      headerLabels.push('استایل شیشه‌ای');
+    }
+
+    if (/(بلندتر|بزرگتر|بیشتر|پهن تر|ارتفاع زیاد)/.test(q) && /(ارتفاع|هدر|سربرگ)/.test(q)) {
+      headerPatch.heightPx = 68;
+      headerLabels.push('ارتفاع بلندتر');
+    } else if (/(کوتاه تر|کوچکتر|فشرده|کمتر|جمع و جور)/.test(q) && /(ارتفاع|هدر|سربرگ)/.test(q)) {
+      headerPatch.heightPx = 48;
+      headerLabels.push('ارتفاع فشرده‌تر');
+    }
+
+    if (/(دایره|گرد کامل)/.test(q) && /(ایکون|آیکون|لوگو|شکل|برند)/.test(q)) {
+      headerPatch.brandShape = 'circle';
+      headerLabels.push('شکل دایره‌ای آیکون');
+    } else if (/(کپسول|بیضی)/.test(q) && /(ایکون|آیکون|لوگو|شکل|برند)/.test(q)) {
+      headerPatch.brandShape = 'pill';
+      headerLabels.push('شکل کپسولی آیکون');
+    } else if (/(مربع|چهارگوش|تیز)/.test(q) && /(ایکون|آیکون|لوگو|شکل|برند)/.test(q)) {
+      headerPatch.brandShape = 'square';
+      headerLabels.push('شکل مربعی آیکون');
+    } else if (/(گرد|گوشه گرد)/.test(q) && /(ایکون|آیکون|لوگو|شکل|برند)/.test(q)) {
+      headerPatch.brandShape = 'rounded';
+      headerLabels.push('شکل گرد آیکون');
+    }
+
+    const iconMap: Array<{ pattern: RegExp; icon: string; name: string }> = [
+      { pattern: /(بانک|عمارت)/, icon: 'account_balance', name: 'بانک' },
+      { pattern: /(ستاره|هوشمند|اسپارک)/, icon: 'auto_awesome', name: 'ستاره هوشمند' },
+      { pattern: /(فروشگاه|مغازه)/, icon: 'storefront', name: 'فروشگاه' },
+      { pattern: /(سپر|امنیت)/, icon: 'verified_user', name: 'سپر امنیتی' },
+      { pattern: /(کره|جهان|بین الملل)/, icon: 'public', name: 'کره زمین' },
+      { pattern: /(ارز|تبادل)/, icon: 'currency_exchange', name: 'تبادل ارز' },
+      { pattern: /(انبار|بسته|کالا)/, icon: 'inventory_2', name: 'انبار' },
+      { pattern: /(صاعقه|سریع|برق)/, icon: 'bolt', name: 'صاعقه' },
+      { pattern: /(فاکتور|رسید)/, icon: 'receipt_long', name: 'فاکتور' },
+      { pattern: /(ماشین حساب)/, icon: 'calculate', name: 'ماشین‌حساب' },
+      { pattern: /(قطب نما)/, icon: 'explore', name: 'قطب‌نما' },
+      { pattern: /(نمودار|تحلیل)/, icon: 'analytics', name: 'نمودار' },
+      { pattern: /(پرداخت|کارت)/, icon: 'payments', name: 'پرداخت' },
+      { pattern: /(داشبورد)/, icon: 'dashboard', name: 'داشبورد' },
+    ];
+    if (/(ایکون|آیکون|لوگو|نماد)/.test(q)) {
+      const matchedIcon = iconMap.find((m) => m.pattern.test(q));
+      if (matchedIcon) {
+        headerPatch.brandIconName = matchedIcon.icon;
+        headerLabels.push(`آیکون ${matchedIcon.name}`);
+      } else if (/(عوض کن|تغییر بده|متفاوت|جدید)/.test(q) && !headerPatch.brandShape) {
+        headerPatch.brandIconName = 'account_balance';
+        headerLabels.push('تغییر آیکون به نماد مالی');
+      }
+    }
+
+    if (headerLabels.length > 0) {
+      commands.push({
+        type: 'set_header_style',
+        ...headerPatch,
+        label: `شخصی‌سازی هدر: ${headerLabels.join('، ')}`,
+      });
+    }
+  }
+
+  const mentionsNavWidthOrStyle = /(عرض نوار|عرض سایدبار|نوار ابزار|نوار ناوبری|منوی کناری|استایل منو|اندازه منو|نوار پایین)/.test(q);
+  if (mentionsNavWidthOrStyle) {
+    const navPatch: {
+      widthPx?: number;
+      navStyle?: 'pills' | 'underline' | 'minimal' | 'boxed';
+      navSize?: 'sm' | 'md' | 'lg';
+      dockRadiusPx?: number;
+      dockHeightPx?: number;
+    } = {};
+    const navLabels: string[] = [];
+
+    if (/(بیشتر|بزرگتر|عریض|پهن|بازتر)/.test(q) && /(عرض|نوار|سایدبار)/.test(q)) {
+      navPatch.widthPx = 304;
+      navLabels.push('افزایش عرض نوار ابزار (۳۰۴px)');
+    } else if (/(کمتر|کوچکتر|باریک|جمع)/.test(q) && /(عرض|نوار|سایدبار)/.test(q)) {
+      navPatch.widthPx = 224;
+      navLabels.push('کاهش عرض نوار ابزار (۲۲۴px)');
+    }
+
+    if (/(زیرخط|زیر خط|underline)/.test(q)) {
+      navPatch.navStyle = 'underline';
+      navLabels.push('استایل زیرخط‌دار');
+    } else if (/(کادردار|مربعی|باکس|boxed)/.test(q)) {
+      navPatch.navStyle = 'boxed';
+      navLabels.push('استایل کادردار');
+    } else if (/(مینیمال|minimal)/.test(q) && /(منو|نوار)/.test(q)) {
+      navPatch.navStyle = 'minimal';
+      navLabels.push('استایل مینیمال');
+    } else if (/(کپسول|pills)/.test(q) && /(منو|نوار)/.test(q)) {
+      navPatch.navStyle = 'pills';
+      navLabels.push('استایل کپسولی');
+    }
+
+    if (/(بزرگ|درشت)/.test(q) && /(اندازه منو|دکمه های منو|نوار ناوبری)/.test(q)) {
+      navPatch.navSize = 'lg';
+      navLabels.push('اندازه بزرگ');
+    } else if (/(کوچک|فشرده)/.test(q) && /(اندازه منو|دکمه های منو|نوار ناوبری)/.test(q)) {
+      navPatch.navSize = 'sm';
+      navLabels.push('اندازه فشرده');
+    }
+
+    if (/(نوار پایین)/.test(q)) {
+      if (/(تیز|مربعی)/.test(q)) {
+        navPatch.dockRadiusPx = 14;
+        navLabels.push('گوشه تیز نوار پایین');
+      } else if (/(گرد|کپسول)/.test(q)) {
+        navPatch.dockRadiusPx = 30;
+        navLabels.push('گوشه گرد نوار پایین');
+      }
+      if (/(بلند|بزرگ)/.test(q)) {
+        navPatch.dockHeightPx = 66;
+        navLabels.push('ارتفاع بیشتر نوار پایین');
+      }
+    }
+
+    if (navLabels.length > 0) {
+      commands.push({
+        type: 'set_nav_style',
+        ...navPatch,
+        label: `شخصی‌سازی ناوبری: ${navLabels.join('، ')}`,
+      });
+    }
+  }
+
+  if (/(کارت ها|کارتها|ظاهر کارت|گوشه کارت|انحنای کارت|استایل کارت)/.test(q)) {
+    const cardPatch: {
+      radiusPx?: number;
+      cardDensity?: 'compact' | 'normal' | 'spacious';
+      cardStyle?: 'glass' | 'bordered' | 'elevated' | 'flat';
+    } = {};
+    const cardLabels: string[] = [];
+
+    if (/(گردتر|نرم تر|منحنی)/.test(q)) {
+      cardPatch.radiusPx = 26;
+      cardLabels.push('گوشه گردتر (۲۶px)');
+    } else if (/(تیزتر|مربعی|صاف)/.test(q)) {
+      cardPatch.radiusPx = 10;
+      cardLabels.push('گوشه تیزتر (۱۰px)');
+    }
+
+    if (/(برجسته|سایه دار|elevated)/.test(q)) {
+      cardPatch.cardStyle = 'elevated';
+      cardLabels.push('استایل برجسته');
+    } else if (/(خط دور|کادردار|مرزدار|bordered)/.test(q)) {
+      cardPatch.cardStyle = 'bordered';
+      cardLabels.push('استایل خط‌دور');
+    } else if (/(تخت|فلت|ساده|flat)/.test(q)) {
+      cardPatch.cardStyle = 'flat';
+      cardLabels.push('استایل تخت');
+    } else if (/(شیشه|glass)/.test(q)) {
+      cardPatch.cardStyle = 'glass';
+      cardLabels.push('استایل شیشه‌ای');
+    }
+
+    if (/(فشرده|جمع و جور|تراکم بالا)/.test(q)) {
+      cardPatch.cardDensity = 'compact';
+      cardLabels.push('تراکم فشرده');
+    } else if (/(جادار|باز|فضای بیشتر|spacious)/.test(q)) {
+      cardPatch.cardDensity = 'spacious';
+      cardLabels.push('تراکم جادار');
+    }
+
+    if (cardLabels.length > 0) {
+      commands.push({
+        type: 'set_card_style',
+        ...cardPatch,
+        label: `شخصی‌سازی کارت‌ها: ${cardLabels.join('، ')}`,
+      });
+    }
+  }
+
   // 5. Privacy Blur & Currency Unit & Executive Mode & Audio/Voice
   if (/(محو|مخفی کردن مبلغ|تار کردن|محرمانه|حریم خصوصی|privacy)/.test(q)) {
     const turnOff = /(خاموش|غیرفعال|لغو|نشان بده|نمایش بده|باز کن مبالغ)/.test(q);
@@ -1511,10 +1813,138 @@ export function parseOfflineAiAppCommands(
     commands.push({ type: 'run_sync', label: 'اجرای همگام‌سازی و تست زنده پایگاه داده' });
   }
 
-  if (/(تنظیمات ظاهر|شخصی سازی ظاهر|استودیو تم|تم برنامه)/.test(q) && !commands.some((c) => c.type === 'set_theme')) {
+  if (/(استودیوی شخصی|استودیو شخصی|شخصی سازی برنامه|شخصی سازی نوار|شخصی سازی داشبورد|سفارشی سازی|چیدمان داشبورد|پنل شخصی سازی)/.test(q)) {
+    commands.push({ type: 'open_tool', tool: 'customize_studio', label: 'بازکردن استودیوی شخصی‌سازی زنده' });
+  } else if (/(تنظیمات ظاهر|شخصی سازی ظاهر|استودیو تم|تم برنامه)/.test(q) && !commands.some((c) => c.type === 'set_theme')) {
     commands.push({ type: 'open_tool', tool: 'theme_settings', label: 'تنظیمات ظاهر و رنگ‌بندی' });
   } else if (/(پشتیبان|بکاپ|بازیابی فایل)/.test(q) && /(باز کن|برو|صفحه|تنظیم)/.test(q)) {
     commands.push({ type: 'open_tool', tool: 'backup_settings', label: 'بخش پشتیبان‌گیری و بازیابی' });
+  }
+
+  // 6b. Full Live Customization Commands (Motion, Reset Layout, Topbar Widgets, Overview Cards, Navbar Order/Visibility)
+  if (/(بازنشانی چیدمان|ریست چیدمان|چیدمان پیش فرض|بازگردانی ظاهر|ریست شخصی سازی)/.test(q)) {
+    commands.push({ type: 'reset_ui_layout', label: 'بازنشانی چیدمان منو و داشبورد به پیش‌فرض' });
+  }
+
+  if (/(بدون انیمیشن|خاموش کردن انیمیشن|انیمیشن را ببند|حذف انیمیشن|انیمیشن خاموش)/.test(q)) {
+    commands.push({ type: 'set_motion_level', level: 'off', label: 'توقف انیمیشن‌ها (سرعت حداکثری)' });
+  } else if (/(انیمیشن ملایم|انیمیشن کم|انیمیشن سبک)/.test(q)) {
+    commands.push({ type: 'set_motion_level', level: 'subtle', label: 'انیمیشن‌های ملایم' });
+  } else if (/(انیمیشن کامل|انیمیشن فعال|انیمیشن را روشن)/.test(q)) {
+    commands.push({ type: 'set_motion_level', level: 'full', label: 'انیمیشن‌های کامل و روان' });
+  }
+
+  if (/(کاغذ گرم|تم کاغذی|پوسته کاغذی|رنگ کاغذ)/.test(q)) {
+    commands.push({ type: 'set_ambient_atmosphere', atmosphere: 'paper', label: 'پوسته محیطی کاغذ گرم' });
+  } else if (/(اولد|oled|شب عمیق|مشکی مطلق)/.test(q)) {
+    commands.push({ type: 'set_ambient_atmosphere', atmosphere: 'oled', label: 'پوسته محیطی شب عمیق OLED' });
+  } else if (/(شفق آرام|نورپردازی شفق|هاله شفق)/.test(q)) {
+    commands.push({ type: 'set_ambient_atmosphere', atmosphere: 'calm-aurora', label: 'پوسته محیطی شفق آرام' });
+  } else if (/(مه اقیانوسی|پوسته اقیانوسی|آبی اقیانوس)/.test(q)) {
+    commands.push({ type: 'set_ambient_atmosphere', atmosphere: 'ocean-mist', label: 'پوسته محیطی مه اقیانوسی' });
+  } else if (/(پوسته پیش فرض|نورپردازی عادی|حذف پوسته)/.test(q)) {
+    commands.push({ type: 'set_ambient_atmosphere', atmosphere: 'default', label: 'پوسته محیطی استاندارد' });
+  }
+
+  if (/(همه ماژول ها|تمام ماژول ها|ماژول های پیشرفته)/.test(q)) {
+    const hideMods = /(مخفی|پنهان|ببند|غیرفعال|خاموش)/.test(q);
+    commands.push({
+      type: 'set_show_all_modules',
+      enabled: !hideMods,
+      label: hideMods ? 'حالت منوی خلوت (فقط ماژول‌های اصلی)' : 'نمایش همه ۱۶ ماژول در منو',
+    });
+  }
+
+  const wantsHide = /(مخفی|پنهان|حذف کن|بردار|نشان نده|نمایش نده|ببند|خاموش)/.test(q);
+  const wantsShow = /(نشان بده|نمایش بده|برگردان|اضافه کن|فعال کن|روشن)/.test(q);
+  const wantsFirst = /(اول|بالاترین|بالای|ابتدا|بیار بالا|ببر بالا|بالا)/.test(q);
+  const wantsLast = /(آخر|پایین ترین|پایین|انتها|بیار پایین|ببر پایین)/.test(q);
+
+  const widgetMatchers: Array<{
+    widget: 'showClock' | 'showAudioToggle' | 'showCurrencyToggle' | 'showQuickSearch';
+    pattern: RegExp;
+    label: string;
+  }> = [
+    { widget: 'showClock', pattern: /(ساعت|تاریخ هدر|ساعت بالا)/, label: 'ساعت و تاریخ هدر' },
+    { widget: 'showAudioToggle', pattern: /(دکمه صدا|آیکون صدا|صوت هدر)/, label: 'دکمه صدای هدر' },
+    { widget: 'showCurrencyToggle', pattern: /(دکمه ریال|دکمه تومان|سوئیچ ارز|واحد پول هدر)/, label: 'سوئیچ ریال/تومان هدر' },
+    { widget: 'showQuickSearch', pattern: /(جستجوی هدر|دکمه جستجو|آیکون سرچ)/, label: 'دکمه جستجوی هدر' },
+  ];
+  for (const w of widgetMatchers) {
+    if (w.pattern.test(q) && (wantsHide || wantsShow)) {
+      const visible = wantsShow && !wantsHide ? true : !wantsHide;
+      commands.push({
+        type: 'toggle_topbar_widget',
+        widget: w.widget,
+        visible,
+        label: visible ? `نمایش ${w.label}` : `مخفی‌کردن ${w.label}`,
+      });
+    }
+  }
+
+  const cardMatchers: Array<{
+    card: 'riskAlerts' | 'kpis' | 'ledgers' | 'hubMap' | 'liquidity' | 'calendar';
+    pattern: RegExp;
+    label: string;
+  }> = [
+    { card: 'calendar', pattern: /(کارت تقویم|تقویم گرمایی|تقویم سررسید|تقویم داشبورد|تقویم)/, label: 'تقویم سررسیدها' },
+    { card: 'liquidity', pattern: /(کارت نقدینگی|نقدینگی ۷ روزه|ماتریس کدینگ|نمای کلی مالی)/, label: 'خلاصه مالی و ماتریس' },
+    { card: 'riskAlerts', pattern: /(کارت هشدار|هشدارهای هوشمند|هشدارهای ریسک)/, label: 'هشدارهای هوشمند ریسک' },
+    { card: 'kpis', pattern: /(کارت شاخص|شاخص های حسابداری|شاخص های کلیدی)/, label: 'شاخص‌های کلیدی' },
+    { card: 'ledgers', pattern: /(کارت دفاتر|گزارش دفاتر)/, label: 'دفاتر کل و معین' },
+    { card: 'hubMap', pattern: /(نقشه سه بعدی|نمای سه بعدی|نقشه عملیات|صحنه سه بعدی)/, label: 'نقشه سه‌بعدی عملیات' },
+  ];
+  for (const c of cardMatchers) {
+    if (!c.pattern.test(q)) continue;
+    if (/(بیار|ببر|جابجا|جابه جا|منتقل|بالا|پایین|اول|آخر)/.test(q) && (wantsFirst || wantsLast)) {
+      const direction: 'first' | 'last' = wantsFirst ? 'first' : 'last';
+      commands.push({
+        type: 'move_overview_card',
+        card: c.card,
+        direction,
+        label: direction === 'first' ? `انتقال «${c.label}» به بالا` : `انتقال «${c.label}» به پایین`,
+      });
+    } else if ((wantsHide || wantsShow) && /(کارت|بخش|نمایش|مخفی|پنهان|حذف|بردار|برگردان)/.test(q)) {
+      const visible = wantsShow && !wantsHide;
+      commands.push({
+        type: 'toggle_overview_card',
+        card: c.card,
+        visible,
+        label: visible ? `نمایش کارت «${c.label}»` : `مخفی‌کردن کارت «${c.label}»`,
+      });
+    }
+  }
+
+  const navOrderMatchers: Array<{ tab: NavTab; pattern: RegExp; label: string }> = [
+    { tab: 'invoices', pattern: /(منوی فاکتور|تب فاکتور|دکمه فاکتور|فاکتورها)/, label: 'فاکتورها' },
+    { tab: 'inventory', pattern: /(منوی انبار|تب انبار|دکمه انبار|انبار)/, label: 'انبار' },
+    { tab: 'ledger', pattern: /(منوی اسناد|تب اسناد|دکمه اسناد|دفتر روزنامه)/, label: 'دفتر روزنامه' },
+    { tab: 'assets', pattern: /(منوی خزانه|تب خزانه|دکمه خزانه|خزانه)/, label: 'خزانه و دارایی' },
+    { tab: 'parties', pattern: /(منوی طرف حساب|تب طرف حساب|دکمه طرف حساب|طرف حساب)/, label: 'طرف حساب‌ها' },
+    { tab: 'reports', pattern: /(منوی گزارش|تب گزارش|دکمه گزارش|گزارش)/, label: 'گزارش‌ها' },
+  ];
+  const mentionsNavBar = /(نوار ناوبری|منوی بالا|منو|تب |دکمه |نوار )/.test(q);
+  if (mentionsNavBar) {
+    for (const nm of navOrderMatchers) {
+      if (!nm.pattern.test(q)) continue;
+      if (/(بیار|ببر|جابجا|جابه جا|منتقل|اول|آخر|بالا|پایین)/.test(q) && (wantsFirst || wantsLast)) {
+        const direction: 'first' | 'last' = wantsFirst ? 'first' : 'last';
+        commands.push({
+          type: 'move_nav_tab',
+          tab: nm.tab,
+          direction,
+          label: direction === 'first' ? `انتقال تب «${nm.label}» به ابتدای منو` : `انتقال تب «${nm.label}» به انتهای منو`,
+        });
+      } else if (wantsHide || wantsShow) {
+        const visible = wantsShow && !wantsHide;
+        commands.push({
+          type: 'toggle_nav_tab',
+          tab: nm.tab,
+          visible,
+          label: visible ? `نمایش تب «${nm.label}» در منو` : `مخفی‌کردن تب «${nm.label}» از منو`,
+        });
+      }
+    }
   }
 
   if (/(ماشین حساب|محاسبه گر)/.test(q)) {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type {
+  InvoicePaperSize,
   InvoiceRecord,
   JournalEntry,
   OfflineQueueItem,
@@ -11,6 +12,7 @@ import type { SettingsTabKey } from '../ui/components/SettingsModal';
 export interface PrintTargetState {
   invoice?: InvoiceRecord | null;
   journal?: JournalEntry | null;
+  initialPaperSize?: InvoicePaperSize;
 }
 
 export function useOverlayState() {

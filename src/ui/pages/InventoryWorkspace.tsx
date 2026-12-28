@@ -399,6 +399,51 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
           </div>
         </div>
 
+        {/* Compact Interactive Inventory Summary Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11.5px]">
+          <button
+            type="button"
+            onClick={() => setOnlyLowStock(false)}
+            className={`text-start p-2.5 rounded-xl border transition-colors cursor-pointer min-h-[54px] ${
+              !onlyLowStock
+                ? 'bg-light-primary/8 border-light-primary/35 dark:bg-dark-primary/12'
+                : 'bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border-light-outline-variant/60 hover:border-light-primary/40'
+            }`}
+          >
+            <div className="text-[10.5px] text-light-on-surface-variant">تنوع کل اقلام انبار</div>
+            <div className="font-bold text-[13.5px] tabular-nums">{toPersianDigits(items.length)} قلم کالا</div>
+          </button>
+          <div className="p-2.5 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant/60 min-h-[54px]">
+            <div className="text-[10.5px] text-light-on-surface-variant">ارزش ریالی موجودی</div>
+            <div className="font-bold text-[13px] bh-money sensitive-money truncate">
+              {formatMoney(totalInventoryValue, currencyUnit)}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnlyLowStock((prev) => !prev)}
+            className={`col-span-2 sm:col-span-1 text-start p-2.5 rounded-xl border transition-colors cursor-pointer min-h-[54px] ${
+              onlyLowStock
+                ? 'bg-amber-500/20 border-amber-500/60 text-amber-900 dark:text-amber-100'
+                : lowStockCount > 0
+                  ? 'bg-amber-500/10 border-amber-500/35 hover:bg-amber-500/15'
+                  : 'bg-emerald-500/10 border-emerald-500/30'
+            }`}
+          >
+            <div className="text-[10.5px] text-light-on-surface-variant flex items-center justify-between gap-1">
+              <span>نقطه سفارش (کم‌موجود)</span>
+              {lowStockCount > 0 && (
+                <span className="text-[10px] font-semibold">
+                  {onlyLowStock ? 'نمایش همه' : 'فیلتر سریع'}
+                </span>
+              )}
+            </div>
+            <div className={`font-bold text-[13.5px] tabular-nums ${lowStockCount > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
+              {lowStockCount > 0 ? `${toPersianDigits(lowStockCount)} قلم نیاز به شارژ` : 'موجودی همگی کافی است'}
+            </div>
+          </button>
+        </div>
+
         {/* Mobile Sticky Search & Filter Bar */}
         <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
           <div className="relative flex-1 min-w-0">

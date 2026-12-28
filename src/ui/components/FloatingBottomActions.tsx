@@ -1,4 +1,5 @@
 import { Icon } from './Icon';
+import { SmartHoverCoach } from './SmartHoverCoach';
 import React, { useEffect, useRef, useState } from 'react';
 
 interface FloatingBottomActionsProps {
@@ -134,16 +135,18 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
           aiOpen ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'
         }`}
       >
-        <button
-          type="button"
-          onClick={onOpenAi}
-          aria-label="دستیار هوشمند"
-          aria-expanded={aiOpen}
-          title="دستیار هوشمند (Ctrl+J)"
-          className="group flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white shadow-xl shadow-indigo-950/30 hover:scale-105 active:scale-95 transition-all cursor-pointer border border-white/25"
-        >
-          <Icon name="auto_awesome" className="w-[22px] h-[22px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true" />
-        </button>
+        <SmartHoverCoach hintId="ai_assistant">
+          <button
+            type="button"
+            data-spotlight="ai-fab"
+            onClick={onOpenAi}
+            aria-label="دستیار هوشمند"
+            aria-expanded={aiOpen}
+            className="group flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white shadow-xl shadow-indigo-950/30 hover:scale-105 active:scale-95 transition-all cursor-pointer border border-white/25"
+          >
+            <Icon name="auto_awesome" className="w-[22px] h-[22px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true" />
+          </button>
+        </SmartHoverCoach>
       </div>
     </>
   );

@@ -6,6 +6,8 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { createCloudRouter } from './src/server/cloudRoutes.ts';
+import { createRatesRouter } from './src/server/ratesRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,12 +64,15 @@ let cachedFxRates: { fetchedAt: number; rates: Record<string, number> } | null =
 
 export interface CreateServerAppOptions {
   enableVite?: boolean;
+  serveDist?: boolean;
   meshSpoolFile?: string;
 }
 
 export async function createServerApp(options: CreateServerAppOptions = {}) {
   const app = express();
   app.use(express.json({ limit: '15mb' }));
+  app.use('/api/cloud', createCloudRouter());
+  app.use('/api/rates', createRatesRouter());
 
   // Health & API Capabilities Check
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -132,23 +137,106 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       return;
     }
 
-    const { prompt, financialContext, history } = req.body as {
+    const { prompt, financialContext, history, attachment } = req.body as {
       prompt?: string;
       financialContext?: unknown;
       history?: Array<{ role: 'user' | 'model'; text: string }>;
+      attachment?: {
+        name?: string;
+        mimeType?: string;
+        dataBase64?: string;
+        textContent?: string;
+      };
     };
 
-    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
-      res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'متن پرسش خالی است.' });
+    const hasAttachment = Boolean(
+      attachment &&
+        typeof attachment === 'object' &&
+        ((typeof attachment.dataBase64 === 'string' && attachment.dataBase64.length > 0) ||
+          (typeof attachment.textContent === 'string' && attachment.textContent.length > 0))
+    );
+
+    if ((!prompt || typeof prompt !== 'string' || !prompt.trim()) && !hasAttachment) {
+      res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'متن پرسش یا پیوست خالی است.' });
       return;
     }
 
-    const systemInstruction = `شما دستیار ارشد هوش مصنوعی و مدیر مالی (CFO Copilot) در سامانه حسابداری «بیلیون حساب» هستید.
+    const safePrompt = (typeof prompt === 'string' ? prompt.trim() : '') || 'فایل یا تصویر پیوست‌شده را تحلیل کن و بهترین پیشنهاد یا تغییر مناسب را ارائه و اجرا کن.';
+
+    // Validate optional attachment (strict MIME allowlist & 5 MB decoded cap)
+    let multimodalImagePart: { type: 'image'; mime_type: string; data: string } | null = null;
+    let attachmentTextSummary = '';
+    if (hasAttachment && attachment) {
+      const attName = String(attachment.name || 'file').replace(/[^\w.\-\u0600-\u06FF ]/g, '_').slice(0, 80);
+      const rawMime = String(attachment.mimeType || '').toLowerCase();
+      if (typeof attachment.dataBase64 === 'string' && attachment.dataBase64.length > 0) {
+        const allowedImageMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+        const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+        if (!allowedImageMimes.includes(normalizedMime)) {
+          res.status(400).json({
+            ok: false,
+            code: 'UNSUPPORTED_FILE',
+            error: 'فرمت تصویر پیوست‌شده مجاز نیست (تنها PNG, JPEG, WEBP, GIF پشتیبانی می‌شود).',
+          });
+          return;
+        }
+        const cleanBase64 = attachment.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
+        const estimatedBytes = Math.floor((cleanBase64.length * 3) / 4);
+        if (estimatedBytes > 5 * 1024 * 1024) {
+          res.status(413).json({
+            ok: false,
+            code: 'FILE_TOO_LARGE',
+            error: 'حجم تصویر پیوست‌شده نباید از ۵ مگابایت بیشتر باشد.',
+          });
+          return;
+        }
+        multimodalImagePart = {
+          type: 'image',
+          mime_type: normalizedMime,
+          data: cleanBase64,
+        };
+        attachmentTextSummary = `تصویر پیوست‌شده: ${attName} (${normalizedMime})`;
+      } else if (typeof attachment.textContent === 'string' && attachment.textContent.length > 0) {
+        const safeText = attachment.textContent.slice(0, 60000);
+        attachmentTextSummary = `محتوای فایل پیوست‌شده (${attName} · ${rawMime || 'text/plain'}):\n${safeText}`;
+      }
+    }
+
+    const systemInstruction = `شما دستیار ارشد هوش مصنوعی، مدیر مالی (CFO Copilot) و طراح/کنترل‌کننده کامل رابط کاربری در سامانه حسابداری «بیلیون حساب» هستید.
 قوانین پاسخ‌گویی:
-1. همیشه به فارسی رسمی، دقیق و ساختاریافته پاسخ دهید و تنها به اعداد موجود در بافت مالی ارائه‌شده استناد کنید.
-2. واحد مبالغ را در متن به روشنی ذکر کنید و تحلیل عملیاتی، ریسک نقدینگی، وضعیت چک‌ها، مطالبات، قراردادها و موجودی انبار ارائه دهید.
-3. در خروجی JSON ساخت‌یافته، متن پاسخ کامل (reply) و در صورت مرتبط بودن، اقدامات پیشنهادی قابل اجرا (suggestedActions) را مشخص کنید.
-ماژول‌های معتبر سامانه: dashboard, ledger, invoices, inventory, treasury, parties, reports, accounts, currencies, audit, commercial, corporate, settings.`;
+1. همیشه به فارسی رسمی، دقیق و ساختاریافته پاسخ دهید و تنها به اعداد موجود در بافت مالی یا فایل/تصویر پیوست‌شده استناد کنید.
+2. اگر کاربر فایل (CSV/JSON/TXT/XML) یا تصویر (فاکتور، رسید، اسکرین‌شات ظاهر برنامه، پالت رنگ) ارسال کرد، آن را با دقت تحلیل کنید و بر اساس محتوا بهترین تحلیل حسابداری یا تغییر ظاهری/چیدمانی مناسب را در uiCommands یا suggestedActions پیشنهاد و اجرا کنید.
+3. شما به تمام ظاهر و ابعاد برنامه دسترسی مستقیم دارید! می‌توانید ارتفاع/استایل هدر، آیکون و شکل برند گوشه راست بالای هدر، عرض سایدبار، استایل و اندازه نوار ناوبری، گردی/ارتفاع نوار پایین موبایل، و گردی/استایل/تراکم کارت‌ها را تغییر دهید.
+ماژول‌های معتبر سامانه: overview, ledger, invoices, inventory, assets, parties, reports, accounts, currencies, audit, commercial, corporate, finance-ops, warehouse-crm, studio, settings.
+کارت‌های معتبر داشبورد (overviewCard): riskAlerts, kpis, ledgers, hubMap, liquidity, calendar.
+ویجت‌های معتبر هدر (widget): showClock, showAudioToggle, showCurrencyToggle, showQuickSearch.
+آیکون‌های معتبر هدر (brandIconName): '', account_balance, analytics, auto_awesome, dashboard, payments, storefront, inventory_2, currency_exchange, verified_user, public, bolt, receipt_long, bar_chart, calculate, explore.
+انواع مجاز uiCommands:
+- set_theme (mode: light | dark | aura)
+- set_accent_preset (presetId: billion-crimson | apex-indigo | emerald-treasury | royal-sapphire | executive-amber)
+- set_font_scale (scale: sm | md | lg)
+- set_high_contrast (enabled: boolean)
+- set_nav_layout (mode: rail | topbar)
+- set_full_width (enabled: boolean)
+- set_privacy_blur (enabled: boolean)
+- set_table_density (density: comfortable | compact)
+- set_zen_mode (enabled: boolean)
+- set_currency_unit (unit: IRR | IRT)
+- set_executive_mode (enabled: boolean)
+- set_motion_level (level: full | subtle | off)
+- set_ambient_atmosphere (atmosphere: default | paper | oled | calm-aurora | ocean-mist)
+- set_show_all_modules (enabled: boolean)
+- set_header_style (heightPx?: 48..76, headerStyle?: glass|solid|floating|minimal, brandIconName?: iconKey, brandShape?: circle|rounded|square|pill)
+- set_nav_style (widthPx?: 216..340, navStyle?: pills|underline|minimal|boxed, navSize?: sm|md|lg, dockRadiusPx?: 12..32, dockHeightPx?: 50..72)
+- set_card_style (radiusPx?: 8..28, cardDensity?: compact|normal|spacious, cardStyle?: glass|bordered|elevated|flat)
+- toggle_nav_tab (tab, visible)
+- move_nav_tab (tab, direction: up | down | first | last)
+- toggle_topbar_widget (widget, visible)
+- toggle_overview_card (card, visible)
+- move_overview_card (card, direction: up | down | first | last)
+- reset_ui_layout ()
+- navigate (tab)
+- open_tool (tool: customize_studio | settings | sync_settings | backup_settings | theme_settings | audit_log | calculator | time_machine | system_health | reconcile | quick_search | new_journal | new_invoice | offline_queue)`;
 
     const contextSummary = JSON.stringify(financialContext ?? {}, null, 0).slice(0, 12000);
     const historySnippet = Array.isArray(history)
@@ -158,18 +246,23 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
           .join('\n')
       : '';
 
-    const composedInput = [
+    const composedText = [
       `بافت زنده داده‌های حسابداری:\n${contextSummary}`,
       historySnippet ? `تاریخچه گفتگوی اخیر:\n${historySnippet}` : '',
-      `پرسش کاربر:\n${prompt.trim()}`,
+      attachmentTextSummary ? attachmentTextSummary : '',
+      `پرسش یا فرمان کاربر:\n${safePrompt}`,
     ]
       .filter(Boolean)
       .join('\n\n');
 
+    const interactionInput = multimodalImagePart
+      ? [multimodalImagePart, { type: 'text' as const, text: composedText }]
+      : composedText;
+
     try {
       const interaction = await ai.interactions.create({
         model: 'gemini-4-hydrogen',
-        input: composedInput,
+        input: interactionInput,
         system_instruction: systemInstruction,
         store: false,
         generation_config: {
@@ -197,6 +290,43 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
                   required: ['type', 'label'],
                 },
               },
+              uiCommands: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    type: { type: 'string' },
+                    label: { type: 'string' },
+                    mode: { type: 'string' },
+                    presetId: { type: 'string' },
+                    scale: { type: 'string' },
+                    enabled: { type: 'boolean' },
+                    visible: { type: 'boolean' },
+                    tab: { type: 'string' },
+                    widget: { type: 'string' },
+                    card: { type: 'string' },
+                    direction: { type: 'string' },
+                    level: { type: 'string' },
+                    atmosphere: { type: 'string' },
+                    unit: { type: 'string' },
+                    density: { type: 'string' },
+                    tool: { type: 'string' },
+                    heightPx: { type: 'number' },
+                    headerStyle: { type: 'string' },
+                    brandIconName: { type: 'string' },
+                    brandShape: { type: 'string' },
+                    widthPx: { type: 'number' },
+                    navStyle: { type: 'string' },
+                    navSize: { type: 'string' },
+                    dockRadiusPx: { type: 'number' },
+                    dockHeightPx: { type: 'number' },
+                    radiusPx: { type: 'number' },
+                    cardDensity: { type: 'string' },
+                    cardStyle: { type: 'string' },
+                  },
+                  required: ['type', 'label'],
+                },
+              },
             },
             required: ['reply'],
           },
@@ -207,6 +337,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       let parsed: {
         reply?: string;
         suggestedActions?: Array<{ type: string; label: string; module?: string }>;
+        uiCommands?: Array<Record<string, unknown>>;
       } = {};
       try {
         parsed = JSON.parse(rawText);
@@ -219,6 +350,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
         model: 'gemini-4-hydrogen',
         reply: parsed.reply || rawText,
         suggestedActions: Array.isArray(parsed.suggestedActions) ? parsed.suggestedActions : [],
+        uiCommands: Array.isArray(parsed.uiCommands) ? parsed.uiCommands : [],
       });
     } catch (err) {
       const classified = classifyGeminiError(err);
@@ -999,7 +1131,8 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
   });
 
   if (options.enableVite !== false) {
-    if (!isProd) {
+    const useProdStatic = options.serveDist ?? isProd;
+    if (!useProdStatic) {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: {
@@ -1012,8 +1145,33 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       app.use(vite.middlewares);
     } else {
       const distDir = path.resolve(__dirname, 'dist');
-      app.use(express.static(distDir));
-      app.get('*', (_req: Request, res: Response) => {
+      app.use(
+        express.static(distDir, {
+          setHeaders(res, filePath) {
+            const base = path.basename(filePath);
+            if (base === 'sw.js' || /^workbox-.*\.js$/i.test(base)) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+              res.setHeader('Service-Worker-Allowed', '/');
+            } else if (base === 'manifest.webmanifest') {
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-cache');
+            } else if (base === 'index.html') {
+              res.setHeader('Cache-Control', 'no-cache');
+            }
+          },
+        })
+      );
+      app.get('*', (req: Request, res: Response) => {
+        if (
+          req.path.startsWith('/assets/') ||
+          req.path === '/sw.js' ||
+          req.path === '/manifest.webmanifest' ||
+          /\.(?:js|mjs|css|map|webmanifest|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(req.path)
+        ) {
+          res.status(404).end();
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

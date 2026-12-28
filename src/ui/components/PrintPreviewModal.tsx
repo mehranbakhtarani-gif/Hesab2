@@ -1,5 +1,5 @@
 import { Icon } from './Icon';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { toPersianDigits } from '../../core/domain/accountingData';
 import {
   buildElementImageBlob,
@@ -18,6 +18,7 @@ import {
   JournalEntry,
 } from '../../core/domain/types';
 import { PrintableDocumentSheet } from './PrintableDocumentSheet';
+import { ThermalReceiptSheet } from './ThermalReceiptSheet';
 
 interface PrintPreviewModalProps {
   invoice?: InvoiceRecord | null;
@@ -25,6 +26,7 @@ interface PrintPreviewModalProps {
   company: CompanySettings;
   invoiceSettings: InvoicePrintSettings;
   currencyUnit: CurrencyUnit;
+  initialPaperSize?: InvoicePaperSize;
   onClose: () => void;
   onOpenSendToCustomer?: (inv: InvoiceRecord) => void;
   onNotify: (msg: string) => void;
@@ -38,12 +40,15 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   company,
   invoiceSettings,
   currencyUnit,
+  initialPaperSize,
   onClose,
   onOpenSendToCustomer,
   onNotify,
 }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
-  const [paperSize, setPaperSize] = useState<InvoicePaperSize>(invoiceSettings.paperSize);
+  const [paperSize, setPaperSize] = useState<InvoicePaperSize>(
+    initialPaperSize ?? invoiceSettings.paperSize
+  );
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [watermarkText, setWatermarkText] = useState('');
   const [watermarkOpacity, setWatermarkOpacity] = useState(14);
@@ -51,6 +56,43 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const [stampDataUrl, setStampDataUrl] = useState('');
   const [signatureDataUrl, setSignatureDataUrl] = useState('');
   const [busyMode, setBusyMode] = useState<'pdf' | 'png' | 'share_pdf' | 'share_png' | 'copy_png' | null>(null);
+
+  useEffect(() => {
+    setPaperSize(initialPaperSize ?? invoiceSettings.paperSize);
+  }, [initialPaperSize, invoice?.id, journal?.id, invoiceSettings.paperSize]);
+
+  const isThermal = paperSize === 'thermal_80mm' || paperSize === 'thermal_58mm';
+
+  useEffect(() => {
+    if (!invoice && !journal) return;
+    const mode =
+      paperSize === 'thermal_80mm'
+        ? 'thermal-80'
+        : paperSize === 'thermal_58mm'
+        ? 'thermal-58'
+        : 'sheet';
+    document.body.dataset.printMode = mode;
+
+    const styleId = 'bh-dynamic-page-size';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (isThermal) {
+      if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = styleId;
+        document.head.appendChild(styleEl);
+      }
+      const w = paperSize === 'thermal_58mm' ? '58mm' : '80mm';
+      styleEl.textContent = `@media print { @page { size: ${w} auto; margin: 0; } }`;
+    } else if (styleEl) {
+      styleEl.textContent = '';
+    }
+
+    return () => {
+      delete document.body.dataset.printMode;
+      const el = document.getElementById(styleId);
+      if (el) el.remove();
+    };
+  }, [invoice, journal, paperSize, isThermal]);
 
   if (!invoice && !journal) return null;
 
@@ -166,15 +208,17 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             <option value="thermal_58mm">فیش پرینتر ۵۸ میلی‌متری</option>
           </select>
 
-          <select
-            aria-label="جهت چاپ"
-            value={orientation}
-            onChange={(e) => setOrientation(e.target.value as 'portrait' | 'landscape')}
-            className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px]"
-          >
-            <option value="portrait">عمودی (Portrait)</option>
-            <option value="landscape">افقی (Landscape)</option>
-          </select>
+          {!isThermal && (
+            <select
+              aria-label="جهت چاپ"
+              value={orientation}
+              onChange={(e) => setOrientation(e.target.value as 'portrait' | 'landscape')}
+              className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px]"
+            >
+              <option value="portrait">عمودی (Portrait)</option>
+              <option value="landscape">افقی (Landscape)</option>
+            </select>
+          )}
 
           {invoice && onOpenSendToCustomer && (
             <button
@@ -295,53 +339,73 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <label className="inline-flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showStampSvg}
-              onChange={(e) => setShowStampSvg(e.target.checked)}
-            />
-            <span>مهر سیستمی</span>
-          </label>
-          <label className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
-            آپلود تصویر مهر
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => handleImageUpload(e, setStampDataUrl)}
-            />
-          </label>
-          <label className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
-            آپلود امضا
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => handleImageUpload(e, setSignatureDataUrl)}
-            />
-          </label>
-        </div>
+        {!isThermal && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showStampSvg}
+                onChange={(e) => setShowStampSvg(e.target.checked)}
+              />
+              <span>مهر سیستمی</span>
+            </label>
+            <label className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
+              آپلود تصویر مهر
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleImageUpload(e, setStampDataUrl)}
+              />
+            </label>
+            <label className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
+              آپلود امضا
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleImageUpload(e, setSignatureDataUrl)}
+              />
+            </label>
+          </div>
+        )}
+        {isThermal && (
+          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+            حالت فیش حرارتی تک‌رنگ ({paperSize === 'thermal_58mm' ? '۵۸ میلی‌متر' : '۸۰ میلی‌متر'}) — سازگار با چاپگرهای رول حرارتی در همه مرورگرها
+          </span>
+        )}
       </div>
 
       {/* Printable Sheet Stage */}
       <div className="flex-1 p-3 sm:p-8 flex justify-center items-start overflow-x-auto">
-        <PrintableDocumentSheet
-          sheetRef={sheetRef}
-          invoice={invoice}
-          journal={journal}
-          company={company}
-          invoiceSettings={invoiceSettings}
-          currencyUnit={currencyUnit}
-          paperSize={paperSize}
-          orientation={orientation}
-          watermarkText={watermarkText}
-          watermarkOpacity={watermarkOpacity}
-          showStampSvg={showStampSvg}
-          stampDataUrl={stampDataUrl}
-          signatureDataUrl={signatureDataUrl}
-        />
+        {isThermal ? (
+          <ThermalReceiptSheet
+            sheetRef={sheetRef}
+            invoice={invoice}
+            journal={journal}
+            company={company}
+            invoiceSettings={invoiceSettings}
+            currencyUnit={currencyUnit}
+            paperSize={paperSize}
+            watermarkText={watermarkText}
+          />
+        ) : (
+          <PrintableDocumentSheet
+            sheetRef={sheetRef}
+            invoice={invoice}
+            journal={journal}
+            company={company}
+            invoiceSettings={invoiceSettings}
+            currencyUnit={currencyUnit}
+            paperSize={paperSize}
+            orientation={orientation}
+            watermarkText={watermarkText}
+            watermarkOpacity={watermarkOpacity}
+            showStampSvg={showStampSvg}
+            stampDataUrl={stampDataUrl}
+            signatureDataUrl={signatureDataUrl}
+          />
+        )}
       </div>
     </div>
   );

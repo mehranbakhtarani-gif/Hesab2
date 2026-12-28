@@ -23,6 +23,7 @@ import { CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../../co
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar } from '../components/ParityOverlays';
 import { QuickPeekCard } from '../components/QuickPeekCard';
+import { HoverPreviewAnchor } from '../components/HoverPreviewCard';
 import {
   BrokerCommissionSettlementPanel,
   ReceivablesFollowupDrawer,
@@ -733,14 +734,48 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 >
                   <td className="py-2.5 px-2 font-mono font-bold">{row.party.code}</td>
                   <td className="py-2.5 px-2">
-                    <button
-                      type="button"
-                      onClick={() => setInspectedPartyId(row.party.id)}
-                      className="font-bold hover:text-light-primary cursor-pointer text-right"
+                    <HoverPreviewAnchor
+                      widthClass="w-[272px]"
+                      content={
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                            <span className="font-bold text-[12px] truncate">{row.party.name}</span>
+                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {row.party.code}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+                            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">نوع / سطح:</span>
+                            <span className="font-semibold truncate">
+                              {PARTY_TYPE_LABELS[row.party.partyType]}
+                            </span>
+                            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده فعلی:</span>
+                            <span className={`font-bold tabular-nums ${row.netBalanceIrr > 0 ? 'text-emerald-600 dark:text-emerald-300' : row.netBalanceIrr < 0 ? 'text-rose-600 dark:text-rose-300' : ''}`}>
+                              {row.netBalanceIrr === 0
+                                ? 'تسویه شده'
+                                : `${formatMoney(Math.abs(row.netBalanceIrr), currencyUnit, false)} ${row.netBalanceIrr > 0 ? 'بدهکار' : 'بستانکار'}`}
+                            </span>
+                            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">سقف اعتبار:</span>
+                            <span className="tabular-nums font-medium">
+                              {row.party.creditLimit > 0 ? formatMoney(row.party.creditLimit, currencyUnit, false) : 'نامحدود'}
+                            </span>
+                            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تلفن:</span>
+                            <span className="font-mono text-[10.5px]" dir="ltr">{row.party.phone || '—'}</span>
+                            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">شهر:</span>
+                            <span className="truncate">{row.party.city || '—'}</span>
+                          </div>
+                        </div>
+                      }
                     >
-                      {row.party.name}
-                    </button>
-                    <div className="text-[11px] text-light-on-surface-variant">{row.party.city}</div>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedPartyId(row.party.id)}
+                        className="font-bold hover:text-light-primary cursor-pointer text-right"
+                      >
+                        {row.party.name}
+                      </button>
+                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{row.party.city}</div>
+                    </HoverPreviewAnchor>
                   </td>
                   <td className="py-2.5 px-2 text-[11px]">
                     <div>{PARTY_TYPE_LABELS[row.party.partyType]}</div>

@@ -1,0 +1,313 @@
+import { Icon } from "../Icon";
+import React, { useMemo, useRef, useState } from "react";
+import { formatMoney, getTodayShamsi, toPersianDigits } from "../../../core/domain/accountingData";
+import { matchBankTransactionsToLedger } from "../../../core/domain/accountingCore";
+import { exportBulkImportTemplateXlsx, parseSpreadsheetOrCsvRows } from "../../../core/services/exportUtils";
+import { parseHolooBankTxRows } from "../../../core/services/holooExcelImport";
+import { BankTransaction, ChequeItem, CurrencyUnit, JournalEntry } from "../../../core/domain/types";
+import { AmountInput, handleFormEnterKeyDown } from "../UiPrimitives";
+
+/* 4. Bank Reconciliation Modal */
+export const BankReconcileModal: React.FC<{
+  open: boolean;
+  transactions: BankTransaction[];
+  journals?: JournalEntry[];
+  cheques?: ChequeItem[];
+  currencyUnit: CurrencyUnit;
+  onReconcile: (
+    id: string,
+    matchedDocNumber?: string,
+    autoAdjustmentKind?: 'bank_fee' | 'unmatched_clearing'
+  ) => void;
+  onBatchReconcile?: (pairs: { id: string; matchedDocNumber: string }[]) => void;
+  onAddBankTx?: (tx: BankTransaction) => void;
+  onImportBankTxs?: (txs: BankTransaction[]) => void;
+  onClose: () => void;
+}> = ({
+  open,
+  transactions,
+  journals = [],
+  cheques = [],
+  currencyUnit,
+  onReconcile,
+  onBatchReconcile,
+  onAddBankTx,
+  onImportBankTxs,
+  onClose,
+}) => {
+  const [txBank, setTxBank] = useState('بانک ملت');
+  const [txDesc, setTxDesc] = useState('');
+  const [txAmount, setTxAmount] = useState('25000000');
+  const [txType, setTxType] = useState<'واریز' | 'برداشت'>('واریز');
+  const [selectedRefByTx, setSelectedRefByTx] = useState<Record<string, string>>({});
+  const [importMsg, setImportMsg] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const matchMap = useMemo(
+    () => matchBankTransactionsToLedger({ bankTxs: transactions, journals, cheques }),
+    [transactions, journals, cheques]
+  );
+
+  const manualEligibleJournals = useMemo(() => {
+    const settledDocs = new Set(
+      transactions
+        .filter((b) => b.reconciled && b.matchedDocNumber)
+        .map((b) => String(b.matchedDocNumber).trim().toUpperCase())
+    );
+    return journals
+      .filter((j) => j.status === 'قطعی' && !settledDocs.has(j.docNumber.trim().toUpperCase()))
+      .slice(0, 8);
+  }, [transactions, journals]);
+
+  const highConfidenceMatches = useMemo(() => {
+    const pairs: { id: string; matchedDocNumber: string }[] = [];
+    for (const bt of transactions) {
+      if (bt.reconciled) continue;
+      const best = matchMap[bt.id]?.bestMatch;
+      if (best && best.score >= 65) {
+        pairs.push({ id: bt.id, matchedDocNumber: best.refCode });
+      }
+    }
+    return pairs;
+  }, [transactions, matchMap]);
+
+  if (!open) return null;
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportBankTxs) return;
+    try {
+      const rows = await parseSpreadsheetOrCsvRows(file);
+      const parsed = parseHolooBankTxRows(rows);
+      if (parsed.items.length === 0) {
+        setImportMsg('ردیف معتبری در فایل صورتحساب پیدا نشد. ستون‌های استاندارد: تاریخ، بانک، شرح، واریز/برداشت.');
+        return;
+      }
+      onImportBankTxs(parsed.items);
+      setImportMsg(
+        `${toPersianDigits(parsed.items.length)} تراکنش از فایل «${file.name}» بارگذاری شد.${
+          parsed.usedHeaderMapping ? ` (${parsed.matchedColumns.join(' · ')})` : ''
+        }`
+      );
+    } catch (err) {
+      setImportMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'خطا در خواندن فایل CSV/Excel. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.'
+      );
+    }
+  };
+
+  const unmatchedCount = transactions.filter((t) => !t.reconciled).length;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">تطبیق هوشمند صورتحساب بانکی و خزانه</h2>
+            <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+              {toPersianDigits(unmatchedCount)} تراکنش باز از {toPersianDigits(transactions.length)} مورد ·{' '}
+              {toPersianDigits(highConfidenceMatches.length)} تطبیق با اطمینان بالا آماده ثبت
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onImportBankTxs && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void exportBulkImportTemplateXlsx('bank_txs')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Icon name="download" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  نمونه اکسل (.xlsx)
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.csv,.tsv,.txt"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold hover:border-light-primary cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  بارگذاری Excel/CSV
+                </button>
+              </>
+            )}
+            {highConfidenceMatches.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onBatchReconcile) {
+                    onBatchReconcile(highConfidenceMatches);
+                  } else {
+                    for (const pair of highConfidenceMatches) {
+                      onReconcile(pair.id, pair.matchedDocNumber);
+                    }
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer hover:opacity-95 whitespace-nowrap shrink-0"
+              >
+                <Icon name="done_all" className="w-[15px] h-[15px]" aria-hidden="true" />
+                تطبیق هوشمند گروهی ({toPersianDigits(highConfidenceMatches.length)})
+              </button>
+            )}
+            <button type="button" onClick={onClose} aria-label="بستن پنجره تطبیق" className="cursor-pointer shrink-0">
+              <Icon name="close" className="w-[18px] h-[18px]" />
+            </button>
+          </div>
+        </div>
+
+        {importMsg && (
+          <div className="px-3 py-2 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11.5px] font-semibold">
+            {importMsg}
+          </div>
+        )}
+
+        {onAddBankTx && (
+          <form
+            data-enter-nav
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const amt = Number(txAmount) || 0;
+              if (!txDesc.trim() || amt <= 0) return;
+              onAddBankTx({
+                id: `btx-${Date.now()}`,
+                date: getTodayShamsi(),
+                bankName: txBank,
+                description: txDesc.trim(),
+                amount: amt,
+                type: txType,
+                reconciled: false,
+              });
+              setTxDesc('');
+            }}
+            className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap gap-2 text-[11px]"
+          >
+            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
+            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
+            <AmountInput
+              value={txAmount}
+              onValueChange={setTxAmount}
+              placeholder="مبلغ (ریال)"
+              ariaLabel="مبلغ تراکنش بانکی به ریال"
+              className="w-full sm:w-32 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant"
+            />
+            <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+              <option value="واریز">واریز</option>
+              <option value="برداشت">برداشت</option>
+            </select>
+            <button type="submit" className="px-3 py-1 min-h-[36px] rounded bg-emerald-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0">
+              + افزودن گردش بانکی
+            </button>
+          </form>
+        )}
+
+        <div className="space-y-2 text-[12px]">
+          {transactions.map((bt) => {
+            const matchInfo = matchMap[bt.id];
+            const best = matchInfo?.bestMatch;
+            const chosenRef = selectedRefByTx[bt.id] ?? best?.refCode ?? '';
+            return (
+              <div
+                key={bt.id}
+                className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold flex flex-wrap items-center gap-1.5">
+                      <span>{bt.description}</span>
+                      {!bt.reconciled && best && (
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          پیشنهاد: {best.refCode} ({toPersianDigits(best.score)}٪)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {bt.bankName} · {bt.date} · {bt.type}
+                      {!bt.reconciled && best ? ` · ${best.reason}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                    <span className="font-bold tabular-nums sensitive-money">{formatMoney(bt.amount, currencyUnit)}</span>
+                    {bt.reconciled && (
+                      <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold whitespace-nowrap">
+                        تطبیق‌شده ({bt.matchedDocNumber || 'ثبت‌شده'})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {!bt.reconciled && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <select
+                      aria-label={`انتخاب سند یا چک متناظر برای ${bt.description}`}
+                      value={chosenRef}
+                      onChange={(e) =>
+                        setSelectedRefByTx((prev) => ({ ...prev, [bt.id]: e.target.value }))
+                      }
+                      className="flex-1 min-w-[200px] px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
+                    >
+                      <option value="">انتخاب دستی سند یا چک متناظر...</option>
+                      {(matchInfo?.candidates ?? []).map((c) => (
+                        <option key={`${c.sourceKind}-${c.refCode}`} value={c.refCode}>
+                          [{toPersianDigits(c.score)}٪] {c.title} ({c.date})
+                        </option>
+                      ))}
+                      {manualEligibleJournals
+                        .filter((j) => !(matchInfo?.candidates ?? []).some((c) => c.refCode === j.docNumber))
+                        .map((j) => (
+                          <option key={`j-${j.id}`} value={j.docNumber}>
+                            سند {j.docNumber} — {j.description.slice(0, 40)}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => onReconcile(bt.id, chosenRef || undefined)}
+                      className="px-2.5 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      تایید تطبیق
+                    </button>
+                    {bt.type === 'برداشت' && (
+                      <button
+                        type="button"
+                        onClick={() => onReconcile(bt.id, undefined, 'bank_fee')}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600/15 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        ثبت سند کارمزد
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onReconcile(bt.id, undefined, 'unmatched_clearing')}
+                      className="px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      سند تسویه مغایرت
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+

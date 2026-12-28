@@ -31,6 +31,7 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
   closeOutsideRef,
 }) => {
   const ref = useRef<HTMLDivElement>(null);
+  const [resolvedTop, setResolvedTop] = React.useState(placement === 'top');
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -44,13 +45,19 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       const vh = document.documentElement.clientHeight || window.innerHeight;
       const parentRect = parent.getBoundingClientRect();
       const isRtl = getComputedStyle(el).direction === 'rtl';
+      const effectiveMargin = vw < 420 ? Math.min(margin, 8) : margin;
+
+      // Clear any conflicting Tailwind inset/top/bottom utilities before measuring
+      el.style.right = 'auto';
+      el.style.insetInlineStart = 'auto';
+      el.style.insetInlineEnd = 'auto';
 
       // Cap width before measuring so narrow mobile screens wrap properly
-      const safeMaxW = Math.max(180, vw - margin * 2);
+      const safeMaxW = Math.max(200, vw - effectiveMargin * 2);
       el.style.maxWidth = `${safeMaxW}px`;
 
       // Measure unscaled layout size (ignores keyframe scale transform)
-      const width = Math.min(el.offsetWidth || 0, safeMaxW);
+      const width = Math.min(el.offsetWidth || el.scrollWidth || 0, safeMaxW);
       const rawHeight = el.scrollHeight || el.offsetHeight || 0;
 
       // Compute horizontal position candidates in viewport coordinates
@@ -58,7 +65,7 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       const endLeft = isRtl ? parentRect.left : parentRect.right - width;
 
       const overflowAmount = (left: number) =>
-        Math.max(0, margin - left) + Math.max(0, left + width - (vw - margin));
+        Math.max(0, effectiveMargin - left) + Math.max(0, left + width - (vw - effectiveMargin));
 
       const preferredLeft = preferredAlign === 'start' ? startLeft : endLeft;
       const alternateLeft = preferredAlign === 'start' ? endLeft : startLeft;
@@ -68,22 +75,26 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
           ? preferredLeft
           : alternateLeft;
 
-      // Strictly clamp inside [margin, vw - width - margin]
-      chosenLeft = Math.max(margin, Math.min(chosenLeft, vw - width - margin));
+      // Strictly clamp inside [effectiveMargin, vw - width - effectiveMargin]
+      const maxAllowedLeft = Math.max(effectiveMargin, vw - width - effectiveMargin);
+      chosenLeft = Math.max(effectiveMargin, Math.min(chosenLeft, maxAllowedLeft));
 
-      el.style.left = `${chosenLeft - parentRect.left}px`;
+      const parentClientLeft = parent.clientLeft || 0;
+      el.style.left = `${chosenLeft - parentRect.left - parentClientLeft}px`;
       el.style.right = 'auto';
 
-      // Compute vertical flip / max-height clamping
-      const spaceBelow = Math.max(0, vh - parentRect.bottom - margin - gap);
-      const spaceAbove = Math.max(0, parentRect.top - margin - gap);
+      // Compute vertical flip / max-height clamping (leave breathing room for mobile bottom dock when opening downward near top)
+      const bottomSafeReserve = vw < 1024 && placement === 'bottom' && parentRect.top < 120 ? 78 : effectiveMargin;
+      const spaceBelow = Math.max(0, vh - parentRect.bottom - bottomSafeReserve - gap);
+      const spaceAbove = Math.max(0, parentRect.top - effectiveMargin - gap);
 
       const useTop =
         placement === 'top'
           ? !(rawHeight > spaceAbove && spaceBelow > spaceAbove)
           : rawHeight > spaceBelow && spaceAbove > spaceBelow;
 
-      const availableH = Math.max(140, useTop ? spaceAbove : spaceBelow);
+      const rawAvailableH = useTop ? spaceAbove : spaceBelow;
+      const availableH = Math.max(120, Math.min(vh - effectiveMargin * 2, rawAvailableH));
 
       if (useTop) {
         el.style.top = 'auto';
@@ -97,11 +108,11 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
         el.style.marginTop = `${gap}px`;
       }
 
+      setResolvedTop((prev) => (prev === useTop ? prev : useTop));
+      el.style.maxHeight = `${availableH}px`;
+      el.style.overflowX = 'hidden';
       if (rawHeight > availableH) {
-        el.style.maxHeight = `${availableH}px`;
         el.style.overflowY = 'auto';
-      } else {
-        el.style.maxHeight = '';
       }
     };
 
@@ -112,11 +123,24 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       updatePosition();
     };
     const rafId = window.requestAnimationFrame(updatePosition);
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            updatePosition();
+          })
+        : null;
+    if (ro) {
+      ro.observe(el);
+      if (el.offsetParent instanceof HTMLElement) {
+        ro.observe(el.offsetParent);
+      }
+    }
     window.addEventListener('resize', updatePosition, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', onScroll, { capture: true });
     };
@@ -150,7 +174,7 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       ref={ref}
       role={role}
       aria-label={ariaLabel}
-      className={`absolute ${placement === 'top' ? 'animate-dropdown-up' : 'animate-dropdown'} ${className}`}
+      className={`bh-viewport-popover absolute z-[110] ${resolvedTop ? 'animate-dropdown-up' : 'animate-dropdown'} ${className}`}
     >
       {children}
     </div>
