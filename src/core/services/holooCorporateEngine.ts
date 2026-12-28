@@ -215,20 +215,35 @@ export function buildEndorsedChequeJournal(params: {
 
 export function buildDepositChequeJournal(params: {
   cheque: ChequeItem;
-  targetBankCode: string;
+  targetBankCode?: string;
   targetBankTitle: string;
   docNumber: string;
   date?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { cheque, targetBankCode, targetBankTitle, docNumber, date } = params;
+  const {
+    cheque,
+    targetBankTitle,
+    docNumber,
+    date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+  } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, `واگذاری چک ${cheque.chequeNumber}`);
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, `واگذاری چک ${cheque.chequeNumber}`);
+  const targetBankCode = params.targetBankCode?.trim() || resolveAccountCode('bank', accountMapping);
+  const accChkTransit = resolveAccountCode('chequeInTransit', accountMapping);
+  const accChkRec = resolveAccountCode('chequeReceivable', accountMapping);
   const amt = Math.max(0, Math.round(cheque.amount));
   const title = `واگذاری چک دریافتنی ${cheque.chequeNumber} جهت وصول به ${targetBankTitle}`;
   return {
     id: `j-dep-${cheque.id}-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: title,
-    accountCode: '10302',
+    accountCode: accChkTransit,
     accountName: `اسناد در جریان وصول — ${targetBankTitle}`,
     partyName: cheque.party,
     costCenter: 'خزانه‌داری',
@@ -239,7 +254,7 @@ export function buildDepositChequeJournal(params: {
     reference: cheque.chequeNumber,
     lineItems: [
       {
-        accountCode: '10302',
+        accountCode: accChkTransit,
         accountName: `اسناد در جریان وصول (${targetBankCode})`,
         description: title,
         partyName: cheque.party,
@@ -247,7 +262,7 @@ export function buildDepositChequeJournal(params: {
         credit: 0,
       },
       {
-        accountCode: '10301',
+        accountCode: accChkRec,
         accountName: 'اسناد دریافتنی نزد صندوق',
         description: title,
         partyName: cheque.party,

@@ -637,11 +637,26 @@ export const PAYROLL_STATUTORY_TABLES: Record<number, PayrollStatutoryTable> = {
 
 export function resolvePayrollStatutoryTable(
   year?: number,
-  override?: PayrollStatutoryTable
+  override?: PayrollStatutoryTable,
+  overridesByYear?: Record<string, Partial<PayrollStatutoryTable>>
 ): PayrollStatutoryTable {
   if (override) return override;
-  if (year && PAYROLL_STATUTORY_TABLES[year]) return PAYROLL_STATUTORY_TABLES[year];
-  return DEFAULT_PAYROLL_STATUTORY_1404;
+  const base =
+    (year && PAYROLL_STATUTORY_TABLES[year]) || DEFAULT_PAYROLL_STATUTORY_1404;
+  if (year && overridesByYear) {
+    const yearOverride = overridesByYear[String(year)];
+    if (yearOverride) {
+      return {
+        ...base,
+        ...yearOverride,
+        taxBrackets:
+          yearOverride.taxBrackets && yearOverride.taxBrackets.length > 0
+            ? yearOverride.taxBrackets
+            : base.taxBrackets,
+      };
+    }
+  }
+  return base;
 }
 
 export function calculateIranPayrollItem(
@@ -1058,23 +1073,76 @@ export function computeCashFlowStatement(
     trialOverride?: TrialBalanceRow[];
     accountMapping?: AutoAccountMapping;
     cashAccountCodes?: string[];
+    accounts?: AccountNode[];
   }
 ): CashFlowSection {
   const cashCode = resolveAccountCode('cash', options?.accountMapping);
+  const pettyCashCode = resolveAccountCode('pettyCash', options?.accountMapping);
   const bankCode = resolveAccountCode('bank', options?.accountMapping);
+  const posCode = resolveAccountCode('pos', options?.accountMapping);
+  const fixedAssetsCode = resolveAccountCode('fixedAssets', options?.accountMapping);
+  const accumDepCode = resolveAccountCode('accumulatedDepreciation', options?.accountMapping);
+  const disposalGainCode = resolveAccountCode('assetDisposalGain', options?.accountMapping);
+  const disposalLossCode = resolveAccountCode('assetDisposalLoss', options?.accountMapping);
+  const loansPayableCode = resolveAccountCode('loansPayable', options?.accountMapping);
+  const capitalCode = resolveAccountCode('capital', options?.accountMapping);
+
   const explicitCashCodes = new Set(
     (options?.cashAccountCodes ?? []).map((c) => normalizeDigitsToAscii(c).trim()).filter(Boolean)
   );
+  const acctLookup = new Map<string, AccountNode>();
+  for (const a of options?.accounts ?? []) {
+    const c = normalizeDigitsToAscii(a.code || '').trim();
+    if (c) acctLookup.set(c, a);
+  }
+  const hasChart = acctLookup.size > 0;
+  const findMeta = (code: string): AccountNode | undefined => {
+    const direct = acctLookup.get(code);
+    if (direct) return direct;
+    let cur = code;
+    while (cur.length > 1) {
+      cur = cur.slice(0, -1);
+      const p = acctLookup.get(cur);
+      if (p) return p;
+    }
+    return undefined;
+  };
 
   const isCashAccount = (rawCode: string | undefined): boolean => {
     const code = normalizeDigitsToAscii(rawCode || '').trim();
     if (!code) return false;
     if (explicitCashCodes.has(code)) return true;
-    return (
+    if (
       code === cashCode ||
+      code === pettyCashCode ||
       code === bankCode ||
-      code.startsWith('101') ||
-      code.startsWith('102')
+      code === posCode
+    ) {
+      return true;
+    }
+    if (hasChart) {
+      const meta = findMeta(code);
+      if (meta) {
+        if (meta.group !== 'دارایی') return false;
+        const t = normalizeFuzzyText(meta.title || '');
+        if (
+          t.includes('صندوق') ||
+          t.includes('تنخواه') ||
+          t.includes('بانک') ||
+          t.includes('پوز') ||
+          t.includes('کارتخوان') ||
+          t.includes('نقد')
+        ) {
+          return true;
+        }
+        const p = meta.parentCode ? normalizeDigitsToAscii(meta.parentCode).trim() : '';
+        if (p === cashCode.slice(0, 3) || p === bankCode.slice(0, 3)) return true;
+        return false;
+      }
+    }
+    return (
+      code.startsWith(cashCode.slice(0, 3)) ||
+      code.startsWith(bankCode.slice(0, 3))
     );
   };
 
@@ -1102,6 +1170,43 @@ export function computeCashFlowStatement(
   let financingCashOut = 0;
 
   const classifyCounterpart = (code: string): 'operating' | 'investing' | 'financing' => {
+    if (
+      code === fixedAssetsCode ||
+      code === accumDepCode ||
+      code === disposalGainCode ||
+      code === disposalLossCode
+    ) {
+      return 'investing';
+    }
+    if (code === loansPayableCode || code === capitalCode) {
+      return 'financing';
+    }
+    const meta = findMeta(code);
+    if (hasChart && meta) {
+      const t = normalizeFuzzyText(meta.title || '');
+      if (
+        meta.group === 'سرمایه' ||
+        t.includes('تسهیلات') ||
+        t.includes('وام') ||
+        t.includes('سرمایه') ||
+        t.includes('بلندمدت')
+      ) {
+        return 'financing';
+      }
+      if (
+        t.includes('دارایی ثابت') ||
+        t.includes('ماشین') ||
+        t.includes('اموال') ||
+        t.includes('نامشهود') ||
+        t.includes('سرمایه‌گذاری') ||
+        t.includes('سرمایه گذاری') ||
+        t.includes('غیرجاری') ||
+        t.includes('واگذاری دارایی')
+      ) {
+        return 'investing';
+      }
+      return 'operating';
+    }
     if (code.startsWith('201') || code.startsWith('106') || code.startsWith('2') || code === '60208' || code === '70408') {
       return 'investing';
     }

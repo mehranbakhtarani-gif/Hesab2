@@ -11,6 +11,7 @@ import {
   formatMoney,
   matchesSearchQuery,
   normalizeDigitsToAscii,
+  normalizeFuzzyText,
   numberToPersianWords,
   toPersianDigits,
 } from '../domain/accountingData';
@@ -591,22 +592,49 @@ export interface BrokerCommissionRow {
   earnedCommissionIrr: number;
   settledIrr: number;
   payableCommissionIrr: number;
+  attributedInvoiceCount: number;
+  unattributed: boolean;
 }
 
 export function computeBrokerCommissionSettlements(
   parties: PartyRecord[],
   invoices: InvoiceRecord[],
-  settledBrokerMap: Record<string, number> = {}
+  settledBrokerMap: Record<string, number> = {},
+  brokerSalesAttributionMap?: Record<string, number>
 ): BrokerCommissionRow[] {
   const brokers = parties.filter((p) => p.partyType === 'broker');
-  const salesTotal = invoices
-    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
-    .reduce((sum, i) => sum + i.amount, 0);
+  const validSales = invoices.filter(
+    (i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده'
+  );
 
-  return brokers.map((b, idx) => {
+  return brokers.map((b) => {
     const rate = b.commissionRate ?? 1.5;
-    const assignedShare = brokers.length === 1 ? 1 : idx === 0 ? 0.58 : 0.42 / Math.max(1, brokers.length - 1);
-    const attributedSales = Math.round(salesTotal * assignedShare);
+    const brokerNameNorm = normalizeFuzzyText(b.name);
+    const matchedInvoices = validSales.filter((inv) => {
+      if (inv.brokerId && inv.brokerId.trim() === b.id) return true;
+      if (inv.brokerName && normalizeFuzzyText(inv.brokerName) === brokerNameNorm) return true;
+      return false;
+    });
+
+    const hasExplicitMapAmount =
+      brokerSalesAttributionMap !== undefined &&
+      Object.prototype.hasOwnProperty.call(brokerSalesAttributionMap, b.id) &&
+      Number.isFinite(brokerSalesAttributionMap[b.id]);
+
+    let attributedSales = 0;
+    let attributedCount = matchedInvoices.length;
+    let unattributed = false;
+
+    if (matchedInvoices.length > 0) {
+      attributedSales = Math.round(matchedInvoices.reduce((sum, i) => sum + i.amount, 0));
+    } else if (hasExplicitMapAmount) {
+      attributedSales = Math.max(0, Math.round(brokerSalesAttributionMap![b.id]));
+    } else {
+      attributedSales = 0;
+      attributedCount = 0;
+      unattributed = true;
+    }
+
     const earned = Math.round((attributedSales * rate) / 100);
     const settled = Math.max(0, Math.round(settledBrokerMap[b.id] ?? 0));
     return {
@@ -618,6 +646,8 @@ export function computeBrokerCommissionSettlements(
       earnedCommissionIrr: earned,
       settledIrr: settled,
       payableCommissionIrr: Math.max(0, earned - settled),
+      attributedInvoiceCount: attributedCount,
+      unattributed,
     };
   });
 }

@@ -127,14 +127,23 @@ test('A1: computeFiscalYearClosing rejects drafts by default and prevents closin
   const revRow = tb.find((r) => r.code === '60101');
   assert.equal((revRow?.closingCredit ?? 0) - (revRow?.closingDebit ?? 0), 0);
 
+  // Pre-closing performance trial balance for closed year 1404 preserves real revenue & net income
+  const tb1404Perf = computeLiveTrialBalance(combined, {
+    dateFrom: '1404/01/01',
+    dateTo: '1404/12/29',
+    excludeClosingEntries: true,
+  });
   const stmts = computeFinancialStatementsFromGL({
     trialRows: tb,
+    performanceTrialRows: tb1404Perf,
     journals: combined,
     accounts: INITIAL_ACCOUNTS,
   });
   assert.equal(stmts.balanceSheet.isBalanced, true);
   assert.equal(stmts.balanceSheet.totalAssetsIrr, 1_500_000);
   assert.equal(stmts.balanceSheet.netIncomeIrr, 0);
+  assert.equal(stmts.profitAndLoss.grossRevenueIrr, 500_000);
+  assert.equal(stmts.profitAndLoss.netIncomeIrr, 500_000);
 });
 
 test('A2: FX receivable uses 10401 (never cheque account 10301) and realized FX gain/loss computes accurately', () => {
@@ -644,12 +653,19 @@ test('Follow-ups: broker commission defaults settled=0 without fabrication; cheq
     paymentTerms: 'نسیه',
     status: 'در انتظار تایید',
   };
-  const commDefault = computeBrokerCommissionSettlements(brokers, [saleInv]);
+  // Without explicit attribution, broker receives 0 commission and is flagged unattributed
+  const commUnattributed = computeBrokerCommissionSettlements(brokers, [saleInv]);
+  assert.equal(commUnattributed[0].unattributed, true);
+  assert.equal(commUnattributed[0].earnedCommissionIrr, 0);
+
+  const attributedSale: InvoiceRecord = { ...saleInv, brokerId: 'b1' };
+  const commDefault = computeBrokerCommissionSettlements(brokers, [attributedSale]);
+  assert.equal(commDefault[0].unattributed, false);
   assert.equal(commDefault[0].earnedCommissionIrr, 20_000);
   assert.equal(commDefault[0].settledIrr, 0);
   assert.equal(commDefault[0].payableCommissionIrr, 20_000);
 
-  const commPaid = computeBrokerCommissionSettlements(brokers, [saleInv], { b1: 5_000 });
+  const commPaid = computeBrokerCommissionSettlements(brokers, [attributedSale], { b1: 5_000 });
   assert.equal(commPaid[0].settledIrr, 5_000);
   assert.equal(commPaid[0].payableCommissionIrr, 15_000);
 

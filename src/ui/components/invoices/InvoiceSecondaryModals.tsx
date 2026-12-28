@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatMoney, toPersianDigits } from '../../../core/domain/accountingData';
+import { computeRealizedFxOnSettlement } from '../../../core/services/fxRevaluationEngine';
 import type { CurrencyUnit, InvoiceRecord, PartyRecord } from '../../../core/domain/types';
 import { Icon } from '../Icon';
 import { AmountInput, BottomSheetGrabHandle } from '../UiPrimitives';
@@ -10,9 +11,11 @@ interface MixedSettleModalProps {
   mixCash: string;
   mixBank: string;
   mixCheque: string;
+  mixFxRate?: string;
   setMixCash: (v: string) => void;
   setMixBank: (v: string) => void;
   setMixCheque: (v: string) => void;
+  setMixFxRate?: (v: string) => void;
   onClose: () => void;
   onSubmit: () => void;
 }
@@ -23,86 +26,140 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
   mixCash,
   mixBank,
   mixCheque,
+  mixFxRate,
   setMixCash,
   setMixBank,
   setMixCheque,
+  setMixFxRate,
   onClose,
   onSubmit,
-}) => (
-  <div
-    className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
-    role="dialog"
-    aria-modal="true"
-    aria-label="تسویه ترکیبی فاکتور"
-    onClick={onClose}
-  >
-    <form
-      data-enter-nav
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSubmit();
-      }}
-      onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-md rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+}) => {
+  const isForeign = target.currencyCode && target.currencyCode !== 'IRR';
+  const totalPayIrr =
+    Math.max(0, Number(mixCash) || 0) +
+    Math.max(0, Number(mixBank) || 0) +
+    Math.max(0, Number(mixCheque) || 0);
+  const parsedRate = Math.max(1, Number(mixFxRate) || target.exchangeRate || 1);
+  const fxPreview =
+    isForeign && totalPayIrr > 0
+      ? computeRealizedFxOnSettlement({
+          invoiceType: target.invoiceType,
+          settlementIrr: totalPayIrr,
+          historicalRateToIrr: target.exchangeRate || 1,
+          settlementRateToIrr: parsedRate,
+        })
+      : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="تسویه ترکیبی فاکتور"
+      onClick={onClose}
     >
-      <BottomSheetGrabHandle />
-      <h2 className="font-title text-[15px] font-bold">
-        تسویه ترکیبی (F9) — {target.invoiceNumber}
-      </h2>
-      <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
-        <span>مانده قابل تسویه:</span>
-        <strong className="bh-money sensitive-money">
-          {formatMoney(target.creditAmount, currencyUnit)}
-        </strong>
-      </div>
-      <label className="flex flex-col gap-1">
-        <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
-        <AmountInput
-          value={mixCash}
-          onValueChange={setMixCash}
-          showWords
-          ariaLabel="دریافت نقدی صندوق به ریال"
-          className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
-        <AmountInput
-          value={mixBank}
-          onValueChange={setMixBank}
-          showWords
-          ariaLabel="کارتخوان یا حواله بانکی به ریال"
-          className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
-        <AmountInput
-          value={mixCheque}
-          onValueChange={setMixCheque}
-          showWords
-          ariaLabel="چک صیادی دریافتی به ریال"
-          className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-        />
-      </label>
-      <div className="flex justify-end gap-2 pt-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl bg-light-surface-container cursor-pointer font-semibold"
-        >
-          انصراف
-        </button>
-        <button
-          type="submit"
-          className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer"
-        >
-          ثبت تسویه ترکیبی
-        </button>
-      </div>
-    </form>
-  </div>
-);
+      <form
+        data-enter-nav
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+      >
+        <BottomSheetGrabHandle />
+        <h2 className="font-title text-[15px] font-bold">
+          تسویه ترکیبی (F9) — {target.invoiceNumber}
+        </h2>
+        <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+          <span>مانده قابل تسویه:</span>
+          <strong className="bh-money sensitive-money">
+            {formatMoney(target.creditAmount, currencyUnit)}
+          </strong>
+        </div>
+        {isForeign && (
+          <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/25 flex flex-col gap-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span>ارز فاکتور: <strong className="font-mono">{target.currencyCode}</strong></span>
+              <span>نرخ تاریخی: <strong className="font-mono">{toPersianDigits(target.exchangeRate.toLocaleString('en-US'))}</strong> ریال</span>
+            </div>
+            {typeof target.foreignAmount === 'number' && (
+              <div className="text-[11px] text-light-on-surface-variant">
+                تسویه‌شده ارزی تاکنون: <strong className="font-mono">{target.settledForeignAmount ?? 0}</strong> از <strong className="font-mono">{target.foreignAmount}</strong> {target.currencyCode}
+              </div>
+            )}
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold text-[11px]">نرخ ارز در لحظه تسویه (ریال)</span>
+              <AmountInput
+                value={mixFxRate ?? String(target.exchangeRate || 1)}
+                onValueChange={(v) => setMixFxRate?.(v)}
+                ariaLabel="نرخ ارز در لحظه تسویه به ریال"
+                className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              />
+            </label>
+            {fxPreview && (
+              <div className="text-[11px] flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-sky-500/20">
+                <span>معادل ارزی تسویه: <strong className="font-mono">{fxPreview.settledForeignAmount} {target.currencyCode}</strong></span>
+                <span className={fxPreview.realizedDiffIrr > 0 ? 'text-emerald-700 dark:text-emerald-300 font-bold' : fxPreview.realizedDiffIrr < 0 ? 'text-rose-700 dark:text-rose-300 font-bold' : 'text-light-on-surface-variant'}>
+                  {fxPreview.realizedDiffIrr > 0
+                    ? `سود تسعیر: ${formatMoney(fxPreview.fxGainIrr, currencyUnit)}`
+                    : fxPreview.realizedDiffIrr < 0
+                      ? `زیان تسعیر: ${formatMoney(fxPreview.fxLossIrr, currencyUnit)}`
+                      : 'بدون اختلاف تسعیر'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+        <label className="flex flex-col gap-1">
+          <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
+          <AmountInput
+            value={mixCash}
+            onValueChange={setMixCash}
+            showWords
+            ariaLabel="دریافت نقدی صندوق به ریال"
+            className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
+          <AmountInput
+            value={mixBank}
+            onValueChange={setMixBank}
+            showWords
+            ariaLabel="کارتخوان یا حواله بانکی به ریال"
+            className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
+          <AmountInput
+            value={mixCheque}
+            onValueChange={setMixCheque}
+            showWords
+            ariaLabel="چک صیادی دریافتی به ریال"
+            className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+          />
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl bg-light-surface-container cursor-pointer font-semibold"
+          >
+            انصراف
+          </button>
+          <button
+            type="submit"
+            className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer"
+          >
+            ثبت تسویه ترکیبی
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
 
 interface ConsolidatedStatementModalProps {
   parties: PartyRecord[];

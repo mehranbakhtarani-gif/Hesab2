@@ -48,6 +48,28 @@ export const BankReconcileModal: React.FC<{
 
   const [bankAccountCode, setBankAccountCode] = useState('10201');
   const [statementBalanceInput, setStatementBalanceInput] = useState('');
+  const [amountTolerancePct, setAmountTolerancePct] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem('bh_bank_reconcile_tol_pct');
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 25) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 0;
+  });
+
+  const updateTolerancePct = (nextVal: number) => {
+    const clamped = Math.min(25, Math.max(0, Math.round(nextVal * 10) / 10));
+    setAmountTolerancePct(clamped);
+    try {
+      window.localStorage.setItem('bh_bank_reconcile_tol_pct', String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const matchMap = useMemo(
     () =>
@@ -56,8 +78,9 @@ export const BankReconcileModal: React.FC<{
         journals,
         cheques,
         bankAccountCode,
+        amountTolerancePct,
       }),
-    [transactions, journals, cheques, bankAccountCode]
+    [transactions, journals, cheques, bankAccountCode, amountTolerancePct]
   );
 
   const reconSummary = useMemo(() => {
@@ -162,6 +185,33 @@ export const BankReconcileModal: React.FC<{
                   aria-label="مانده پایان دوره صورتحساب"
                 />
               </label>
+              <label className="inline-flex items-center gap-1">
+                <span className="text-light-on-surface-variant">تلرانس مبلغ (٪):</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={25}
+                  step={0.5}
+                  value={amountTolerancePct}
+                  onChange={(e) => updateTolerancePct(Number(e.target.value) || 0)}
+                  className="w-16 px-2 py-1 rounded border border-light-outline-variant bg-transparent font-mono text-[11px]"
+                  aria-label="درصد تلرانس مبلغ تطبیق بانکی"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => updateTolerancePct(0)}
+                className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
+                  amountTolerancePct === 0
+                    ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                    : 'border-light-outline-variant text-light-on-surface-variant'
+                }`}
+              >
+                تطبیق دقیق (۰٪)
+              </button>
+              <span className="text-[11px] text-light-on-surface-variant">
+                دامنه فعلی: {amountTolerancePct === 0 ? 'دقیق (۰٪)' : `±${toPersianDigits(amountTolerancePct)}٪`}
+              </span>
               <span className="sensitive-money">مانده دفاتر: <strong>{formatMoney(reconSummary.bookEndingBalanceIrr, currencyUnit)}</strong></span>
               <span className="sensitive-money">چک‌های در جریان: <strong>{formatMoney(reconSummary.outstandingChequesIrr, currencyUnit)}</strong></span>
               <span className="sensitive-money">واریز در راه: <strong>{formatMoney(reconSummary.depositsInTransitIrr, currencyUnit)}</strong></span>
@@ -285,14 +335,25 @@ export const BankReconcileModal: React.FC<{
                     <div className="font-bold flex flex-wrap items-center gap-1.5">
                       <span>{bt.description}</span>
                       {!bt.reconciled && best && (
-                        <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
-                          پیشنهاد: {best.refCode} ({toPersianDigits(best.score)}٪)
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums ${
+                            best.score >= 80
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : best.score >= 65
+                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          پیشنهاد: {best.refCode} · اطمینان {toPersianDigits(best.score)}٪
                         </span>
                       )}
                     </div>
                     <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       {bt.bankName} · {bt.date} · {bt.type}
                       {!bt.reconciled && best ? ` · ${best.reason}` : ''}
+                      {!bt.reconciled && !best && amountTolerancePct > 0
+                        ? ` · در تلرانس ±${toPersianDigits(amountTolerancePct)}٪ سندی یافت نشد`
+                        : ''}
                     </div>
                   </div>
                   <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">

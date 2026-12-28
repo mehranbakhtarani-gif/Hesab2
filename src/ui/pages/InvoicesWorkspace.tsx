@@ -101,7 +101,13 @@ interface InvoicesWorkspaceProps {
   onBulkImportInvoices?: (invoices: InvoiceRecord[]) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
-  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
+  onMixedSettleInvoice: (
+    id: string,
+    cashIrr: number,
+    bankIrr: number,
+    chequeIrr: number,
+    settlementRateToIrr?: number
+  ) => void;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
@@ -206,6 +212,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixCash, setMixCash] = useState('0');
   const [mixBank, setMixBank] = useState('0');
   const [mixCheque, setMixCheque] = useState('0');
+  const [mixFxRate, setMixFxRate] = useState('1');
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
@@ -671,6 +678,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           setMixedSettleTarget(candidate);
           setMixCash(String(candidate.creditAmount));
           setMixBank('0');
+          setMixFxRate(String(candidate.exchangeRate || 1));
           setMixCheque('0');
         }
       } else if (
@@ -1463,6 +1471,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             setMixedSettleTarget(inv);
                             setMixCash(String(inv.creditAmount));
                             setMixBank('0');
+                            setMixFxRate(String(inv.exchangeRate || 1));
                             setMixCheque('0');
                           }}
                           className="px-3 h-9 rounded-lg bg-light-primary text-white text-[11.5px] font-bold cursor-pointer"
@@ -1730,6 +1739,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               setMixedSettleTarget(inv);
                               setMixCash(String(inv.creditAmount));
                               setMixBank('0');
+                              setMixFxRate(String(inv.exchangeRate || 1));
                               setMixCheque('0');
                             }}
                             title="تسویه ترکیبی نقد، بانک/POS و چک (F9)"
@@ -2913,16 +2923,21 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           mixCash={mixCash}
           mixBank={mixBank}
           mixCheque={mixCheque}
+          mixFxRate={mixFxRate}
           setMixCash={setMixCash}
           setMixBank={setMixBank}
           setMixCheque={setMixCheque}
+          setMixFxRate={setMixFxRate}
           onClose={() => setMixedSettleTarget(null)}
           onSubmit={() => {
             onMixedSettleInvoice(
               mixedSettleTarget.id,
               Math.max(0, Number(mixCash) || 0),
               Math.max(0, Number(mixBank) || 0),
-              Math.max(0, Number(mixCheque) || 0)
+              Math.max(0, Number(mixCheque) || 0),
+              mixedSettleTarget.currencyCode !== 'IRR'
+                ? Math.max(1, Number(mixFxRate) || mixedSettleTarget.exchangeRate || 1)
+                : undefined
             );
             setMixedSettleTarget(null);
           }}

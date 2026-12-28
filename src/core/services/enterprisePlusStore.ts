@@ -1247,6 +1247,7 @@ export function buildAssetLifecycleJournal(params: {
   if (delta <= 0) return null;
   assertValidShamsiDate(params.event.date, 'سند رویداد دارایی ثابت');
   assertPeriodUnlocked(params.event.date, params.lockedPeriodUntilShamsi, 'سند رویداد دارایی ثابت');
+  const accFixedAssets = resolveAccountCode('fixedAssets', params.accountMapping);
   const accRevalSurplus = resolveAccountCode('revaluationSurplus', params.accountMapping);
   const accBank = resolveAccountCode('bank', params.accountMapping);
   if (params.event.kind === 'تجدید ارزیابی') {
@@ -1258,7 +1259,7 @@ export function buildAssetLifecycleJournal(params: {
       referenceDoc: params.event.assetCode,
       sourceModule: 'اموال و دارایی',
       lines: [
-        { accountCode: '20101', accountName: 'دارایی‌های ثابت مشهود', description: params.event.notes, debit: delta, credit: 0 },
+        { accountCode: accFixedAssets, accountName: 'دارایی‌های ثابت مشهود', description: params.event.notes, debit: delta, credit: 0 },
         { accountCode: accRevalSurplus, accountName: 'مازاد تجدید ارزیابی دارایی‌ها', description: params.event.assetName, debit: 0, credit: delta },
       ],
     });
@@ -1272,7 +1273,7 @@ export function buildAssetLifecycleJournal(params: {
       referenceDoc: params.event.assetCode,
       sourceModule: 'اموال و دارایی',
       lines: [
-        { accountCode: '20101', accountName: 'دارایی‌های ثابت مشهود', description: params.event.notes, debit: delta, credit: 0 },
+        { accountCode: accFixedAssets, accountName: 'دارایی‌های ثابت مشهود', description: params.event.notes, debit: delta, credit: 0 },
         { accountCode: accBank, accountName: 'بانک و نقدینگی', description: `پرداخت مخارج سرمایه‌ای ${params.event.assetName}`, debit: 0, credit: delta },
       ],
     });

@@ -1,4 +1,5 @@
 import {
+  AccountNode,
   AutoAccountMapping,
   BankLoanRecord,
   BankTransaction,
@@ -2064,8 +2065,8 @@ export function buildLoanInstallmentJournal(params: {
   assertValidShamsiDate(dStr, 'سند قسط تسهیلات');
   assertPeriodUnlocked(dStr, lockedPeriodUntilShamsi, 'سند قسط تسهیلات');
   const accBank = bankAccountCode?.trim() || resolveAccountCode('bank', accountMapping);
-  const accLoan = '30301';
-  const accInterest = '70405';
+  const accLoan = resolveAccountCode('loansPayable', accountMapping);
+  const accInterest = resolveAccountCode('interestExpense', accountMapping);
   const totalInst = Math.max(0, Math.round(loan.monthlyInstallmentIrr));
   const remainingCount = Math.max(1, loan.totalInstallments - loan.paidInstallments);
   const estRemainingPrincipal = Math.round(
@@ -2317,12 +2318,15 @@ export function computeLiveTrialBalance(
     dateTo?: string;
     /** Opt-in legacy seed baseline (disabled by default — reports are strictly GL-driven). */
     useSeedOpeningBaseline?: boolean;
+    /** Exclude closing vouchers (e.g. for closed-year pre-closing Profit & Loss performance reports). */
+    excludeClosingEntries?: boolean;
   }
 ): TrialBalanceRow[] {
   const includeDrafts = options?.includeDrafts ?? false;
   const dateFrom = options?.dateFrom ? normalizeShamsiDatePadded(options.dateFrom) : '';
   const dateTo = options?.dateTo ? normalizeShamsiDatePadded(options.dateTo) : '';
   const useSeedBaseline = options?.useSeedOpeningBaseline ?? false;
+  const excludeClosingEntries = options?.excludeClosingEntries ?? false;
 
   const map = new Map<string, TrialBalanceRow>();
 
@@ -2428,6 +2432,9 @@ export function computeLiveTrialBalance(
     }
 
     if (j.isClosingEntry) {
+      if (excludeClosingEntries) {
+        continue;
+      }
       // Closing vouchers are only meaningful when viewing a period that explicitly stops on/after closing
       // with NO paired next-year opening voucher; if an opening voucher exists or we're spanning across
       // years, skip closing entries so permanent/temp balances remain mathematically exact.
@@ -3469,7 +3476,10 @@ export function computeOverviewMetrics(params: {
       id: 'ld-inv-ap',
       title: 'موجودی کالا FIFO و تعهدات',
       codeRange: '۱۰۵۰۱-۶۰۱۰۱',
-      percent: lowStockCount === 0 ? 96 : Math.max(45, 95 - lowStockCount * 15),
+      percent:
+        inventory.length === 0
+          ? 100
+          : Math.round(((inventory.length - lowStockCount) / inventory.length) * 100),
       status: lowStockCount > 0 || draftJournalsCount > 2 ? 'full' : 'active',
       icon: 'inventory_2',
       subRows: [
@@ -3498,33 +3508,55 @@ export function computeOverviewMetrics(params: {
     },
   ];
 
-  // Matrix Coding Activity Heatmap (4 account groups × 9 intensity cells derived from live journals)
+  // Matrix Coding Activity Heatmap (4 account groups × 9 real Shamsi day-range buckets scaled to actual max)
+  const dayBucketIndex = (day: number): number => {
+    const d = Math.min(31, Math.max(1, day));
+    if (d <= 3) return 0;
+    if (d <= 7) return 1;
+    if (d <= 10) return 2;
+    if (d <= 14) return 3;
+    if (d <= 17) return 4;
+    if (d <= 21) return 5;
+    if (d <= 24) return 6;
+    if (d <= 28) return 7;
+    return 8;
+  };
   const groupPrefixes = [
     { code: '10100', title: 'صندوق و تنخواه', prefix: '101' },
     { code: '10200', title: 'حساب‌های بانکی', prefix: '102' },
     { code: '30100', title: 'حساب‌های پرداختنی', prefix: '301' },
     { code: '60100', title: 'درآمد فروش و خدمات', prefix: '601' },
   ];
-  const matrixGroups: LiveMatrixGroup[] = groupPrefixes.map((gp) => {
-    const cells = new Array<number>(9).fill(0);
+  const rawAmounts = groupPrefixes.map((gp) => {
+    const buckets = new Array<number>(9).fill(0);
     for (const j of journals) {
+      if (j.isOpeningEntry || j.isClosingEntry) continue;
       const lines =
         j.lineItems && j.lineItems.length > 0
           ? j.lineItems
           : [{ accountCode: j.accountCode, debit: j.debit, credit: j.credit }];
-      const daySlot = parseShamsiParts(j.date).day % 9;
+      const daySlot = dayBucketIndex(parseShamsiParts(j.date).day);
       for (const l of lines) {
         if (normalizeDigitsToAscii(l.accountCode).startsWith(gp.prefix)) {
-          cells[daySlot] += Math.max(1, Math.round(Math.max(l.debit, l.credit) / 8_000_000));
+          buckets[daySlot] += Math.max(0, l.debit, l.credit);
         }
       }
     }
-    return {
-      code: gp.code,
-      title: gp.title,
-      cells,
-    };
+    return buckets;
   });
+  const maxBucketAmount = Math.max(
+    0,
+    ...rawAmounts.flatMap((buckets) => buckets)
+  );
+  const matrixGroups: LiveMatrixGroup[] = groupPrefixes.map((gp, idx) => ({
+    code: gp.code,
+    title: gp.title,
+    cells: rawAmounts[idx].map((amt) =>
+      amt <= 0 || maxBucketAmount <= 0
+        ? 0
+        : Math.max(1, Math.round((amt / maxBucketAmount) * 100))
+    ),
+  }));
 
   // Live Spatial Hotspots Metrics
   const fifoQty = inventory.reduce((s, it) => s + it.qtyOnHand, 0);
@@ -4205,8 +4237,17 @@ export function computeLive12MonthAnalytics(params: {
   includeDrafts?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  accounts?: AccountNode[];
+  accountMapping?: AutoAccountMapping;
 }): MonthlyAnalyticsPoint[] {
-  const { journals, includeDrafts = true, dateFrom, dateTo } = params;
+  const {
+    journals,
+    includeDrafts = true,
+    dateFrom,
+    dateTo,
+    accounts,
+    accountMapping,
+  } = params;
   const MONTH_NAMES = [
     'فروردین',
     'اردیبهشت',
@@ -4222,7 +4263,28 @@ export function computeLive12MonthAnalytics(params: {
     'اسفند',
   ];
 
+  const acctLookup = new Map<string, AccountNode>();
+  for (const a of accounts ?? []) {
+    const c = normalizeDigitsToAscii(a.code || '').trim();
+    if (c) acctLookup.set(c, a);
+  }
+  const findMeta = (code: string): AccountNode | undefined => {
+    const direct = acctLookup.get(code);
+    if (direct) return direct;
+    let cur = code;
+    while (cur.length > 1) {
+      cur = cur.slice(0, -1);
+      const p = acctLookup.get(cur);
+      if (p) return p;
+    }
+    return undefined;
+  };
+  const salesReturnCode = resolveAccountCode('salesReturn', accountMapping);
+  const cogsCode = resolveAccountCode('cogs', accountMapping);
+  const cogsPrefix = cogsCode.slice(0, 3);
+
   // Pure GL-driven 12-month analytics (zero hardcoded synthetic baselines!)
+  // Skips opening/closing vouchers so monthly performance remains intact on closed years.
   const glByMonth = new Map<
     number,
     { dr: number; cr: number; sales: number; cogs: number; expense: number }
@@ -4230,6 +4292,7 @@ export function computeLive12MonthAnalytics(params: {
 
   for (const j of journals) {
     if (!includeDrafts && j.status === 'پیش‌نویس') continue;
+    if (j.isOpeningEntry || j.isClosingEntry) continue;
     if ((dateFrom || dateTo) && !isDateInShamsiRange(j.date, dateFrom, dateTo)) continue;
     const { month } = parseShamsiParts(j.date);
     const cur = glByMonth.get(month) ?? { dr: 0, cr: 0, sales: 0, cogs: 0, expense: 0 };
@@ -4239,22 +4302,40 @@ export function computeLive12MonthAnalytics(params: {
         : [
             {
               accountCode: j.accountCode,
+              accountName: j.accountName,
               debit: j.debit,
               credit: j.credit,
             },
           ];
     for (const l of lines) {
       const code = normalizeDigitsToAscii(l.accountCode || '').trim();
+      const meta = findMeta(code);
+      const group = meta?.group;
+      const titleNorm = normalizeFuzzyText(meta?.title || (l as { accountName?: string }).accountName || '');
       cur.dr += l.debit || 0;
       cur.cr += l.credit || 0;
-      if (code.startsWith('60102')) {
-        cur.sales -= (l.debit || 0) - (l.credit || 0);
-      } else if (code.startsWith('6')) {
-        cur.sales += (l.credit || 0) - (l.debit || 0);
-      } else if (code.startsWith('701')) {
-        cur.cogs += (l.debit || 0) - (l.credit || 0);
-      } else if (code.startsWith('7')) {
-        cur.expense += (l.debit || 0) - (l.credit || 0);
+      if (group === 'درآمد' || (!group && code.startsWith('6'))) {
+        if (
+          code === salesReturnCode ||
+          (!meta && code.startsWith('60102')) ||
+          titleNorm.includes('برگشت از فروش') ||
+          titleNorm.includes('تخفیفات نقدی فروش')
+        ) {
+          cur.sales -= (l.debit || 0) - (l.credit || 0);
+        } else {
+          cur.sales += (l.credit || 0) - (l.debit || 0);
+        }
+      } else if (group === 'هزینه' || (!group && code.startsWith('7'))) {
+        const isCogs =
+          code === cogsCode ||
+          code.startsWith(cogsPrefix) ||
+          titleNorm.includes('بهای تمام') ||
+          titleNorm.includes('cogs');
+        if (isCogs) {
+          cur.cogs += (l.debit || 0) - (l.credit || 0);
+        } else {
+          cur.expense += (l.debit || 0) - (l.credit || 0);
+        }
       }
     }
     glByMonth.set(month, cur);
@@ -4316,19 +4397,43 @@ export function buildFundTransferJournal(params: {
   note?: string;
   docNumber: string;
   date?: string;
+  fromAccountCode?: string;
+  toAccountCode?: string;
+  accountMapping?: AutoAccountMapping;
+  lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
-  const { fromAccountName, toAccountName, amountIrr, note, docNumber, date } = params;
+  const {
+    fromAccountName,
+    toAccountName,
+    amountIrr,
+    note,
+    docNumber,
+    date,
+    accountMapping,
+    lockedPeriodUntilShamsi,
+  } = params;
+  const txDate = date || getTodayShamsi();
+  assertValidShamsiDate(txDate, 'انتقال وجه بین‌حسابی');
+  assertPeriodUnlocked(txDate, lockedPeriodUntilShamsi, 'انتقال وجه بین‌حسابی');
   const amt = Math.max(0, Math.round(amountIrr));
-  const fromCode = fromAccountName.includes('صندوق')
-    ? '10101'
-    : fromAccountName.includes('تنخواه')
-    ? '10102'
-    : '10201';
-  const toCode = toAccountName.includes('صندوق')
-    ? '10101'
-    : toAccountName.includes('تنخواه')
-    ? '10102'
-    : '10202';
+  const accCash = resolveAccountCode('cash', accountMapping);
+  const accPetty = resolveAccountCode('pettyCash', accountMapping);
+  const accBank = resolveAccountCode('bank', accountMapping);
+  const accPos = resolveAccountCode('pos', accountMapping);
+  const fromCode =
+    params.fromAccountCode?.trim() ||
+    (fromAccountName.includes('صندوق')
+      ? accCash
+      : fromAccountName.includes('تنخواه')
+      ? accPetty
+      : accBank);
+  const toCode =
+    params.toAccountCode?.trim() ||
+    (toAccountName.includes('صندوق')
+      ? accCash
+      : toAccountName.includes('تنخواه')
+      ? accPetty
+      : accPos);
   const desc = `انتقال وجه بین‌حسابی: ${fromAccountName} ← ${toAccountName}${note ? ` (${note})` : ''}`;
   const { lines, total } = normalizeBalancedLines([
     { accountCode: toCode, accountName: toAccountName, description: desc, debit: amt, credit: 0 },
@@ -4337,7 +4442,7 @@ export function buildFundTransferJournal(params: {
   return {
     id: `j-tr-${Date.now()}`,
     docNumber,
-    date: date || getTodayShamsi(),
+    date: txDate,
     description: desc,
     accountCode: toCode,
     accountName: toAccountName,

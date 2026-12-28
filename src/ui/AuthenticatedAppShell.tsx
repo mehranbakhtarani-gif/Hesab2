@@ -179,8 +179,10 @@ import {
   type AiAppCommand,
   isTabAllowedForRole,
   playAudioCue,
+  resolvePayrollStatutoryTable,
   SECONDARY_NAV_ITEMS,
 } from '../core/services/enterpriseEngines';
+import { computeRealizedFxOnSettlement } from '../core/services/fxRevaluationEngine';
 import { resolveOfflineConflict } from '../core/services/parityEngines';
 import {
   createFullBackupSnapshot,
@@ -1422,6 +1424,11 @@ export default function AuthenticatedAppShell({
                 )
               );
               if (status === 'تسویه شده' && target.creditAmount > 0) {
+                if (isDateInLockedPeriod(target.date, company.lockedPeriodUntilShamsi)) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان ثبت تسویه وجود ندارد.`);
+                  return;
+                }
                 const split = resolveChannelSplit(target, target.creditAmount);
                 const docNum = generateNextDocNumber(journals);
                 const stl = buildInvoiceSettlementJournal({
@@ -1430,6 +1437,7 @@ export default function AuthenticatedAppShell({
                   docNumber: docNum,
                   effectiveDate: target.date,
                   accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
                 });
                 if (stl) setJournals((prev) => [stl, ...prev]);
               }
@@ -1518,6 +1526,7 @@ export default function AuthenticatedAppShell({
                       docNumber: docNum,
                       effectiveDate: inv.date,
                       accountMapping: company.autoAccountMapping,
+                      lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
                     });
                     if (stl) {
                       newEntries.push(stl);
@@ -1560,7 +1569,7 @@ export default function AuthenticatedAppShell({
                 undoSnap
               );
             }}
-            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
+            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr, settlementRateToIrr) => {
               if (!assertCanMutate('manage_treasury')) return;
               const target = invoices.find((inv) => inv.id === id);
               if (!target) return;
@@ -1572,6 +1581,19 @@ export default function AuthenticatedAppShell({
               }
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
+              const isForeign = target.currencyCode && target.currencyCode !== 'IRR';
+              const effectiveFxRate = isForeign
+                ? Math.max(1, settlementRateToIrr || target.exchangeRate || 1)
+                : undefined;
+              const fxDelta =
+                isForeign && totalPaidNow > 0
+                  ? computeRealizedFxOnSettlement({
+                      invoiceType: target.invoiceType,
+                      settlementIrr: totalPaidNow,
+                      historicalRateToIrr: target.exchangeRate || 1,
+                      settlementRateToIrr: effectiveFxRate || target.exchangeRate || 1,
+                    })
+                  : null;
               const settledNum = target.invoiceNumber;
               const settledParty = target.partyName;
               setInvoices((prev) =>
@@ -1579,25 +1601,42 @@ export default function AuthenticatedAppShell({
                   if (inv.id !== id) return inv;
                   const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
                   const newCredit = Math.max(0, inv.amount - newPaid);
+                  const prevSettledForeign = inv.settledForeignAmount ?? 0;
+                  const nextSettledForeign =
+                    fxDelta && typeof inv.foreignAmount === 'number'
+                      ? Math.min(
+                          inv.foreignAmount,
+                          Math.round((prevSettledForeign + fxDelta.settledForeignAmount) * 100) / 100
+                        )
+                      : inv.settledForeignAmount;
                   return {
                     ...inv,
                     paidAmount: newPaid,
                     creditAmount: newCredit,
+                    settledForeignAmount: nextSettledForeign,
                     status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
                   };
                 })
               );
               if (totalPaidNow > 0) {
-                const stl = buildInvoiceSettlementJournal({
-                  invoice: target,
-                  cashIrr,
-                  bankIrr,
-                  chequeIrr,
-                  docNumber: generateNextDocNumber(journals),
-                  effectiveDate: settleDate,
-                  accountMapping: company.autoAccountMapping,
-                });
-                if (stl) setJournals((prev) => [stl, ...prev]);
+                try {
+                  const stl = buildInvoiceSettlementJournal({
+                    invoice: target,
+                    cashIrr,
+                    bankIrr,
+                    chequeIrr,
+                    docNumber: generateNextDocNumber(journals),
+                    effectiveDate: settleDate,
+                    settlementRateToIrr: effectiveFxRate,
+                    accountMapping: company.autoAccountMapping,
+                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                  });
+                  if (stl) setJournals((prev) => [stl, ...prev]);
+                } catch (err) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(err instanceof Error ? err.message : 'خطا در ثبت سند تسویه.');
+                  return;
+                }
               }
               if (chequeIrr > 0) {
                 const isOutgoing =
@@ -1896,25 +1935,42 @@ export default function AuthenticatedAppShell({
             onUpdateChequeStatus={(id, status) => {
               if (!assertCanMutate('manage_treasury')) return;
               const target = cheques.find((c) => c.id === id);
+              const txDate = getTodayShamsi();
+              if (isDateInLockedPeriod(txDate, company.lockedPeriodUntilShamsi)) {
+                playAudioCue('warning', audioEnabled);
+                showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان تغییر وضعیت چک وجود ندارد.`);
+                return;
+              }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
-              setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
               if (target && target.status !== status) {
                 const docNumber = generateNextDocNumber(journals);
-                const chkJournal =
-                  target.type === 'دریافتنی' && target.status === 'نزد صندوق' && status === 'در جریان'
-                    ? buildDepositChequeJournal({
-                        cheque: target,
-                        targetBankCode: '10201',
-                        targetBankTitle: target.depositBankName || target.bank || 'بانک عامل',
-                        docNumber,
-                      })
-                    : buildChequeLifecycleJournal({
-                        cheque: target,
-                        nextStatus: status,
-                        docNumber,
-                      });
-                if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
+                try {
+                  const chkJournal =
+                    target.type === 'دریافتنی' && target.status === 'نزد صندوق' && status === 'در جریان'
+                      ? buildDepositChequeJournal({
+                          cheque: target,
+                          targetBankTitle: target.depositBankName || target.bank || 'بانک عامل',
+                          docNumber,
+                          date: txDate,
+                          accountMapping: company.autoAccountMapping,
+                          lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                        })
+                      : buildChequeLifecycleJournal({
+                          cheque: target,
+                          nextStatus: status,
+                          docNumber,
+                          effectiveDate: txDate,
+                          accountMapping: company.autoAccountMapping,
+                          lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                        });
+                  if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
+                } catch (err) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(err instanceof Error ? err.message : 'خطا در ثبت سند خزانه چک.');
+                  return;
+                }
               }
+              setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت چک به «${status}» تغییر یافت و سند خزانه ثبت شد.`, undoSnap);
             }}
@@ -1945,23 +2001,42 @@ export default function AuthenticatedAppShell({
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
               const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
-              const trJournal = buildFundTransferJournal({
-                fromAccountName: fromAcc,
-                toAccountName: toAcc,
-                amountIrr,
-                note,
-                docNumber: docNum,
-              });
-              setJournals((prev) => [trJournal, ...prev]);
-              appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc} · سند ${docNum}`);
-              playAudioCue('success', audioEnabled);
-              showToast(`انتقال وجه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
+              try {
+                const trJournal = buildFundTransferJournal({
+                  fromAccountName: fromAcc,
+                  toAccountName: toAcc,
+                  amountIrr,
+                  note,
+                  docNumber: docNum,
+                  date: getTodayShamsi(),
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+                setJournals((prev) => [trJournal, ...prev]);
+                appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc} · سند ${docNum}`);
+                playAudioCue('success', audioEnabled);
+                showToast(`انتقال وجه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'خطا در انتقال وجه.');
+              }
             }}
             onRunMonthlyDepreciation={() => {
-              const { journal, monthlyByAssetId } = buildDepreciationJournal({
-                assets,
-                docNumber: generateNextDocNumber(journals),
-              });
+              let depResult: ReturnType<typeof buildDepreciationJournal>;
+              try {
+                depResult = buildDepreciationJournal({
+                  assets,
+                  docNumber: generateNextDocNumber(journals),
+                  date: getTodayShamsi(),
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'دوره مالی برای ثبت استهلاک قفل است.');
+                return;
+              }
+              const { journal, monthlyByAssetId } = depResult;
               setAssets((prev) =>
                 prev.map((a) => {
                   const inc = monthlyByAssetId[a.id] ?? 0;
@@ -2269,11 +2344,39 @@ export default function AuthenticatedAppShell({
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(added)} پرسنل جدید و ${toPersianDigits(updated)} به‌روزرسانی از اکسل ثبت شد.`);
             }}
+            companyName={company.companyName}
+            companyNationalId={company.nationalId}
+            payrollStatutoryYear={company.payrollStatutoryYear ?? 1404}
+            payrollStatutoryOverrides={company.payrollStatutoryOverrides}
+            onUpdatePayrollStatutory={({ year, overrides }) => {
+              setCompany((prev) => ({
+                ...prev,
+                payrollStatutoryYear: year,
+                payrollStatutoryOverrides: overrides,
+              }));
+            }}
             onPostPayrollRun={() => {
-              const payJournal = buildPayrollRunJournal({
-                employees,
-                docNumber: generateNextDocNumber(journals),
-              });
+              const activeYear = company.payrollStatutoryYear ?? 1404;
+              const statutoryTable = resolvePayrollStatutoryTable(
+                activeYear,
+                undefined,
+                company.payrollStatutoryOverrides
+              );
+              let payJournal: JournalEntry | null;
+              try {
+                payJournal = buildPayrollRunJournal({
+                  employees,
+                  docNumber: generateNextDocNumber(journals),
+                  date: getTodayShamsi(),
+                  statutoryTable,
+                  accountMapping: company.autoAccountMapping,
+                  lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                });
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'خطا در صدور سند حقوق و دستمزد.');
+                return;
+              }
               if (!payJournal) {
                 showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.');
                 return;
@@ -2401,7 +2504,6 @@ export default function AuthenticatedAppShell({
                 undoSnap
               );
             }}
-            companyName={company.companyName}
             subcontractJobs={subcontractJobs}
             onAddSubcontractJob={(job) => {
               setSubcontractJobs((prev) => [job, ...prev]);

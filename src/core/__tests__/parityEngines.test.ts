@@ -69,7 +69,10 @@ test('Party sorting, collection reminder, and broker commissions compute reliabl
 
   const commissions = computeBrokerCommissionSettlements(INITIAL_PARTIES, INITIAL_INVOICES);
   assert.ok(commissions.length >= 1);
-  assert.ok(commissions[0].earnedCommissionIrr >= commissions[0].payableCommissionIrr);
+  assert.equal(commissions[0].unattributed, true);
+  assert.equal(commissions[0].totalSalesIrr, 0);
+  assert.equal(commissions[0].earnedCommissionIrr, 0);
+  assert.equal(commissions[0].payableCommissionIrr, 0);
 });
 
 test('Action palette search matches Persian and English shortcut keywords', () => {

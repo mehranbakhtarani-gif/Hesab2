@@ -1,12 +1,21 @@
 import { Icon } from '../components/Icon';
 import React, { useMemo, useState } from 'react';
-import { computeLiveCostCenterActuals, runAccountingIntegrityAudit } from '../../core/domain/accountingCore';
+import {
+  DEFAULT_PAYROLL_STATUTORY_1404,
+  computeLiveCostCenterActuals,
+  runAccountingIntegrityAudit,
+  type PayrollStatutoryTable,
+} from '../../core/domain/accountingCore';
 import { formatMoney, getTodayShamsi, matchesSearchQuery, numberToPersianWords, toPersianDigits } from '../../core/domain/accountingData';
-import { calculateIranPayrollItem } from '../../core/services/enterpriseEngines';
+import {
+  calculateIranPayrollItem,
+  resolvePayrollStatutoryTable,
+} from '../../core/services/enterpriseEngines';
 import {
   AccountNode,
   BankTransaction,
   ChequeItem,
+  CompanySettings,
   CostCenterRecord,
   CurrencyUnit,
   EmployeeRecord,
@@ -65,6 +74,13 @@ interface ExtraModulesWorkspaceProps {
   }) => void;
   defaultFxRate?: number;
   companyName?: string;
+  companyNationalId?: string;
+  payrollStatutoryYear?: number;
+  payrollStatutoryOverrides?: CompanySettings['payrollStatutoryOverrides'];
+  onUpdatePayrollStatutory?: (payload: {
+    year: number;
+    overrides: CompanySettings['payrollStatutoryOverrides'];
+  }) => void;
   subcontractJobs: SubcontractJob[];
   onAddSubcontractJob?: (job: SubcontractJob) => void;
   onUpdateSubcontractStatus?: (id: string, status: SubcontractJob['status']) => void;
@@ -105,6 +121,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   onClearImportDossier,
   defaultFxRate = 685_000,
   companyName = 'بیلیون حساب',
+  companyNationalId = '14008812345',
+  payrollStatutoryYear = 1404,
+  payrollStatutoryOverrides,
+  onUpdatePayrollStatutory,
   subcontractJobs,
   onAddSubcontractJob,
   onUpdateSubcontractStatus,
@@ -117,6 +137,19 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   onSelectAccount,
   onNotify,
 }) => {
+  const [payrollTableEditorOpen, setPayrollTableEditorOpen] = useState(false);
+  const [selectedStatutoryYear, setSelectedStatutoryYear] = useState<number>(payrollStatutoryYear);
+  const activePayrollTable: PayrollStatutoryTable = useMemo(
+    () =>
+      resolvePayrollStatutoryTable(
+        selectedStatutoryYear,
+        undefined,
+        payrollStatutoryOverrides
+      ),
+    [selectedStatutoryYear, payrollStatutoryOverrides]
+  );
+  const empInsPctLabel = `${toPersianDigits(Math.round(activePayrollTable.employeeInsuranceRate * 1000) / 10)}٪`;
+  const emplyrInsPctLabel = `${toPersianDigits(Math.round(activePayrollTable.employerInsuranceRate * 1000) / 10)}٪`;
   // Chart of accounts filters
   const [accSearch, setAccSearch] = useState('');
   const [accLevel, setAccLevel] = useState<'all' | 'group' | 'kol' | 'moein' | 'tafsili'>('all');
@@ -1128,18 +1161,162 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setPayrollTableEditorOpen((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-[11px] font-bold cursor-pointer min-h-[32px]"
+              >
+                <Icon name="tune" className="w-[15px] h-[15px]" aria-hidden="true" />
+                جدول قانونی حقوق ({toPersianDigits(selectedStatutoryYear)})
+              </button>
+              <button
+                type="button"
                 onClick={() => setGuideOpen((g) => ({ ...g, payroll: !g.payroll }))}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer min-h-[32px]"
               >
                 <Icon name="help_outline" className="w-[15px] h-[15px]" aria-hidden="true" />
-                راهنمای تخصصی فرمول حقوق، بیمه ۷٪/۲۳٪ و مالیات
+                راهنمای فرمول بیمه {empInsPctLabel}/{emplyrInsPctLabel} و مالیات
               </button>
             </div>
           </div>
+          {payrollTableEditorOpen && (
+            <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-amber-500/30 space-y-2.5 text-[11.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-light-on-surface dark:text-dark-on-surface">
+                  تنظیمات جدول بیمه و مالیات سالانه (قابل ویرایش برای سال‌های آینده)
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="انتخاب سال جدول حقوق"
+                    value={selectedStatutoryYear}
+                    onChange={(e) => {
+                      const nextYear = Number(e.target.value) || 1404;
+                      setSelectedStatutoryYear(nextYear);
+                      onUpdatePayrollStatutory?.({
+                        year: nextYear,
+                        overrides: payrollStatutoryOverrides,
+                      });
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  >
+                    <option value={1404}>۱۴۰۴ (پایه)</option>
+                    <option value={1405}>۱۴۰۵ (قابل ویرایش)</option>
+                    <option value={1406}>۱۴۰۶ (قابل ویرایش)</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextOverrides = { ...(payrollStatutoryOverrides ?? {}) };
+                      delete nextOverrides[String(selectedStatutoryYear)];
+                      onUpdatePayrollStatutory?.({
+                        year: selectedStatutoryYear,
+                        overrides: nextOverrides,
+                      });
+                      onNotify?.(`جدول حقوق سال ${toPersianDigits(selectedStatutoryYear)} به مقادیر پایه ۱۴۰۴ بازنشانی شد.`);
+                    }}
+                    className="px-2 py-1 rounded-lg border border-light-outline-variant text-[11px] cursor-pointer"
+                  >
+                    بازنشانی پایه
+                  </button>
+                </div>
+              </div>
+              <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                توجه: برای سال‌های غیر از ۱۴۰۴ نرخ رسمی خودکار جعل نشده است؛ تا زمان ویرایش دستی، مقادیر پایه ۱۴۰۴ اعمال می‌شود.
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span>بیمه سهم کارمند (٪)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    step={0.5}
+                    value={Math.round(activePayrollTable.employeeInsuranceRate * 1000) / 10}
+                    onChange={(e) => {
+                      const rate = Math.min(0.5, Math.max(0, (Number(e.target.value) || 0) / 100));
+                      onUpdatePayrollStatutory?.({
+                        year: selectedStatutoryYear,
+                        overrides: {
+                          ...(payrollStatutoryOverrides ?? {}),
+                          [String(selectedStatutoryYear)]: {
+                            ...(payrollStatutoryOverrides?.[String(selectedStatutoryYear)] ?? {}),
+                            employeeInsuranceRate: rate,
+                          },
+                        },
+                      });
+                    }}
+                    className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>بیمه سهم کارفرما (٪)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    step={0.5}
+                    value={Math.round(activePayrollTable.employerInsuranceRate * 1000) / 10}
+                    onChange={(e) => {
+                      const rate = Math.min(0.5, Math.max(0, (Number(e.target.value) || 0) / 100));
+                      onUpdatePayrollStatutory?.({
+                        year: selectedStatutoryYear,
+                        overrides: {
+                          ...(payrollStatutoryOverrides ?? {}),
+                          [String(selectedStatutoryYear)]: {
+                            ...(payrollStatutoryOverrides?.[String(selectedStatutoryYear)] ?? {}),
+                            employerInsuranceRate: rate,
+                          },
+                        },
+                      });
+                    }}
+                    className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>سقف بیمه ماهانه (ریال)</span>
+                  <AmountInput
+                    value={String(activePayrollTable.monthlyInsuranceCeilingIrr)}
+                    onValueChange={(v) => {
+                      onUpdatePayrollStatutory?.({
+                        year: selectedStatutoryYear,
+                        overrides: {
+                          ...(payrollStatutoryOverrides ?? {}),
+                          [String(selectedStatutoryYear)]: {
+                            ...(payrollStatutoryOverrides?.[String(selectedStatutoryYear)] ?? {}),
+                            monthlyInsuranceCeilingIrr: Math.max(0, Number(v) || DEFAULT_PAYROLL_STATUTORY_1404.monthlyInsuranceCeilingIrr),
+                          },
+                        },
+                      });
+                    }}
+                    ariaLabel="سقف بیمه ماهانه به ریال"
+                    className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>حق اولاد هر فرزند (ریال)</span>
+                  <AmountInput
+                    value={String(activePayrollTable.childAllowancePerChildIrr)}
+                    onValueChange={(v) => {
+                      onUpdatePayrollStatutory?.({
+                        year: selectedStatutoryYear,
+                        overrides: {
+                          ...(payrollStatutoryOverrides ?? {}),
+                          [String(selectedStatutoryYear)]: {
+                            ...(payrollStatutoryOverrides?.[String(selectedStatutoryYear)] ?? {}),
+                            childAllowancePerChildIrr: Math.max(0, Number(v) || 0),
+                          },
+                        },
+                      });
+                    }}
+                    ariaLabel="حق اولاد هر فرزند به ریال"
+                    className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
           {guideOpen.payroll && (
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] leading-relaxed text-light-on-surface-variant space-y-1">
-              <p><strong className="text-light-on-surface dark:text-dark-on-surface">حق بیمه تامین اجتماعی:</strong> سهم کارمند ۷٪ از حقوق و مزایای مشمول و سهم کارفرما ۲۳٪ (مجموعاً ۳۰٪) محاسبه می‌شود.</p>
-              <p><strong className="text-light-on-surface dark:text-dark-on-surface">مالیات حقوق:</strong> پس از کسر معافیت پایه ماهانه سال مالی ۱۴۰۴، مازاد به صورت پلکانی محاسبه و از خالص پرداختی کسر می‌شود.</p>
+              <p><strong className="text-light-on-surface dark:text-dark-on-surface">حق بیمه تامین اجتماعی:</strong> سهم کارمند {empInsPctLabel} از حقوق و مزایای مشمول و سهم کارفرما {emplyrInsPctLabel} محاسبه می‌شود (حق اولاد غیرمشمول است).</p>
+              <p><strong className="text-light-on-surface dark:text-dark-on-surface">مالیات حقوق:</strong> پس از کسر حق بیمه سهم کارمند، مازاد بر معافیت پایه سال {toPersianDigits(selectedStatutoryYear)} به صورت پلکانی محاسبه می‌شود.</p>
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[12px]">
@@ -1194,7 +1371,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           {/* Mobile Card View (<md) */}
           <div className="md:hidden space-y-2.5">
             {employees.map((emp) => {
-              const calc = calculateIranPayrollItem(emp);
+              const calc = calculateIranPayrollItem(emp, {
+                statutoryYear: selectedStatutoryYear,
+                statutoryTable: activePayrollTable,
+              });
               return (
                 <div key={emp.id} className="bh-mobile-card">
                   <div className="flex items-start justify-between gap-2">
@@ -1211,7 +1391,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <span className="font-semibold">{formatMoney(calc.grossPayIrr, currencyUnit, false)}</span>
                     </div>
                     <div className="flex justify-between gap-1">
-                      <span className="text-light-on-surface-variant">بیمه ۷٪:</span>
+                      <span className="text-light-on-surface-variant">بیمه {empInsPctLabel}:</span>
                       <span>{formatMoney(calc.employeeInsuranceIrr, currencyUnit, false)}</span>
                     </div>
                     <div className="flex justify-between gap-1">
@@ -1245,8 +1425,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 <th className="py-2 px-2">کد</th>
                 <th className="py-2 px-2">نام پرسنل / واحد</th>
                 <th className="py-2 px-2 text-end">حقوق و مزایا ناخالص</th>
-                <th className="py-2 px-2 text-end">بیمه ۷٪ کارمند</th>
-                <th className="py-2 px-2 text-end">بیمه ۲۳٪ کارفرما</th>
+                <th className="py-2 px-2 text-end">بیمه {empInsPctLabel} کارمند</th>
+                <th className="py-2 px-2 text-end">بیمه {emplyrInsPctLabel} کارفرما</th>
                 <th className="py-2 px-2 text-end">مالیات حقوق</th>
                 <th className="py-2 px-2 text-end">خالص پرداختی</th>
                 <th className="py-2 px-2 text-center">فیش حقوقی</th>
@@ -1254,7 +1434,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {employees.map((emp) => {
-                const calc = calculateIranPayrollItem(emp);
+                const calc = calculateIranPayrollItem(emp, {
+                  statutoryYear: selectedStatutoryYear,
+                  statutoryTable: activePayrollTable,
+                });
                 return (
                   <tr key={emp.id}>
                     <td className="py-2.5 px-2 font-mono font-bold">{emp.personnelCode}</td>
@@ -1295,7 +1478,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
 
           {payslipEmp && (() => {
-            const calc = calculateIranPayrollItem(payslipEmp);
+            const calc = calculateIranPayrollItem(payslipEmp, {
+              statutoryYear: selectedStatutoryYear,
+              statutoryTable: activePayrollTable,
+            });
             const totalDeductions = calc.employeeInsuranceIrr + calc.incomeTaxIrr;
             return (
               <div
@@ -1339,9 +1525,9 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     <div className="rounded-xl border border-slate-200 dark:border-dark-outline-variant overflow-hidden">
                       <div className="bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 font-bold text-rose-800 dark:text-rose-300 border-b border-slate-200 dark:border-dark-outline-variant">کسورات قانونی</div>
                       <div className="p-3 space-y-1.5 text-[11.5px]">
-                        <div className="flex justify-between"><span>حق بیمه سهم کارمند (۷٪):</span><span className="tabular-nums font-mono">{formatMoney(calc.employeeInsuranceIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between"><span>حق بیمه سهم کارمند ({empInsPctLabel}):</span><span className="tabular-nums font-mono">{formatMoney(calc.employeeInsuranceIrr, currencyUnit, false)}</span></div>
                         <div className="flex justify-between"><span>مالیات حقوق:</span><span className="tabular-nums font-mono">{formatMoney(calc.incomeTaxIrr, currencyUnit, false)}</span></div>
-                        <div className="flex justify-between text-slate-500"><span>بیمه سهم کارفرما (اطلاعاتی ۲۳٪):</span><span className="tabular-nums font-mono">{formatMoney(calc.employerInsuranceIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between text-slate-500"><span>بیمه سهم کارفرما (اطلاعاتی {emplyrInsPctLabel}):</span><span className="tabular-nums font-mono">{formatMoney(calc.employerInsuranceIrr, currencyUnit, false)}</span></div>
                         <div className="flex justify-between pt-1.5 border-t border-slate-200 dark:border-dark-outline-variant font-bold">
                           <span>جمع کسورات:</span><span className="tabular-nums font-mono">{formatMoney(totalDeductions, currencyUnit, false)}</span>
                         </div>
@@ -1403,8 +1589,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             open={statutoryExportOpen}
             onClose={() => setStatutoryExportOpen(false)}
             companyName={companyName}
+            companyNationalId={companyNationalId}
             employees={employees}
             currencyUnit={currencyUnit}
+            statutoryYear={selectedStatutoryYear}
+            statutoryTable={activePayrollTable}
             onNotify={(msg) => onNotify?.(msg)}
           />
         </article>

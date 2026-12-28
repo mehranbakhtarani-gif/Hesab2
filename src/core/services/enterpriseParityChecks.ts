@@ -90,30 +90,73 @@ function isCogsAccount(code: string, meta: AccountNode | undefined, cogsCode: st
  */
 export function computeFinancialStatementsFromGL(params: {
   trialRows: TrialBalanceRow[];
+  /** Optional pre-closing trial rows used strictly for Profit & Loss on closed fiscal years. */
+  performanceTrialRows?: TrialBalanceRow[];
   journals: JournalEntry[];
   includeDrafts?: boolean;
   accounts?: AccountNode[];
   accountMapping?: AutoAccountMapping;
 }): FinancialStatementsFromGL {
-  const { trialRows, journals, includeDrafts = false, accounts, accountMapping } = params;
+  const {
+    trialRows,
+    performanceTrialRows,
+    journals,
+    includeDrafts = false,
+    accounts,
+    accountMapping,
+  } = params;
   const acctLookup = buildAccountLookup(accounts);
+  const hasChart = acctLookup.size > 0;
   const cogsCode = resolveAccountCode('cogs', accountMapping);
   const salesReturnCode = resolveAccountCode('salesReturn', accountMapping);
   const cashCode = resolveAccountCode('cash', accountMapping);
+  const pettyCashCode = resolveAccountCode('pettyCash', accountMapping);
   const bankCode = resolveAccountCode('bank', accountMapping);
-  const cashPrefix = cashCode.slice(0, 3);
-  const bankPrefix = bankCode.slice(0, 3);
+  const posCode = resolveAccountCode('pos', accountMapping);
+  const fixedAssetsCode = resolveAccountCode('fixedAssets', accountMapping);
+  const accumDepCode = resolveAccountCode('accumulatedDepreciation', accountMapping);
+  const loansPayableCode = resolveAccountCode('loansPayable', accountMapping);
+
+  const isCashOrBankAccount = (code: string, meta: AccountNode | undefined, titleRaw?: string): boolean => {
+    if (
+      code === cashCode ||
+      code === pettyCashCode ||
+      code === bankCode ||
+      code === posCode
+    ) {
+      return true;
+    }
+    if (hasChart && meta) {
+      if (meta.group !== 'دارایی') return false;
+      const t = normalizeFuzzyText(meta.title || titleRaw || '');
+      if (
+        t.includes('صندوق') ||
+        t.includes('تنخواه') ||
+        t.includes('بانک') ||
+        t.includes('پوز') ||
+        t.includes('کارتخوان') ||
+        t.includes('نقد')
+      ) {
+        return true;
+      }
+      if (meta.parentCode) {
+        const p = normalizeDigitsToAscii(meta.parentCode).trim();
+        if (p === cashCode.slice(0, 3) || p === bankCode.slice(0, 3)) return true;
+      }
+      return false;
+    }
+    return (
+      code.startsWith(cashCode.slice(0, 3)) ||
+      code.startsWith(bankCode.slice(0, 3))
+    );
+  };
 
   let currentAssetsIrr = 0;
   let nonCurrentAssetsIrr = 0;
   let currentLiabilitiesIrr = 0;
   let nonCurrentLiabilitiesIrr = 0;
   let equityBeforeIncomeIrr = 0;
-
-  let grossRevenueIrr = 0;
-  let salesReturnsIrr = 0;
-  let cogsIrr = 0;
-  let operatingExpensesIrr = 0;
+  let bsCurrentIncomeIrr = 0;
 
   let openingCashAndBankIrr = 0;
   let closingCashAndBankIrr = 0;
@@ -124,20 +167,21 @@ export function computeFinancialStatementsFromGL(params: {
     const meta = findAccountMeta(code, acctLookup);
     const group = meta?.group;
     const titleNorm = normalizeFuzzyText(meta?.title || r.title || '');
-
-    const isCashOrBank =
-      code === cashCode ||
-      code === bankCode ||
-      code.startsWith(cashPrefix) ||
-      code.startsWith(bankPrefix);
+    const isCashOrBank = isCashOrBankAccount(code, meta, r.title);
 
     if (group === 'دارایی' || (!group && (code.startsWith('1') || code.startsWith('2')))) {
       const isNonCurrent =
-        code.startsWith('2') ||
-        (meta?.parentCode?.startsWith('2') ?? false) ||
-        code.startsWith('106') ||
+        code === fixedAssetsCode ||
+        code === accumDepCode ||
         titleNorm.includes('ثابت') ||
-        titleNorm.includes('غیرجاری');
+        titleNorm.includes('غیرجاری') ||
+        titleNorm.includes('نامشهود') ||
+        titleNorm.includes('استهلاک انباشته') ||
+        (!hasChart || !meta
+          ? code.startsWith('2') || code.startsWith('106')
+          : (meta.parentCode?.startsWith('2') ?? false) ||
+            code.startsWith(fixedAssetsCode.slice(0, 3)) ||
+            code.startsWith('2'));
       if (isNonCurrent) {
         nonCurrentAssetsIrr += rowNetDebit(r);
       } else {
@@ -149,10 +193,12 @@ export function computeFinancialStatementsFromGL(params: {
       }
     } else if (group === 'بدهی' || (!group && (code.startsWith('3') || code.startsWith('4')))) {
       const isNonCurrent =
-        code.startsWith('4') ||
-        (meta?.parentCode?.startsWith('4') ?? false) ||
         titleNorm.includes('غیرجاری') ||
-        titleNorm.includes('بلندمدت');
+        titleNorm.includes('بلندمدت') ||
+        (meta?.parentCode?.startsWith('4') ?? false) ||
+        (!hasChart || !meta
+          ? code.startsWith('4')
+          : code.startsWith('4') && code !== loansPayableCode);
       if (isNonCurrent) {
         nonCurrentLiabilitiesIrr += rowNetCredit(r);
       } else {
@@ -161,10 +207,41 @@ export function computeFinancialStatementsFromGL(params: {
     } else if (group === 'سرمایه' || (!group && code.startsWith('5'))) {
       equityBeforeIncomeIrr += rowNetCredit(r);
     } else if (group === 'درآمد' || (!group && code.startsWith('6'))) {
+      // Track net income directly from the BS trial rows so BS never double-counts closed years
       if (
         code === salesReturnCode ||
-        code.startsWith('60102') ||
-        titleNorm.includes('برگشت از فروش')
+        (!meta && code.startsWith('60102')) ||
+        titleNorm.includes('برگشت از فروش') ||
+        titleNorm.includes('تخفیفات نقدی فروش')
+      ) {
+        bsCurrentIncomeIrr -= rowNetDebit(r);
+      } else {
+        bsCurrentIncomeIrr += rowNetCredit(r);
+      }
+    } else if (group === 'هزینه' || (!group && code.startsWith('7'))) {
+      bsCurrentIncomeIrr -= rowNetDebit(r);
+    }
+  }
+
+  let grossRevenueIrr = 0;
+  let salesReturnsIrr = 0;
+  let cogsIrr = 0;
+  let operatingExpensesIrr = 0;
+
+  const pnlRows = performanceTrialRows ?? trialRows;
+  for (const r of pnlRows) {
+    const code = normalizeDigitsToAscii(r.code || '').trim();
+    if (!code) continue;
+    const meta = findAccountMeta(code, acctLookup);
+    const group = meta?.group;
+    const titleNorm = normalizeFuzzyText(meta?.title || r.title || '');
+
+    if (group === 'درآمد' || (!group && code.startsWith('6'))) {
+      if (
+        code === salesReturnCode ||
+        (!meta && code.startsWith('60102')) ||
+        titleNorm.includes('برگشت از فروش') ||
+        titleNorm.includes('تخفیفات نقدی فروش')
       ) {
         salesReturnsIrr += rowNetDebit(r);
       } else {
@@ -190,12 +267,8 @@ export function computeFinancialStatementsFromGL(params: {
         : [{ accountCode: j.accountCode, debit: j.debit, credit: j.credit }];
     for (const l of lines) {
       const code = normalizeDigitsToAscii(l.accountCode || '').trim();
-      if (
-        code === cashCode ||
-        code === bankCode ||
-        code.startsWith(cashPrefix) ||
-        code.startsWith(bankPrefix)
-      ) {
+      const meta = findAccountMeta(code, acctLookup);
+      if (isCashOrBankAccount(code, meta, (l as { accountName?: string }).accountName)) {
         totalInflowIrr += l.debit || 0;
         totalOutflowIrr += l.credit || 0;
       }
@@ -204,13 +277,15 @@ export function computeFinancialStatementsFromGL(params: {
 
   const netRevenueIrr = grossRevenueIrr - salesReturnsIrr;
   const grossProfitIrr = netRevenueIrr - cogsIrr;
-  // After fiscal year closing, revenue/expense accounts are zeroed into retainedEarnings (50102),
-  // so netIncomeIrr is naturally 0 and there is zero double-count with equityBeforeIncomeIrr.
   const netIncomeIrr = grossProfitIrr - operatingExpensesIrr;
 
+  // Balance Sheet uses bsCurrentIncomeIrr from `trialRows`:
+  // - On an open year, it equals P&L netIncomeIrr.
+  // - On a closed year (closing entries included in `trialRows`), bsCurrentIncomeIrr is 0 because
+  //   revenue/expense balances were already closed into retained earnings (no double count!).
   const totalAssetsIrr = Math.round(currentAssetsIrr + nonCurrentAssetsIrr);
   const totalLiabilitiesIrr = Math.round(currentLiabilitiesIrr + nonCurrentLiabilitiesIrr);
-  const totalEquityWithIncomeIrr = Math.round(equityBeforeIncomeIrr + netIncomeIrr);
+  const totalEquityWithIncomeIrr = Math.round(equityBeforeIncomeIrr + bsCurrentIncomeIrr);
   const differenceIrr = totalAssetsIrr - (totalLiabilitiesIrr + totalEquityWithIncomeIrr);
 
   return {
@@ -222,7 +297,7 @@ export function computeFinancialStatementsFromGL(params: {
       nonCurrentLiabilitiesIrr: Math.round(nonCurrentLiabilitiesIrr),
       totalLiabilitiesIrr,
       equityBeforeIncomeIrr: Math.round(equityBeforeIncomeIrr),
-      netIncomeIrr: Math.round(netIncomeIrr),
+      netIncomeIrr: Math.round(bsCurrentIncomeIrr),
       totalEquityWithIncomeIrr,
       differenceIrr,
       isBalanced: Math.abs(differenceIrr) <= MAX_ROUNDING_TOLERANCE_IRR,

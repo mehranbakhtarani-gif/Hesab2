@@ -227,48 +227,66 @@ export const BrokerCommissionSettlementPanel: React.FC<{
             هیچ طرف‌حسابی با نقش «بازاریاب / واسطه» تعریف نشده است.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[540px] text-right border-collapse">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">نام بازاریاب</th>
-                <th className="py-2 px-2 text-center">نرخ</th>
-                <th className="py-2 px-2 text-end">فروش مبنا</th>
-                <th className="py-2 px-2 text-end">پورسانت کل</th>
-                <th className="py-2 px-2 text-end">قابل پرداخت</th>
-                <th className="py-2 px-2 text-end">تسویه</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
-              {rows.map((r) => (
-                <tr key={r.brokerId}>
-                  <td className="py-2.5 px-2 font-bold">{r.brokerName}</td>
-                  <td className="py-2.5 px-2 text-center font-mono">{toPersianDigits(r.commissionRatePct)}٪</td>
-                  <td className="py-2.5 px-2 text-end sensitive-money">{formatMoney(r.totalSalesIrr, currencyUnit, false)}</td>
-                  <td className="py-2.5 px-2 text-end sensitive-money">{formatMoney(r.earnedCommissionIrr, currencyUnit, false)}</td>
-                  <td className="py-2.5 px-2 text-end font-bold text-light-primary sensitive-money">
-                    {formatMoney(r.payableCommissionIrr, currencyUnit)}
-                  </td>
-                  <td className="py-2.5 px-2 text-end">
-                    <button
-                      type="button"
-                      disabled={r.payableCommissionIrr <= 0}
-                      onClick={() => {
-                        setSettledMap((prev) => ({
-                          ...prev,
-                          [r.brokerId]: r.earnedCommissionIrr,
-                        }));
-                        onSettleBroker(r.brokerName, r.payableCommissionIrr);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
-                    >
-                      {r.payableCommissionIrr > 0 ? 'تسویه پورسانت' : 'تسویه‌شده'}
-                    </button>
-                  </td>
+          <div className="flex flex-col gap-2.5">
+            {rows.some((r) => r.unattributed) && (
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-[11.5px] leading-relaxed">
+                <strong>فاقد انتساب صریح فروش:</strong> برای برخی بازاریاب‌ها هیچ فاکتور فروش با فیلد بازاریاب (<span className="font-mono">brokerId / brokerName</span>) یا جدول انتساب فروش ثبت نشده است؛ لذا فروش مبنا و پورسانت صفر لحاظ شده است.
+              </div>
+            )}
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-right border-collapse">
+              <thead>
+                <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                  <th className="py-2 px-2">نام بازاریاب</th>
+                  <th className="py-2 px-2 text-center">نرخ</th>
+                  <th className="py-2 px-2 text-end">فروش مبنا</th>
+                  <th className="py-2 px-2 text-end">پورسانت کل</th>
+                  <th className="py-2 px-2 text-end">قابل پرداخت</th>
+                  <th className="py-2 px-2 text-end">تسویه</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant">
+                {rows.map((r) => (
+                  <tr key={r.brokerId}>
+                    <td className="py-2.5 px-2 font-bold">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{r.brokerName}</span>
+                        {r.unattributed && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10.5px] font-semibold">
+                            بدون انتساب
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-mono">{toPersianDigits(r.commissionRatePct)}٪</td>
+                    <td className="py-2.5 px-2 text-end sensitive-money">
+                      {r.unattributed ? '۰ (نامشخص)' : formatMoney(r.totalSalesIrr, currencyUnit, false)}
+                    </td>
+                    <td className="py-2.5 px-2 text-end sensitive-money">{formatMoney(r.earnedCommissionIrr, currencyUnit, false)}</td>
+                    <td className="py-2.5 px-2 text-end font-bold text-light-primary sensitive-money">
+                      {formatMoney(r.payableCommissionIrr, currencyUnit)}
+                    </td>
+                    <td className="py-2.5 px-2 text-end">
+                      <button
+                        type="button"
+                        disabled={r.payableCommissionIrr <= 0}
+                        onClick={() => {
+                          setSettledMap((prev) => ({
+                            ...prev,
+                            [r.brokerId]: r.earnedCommissionIrr,
+                          }));
+                          onSettleBroker(r.brokerName, r.payableCommissionIrr);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        {r.unattributed ? 'بدون پورسانت' : r.payableCommissionIrr > 0 ? 'تسویه پورسانت' : 'تسویه‌شده'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
           </div>
         )}
       </div>

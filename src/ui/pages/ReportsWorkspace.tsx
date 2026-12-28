@@ -240,6 +240,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     });
   }, [allLiveTrialRows, groupFilter, search]);
 
+  const preClosingTrialRows = useMemo(
+    () =>
+      computeLiveTrialBalance(journals, {
+        includeDrafts,
+        dateFrom,
+        dateTo,
+        excludeClosingEntries: true,
+      }),
+    [journals, includeDrafts, dateFrom, dateTo]
+  );
+
   const liveRatios = useMemo(
     () => computeLiveFinancialRatios(allLiveTrialRows),
     [allLiveTrialRows]
@@ -253,8 +264,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         includeDrafts,
         dateFrom,
         dateTo,
+        accounts,
+        accountMapping: company?.autoAccountMapping,
       }),
-    [journals, invoices, includeDrafts, dateFrom, dateTo]
+    [journals, invoices, includeDrafts, dateFrom, dateTo, accounts, company?.autoAccountMapping]
   );
 
   const moroorRows = useMemo(
@@ -339,19 +352,21 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         dateTo,
         trialOverride: allLiveTrialRows,
         accountMapping: company?.autoAccountMapping,
+        accounts,
       }),
-    [filteredJournals, filteredInvoices, assets, includeDrafts, dateFrom, dateTo, allLiveTrialRows, company?.autoAccountMapping]
+    [filteredJournals, filteredInvoices, assets, includeDrafts, dateFrom, dateTo, allLiveTrialRows, company?.autoAccountMapping, accounts]
   );
   const glStatements = useMemo(
     () =>
       computeFinancialStatementsFromGL({
         trialRows: allLiveTrialRows,
+        performanceTrialRows: preClosingTrialRows,
         journals: filteredJournals,
         includeDrafts,
         accounts,
         accountMapping: company?.autoAccountMapping,
       }),
-    [allLiveTrialRows, filteredJournals, includeDrafts, accounts, company?.autoAccountMapping]
+    [allLiveTrialRows, preClosingTrialRows, filteredJournals, includeDrafts, accounts, company?.autoAccountMapping]
   );
   const subReconciliation = useMemo(
     () =>

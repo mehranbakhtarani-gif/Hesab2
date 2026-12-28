@@ -1,4 +1,5 @@
-import { calculateIranPayrollItem } from './enterpriseEngines';
+import { calculateIranPayrollItem, resolvePayrollStatutoryTable } from './enterpriseEngines';
+import type { PayrollStatutoryTable } from '../domain/accountingCore';
 import type { EmployeeRecord } from '../domain/types';
 
 export interface PayrollValidationIssue {
@@ -160,7 +161,8 @@ export function validateEmployeeStatutoryFields(
 
 function summarizeTotals(
   employees: EmployeeRecord[],
-  statutoryYear?: number
+  statutoryYear?: number,
+  statutoryTable?: PayrollStatutoryTable
 ): PayrollStatutoryTotals {
   let grossPayIrr = 0;
   let employeeInsuranceIrr = 0;
@@ -169,7 +171,7 @@ function summarizeTotals(
   let netPayIrr = 0;
 
   for (const emp of employees) {
-    const c = calculateIranPayrollItem(emp, { statutoryYear });
+    const c = calculateIranPayrollItem(emp, { statutoryYear, statutoryTable });
     grossPayIrr += c.grossPayIrr;
     employeeInsuranceIrr += c.employeeInsuranceIrr;
     employerInsuranceIrr += c.employerInsuranceIrr;
@@ -201,6 +203,7 @@ export function buildTaminDskExport(params: {
   employees: EmployeeRecord[];
   workDaysDefault?: number;
   statutoryYear?: number;
+  statutoryTable?: PayrollStatutoryTable;
 }): TaminDskExportResult {
   const activeEmps = params.employees.filter((e) => e.active !== false);
   const issues = validateEmployeeStatutoryFields(activeEmps);
@@ -218,7 +221,7 @@ export function buildTaminDskExport(params: {
     });
   }
 
-  const totals = summarizeTotals(activeEmps, statutoryYear);
+  const totals = summarizeTotals(activeEmps, statutoryYear, params.statutoryTable);
   const workDaysDefault = Math.min(31, Math.max(1, Math.round(params.workDaysDefault ?? 30)));
   const mm = String(Math.min(12, Math.max(1, Math.round(params.periodMonth)))).padStart(2, '0');
   const yy = String(Math.round(params.periodYear)).slice(-2);
@@ -273,7 +276,10 @@ export function buildTaminDskExport(params: {
     'DSW_TOTAL30',
   ];
   const workerRows = activeEmps.map((emp) => {
-    const calc = calculateIranPayrollItem(emp, { statutoryYear });
+    const calc = calculateIranPayrollItem(emp, {
+      statutoryYear,
+      statutoryTable: params.statutoryTable,
+    });
     const dd = Math.max(0, workDaysDefault - Math.round(emp.absenceDays ?? 0));
     const dailyWage = Math.round(emp.baseMonthlySalaryIrr / workDaysDefault);
     const benefits =
@@ -342,12 +348,15 @@ export function buildTtmsSalaryTaxExport(params: {
   periodMonth: number;
   employees: EmployeeRecord[];
   statutoryYear?: number;
+  statutoryTable?: PayrollStatutoryTable;
 }): TtmsTaxExportResult {
   const activeEmps = params.employees.filter((e) => e.active !== false);
   const issues = validateEmployeeStatutoryFields(activeEmps);
   const statutoryYear = params.statutoryYear ?? params.periodYear;
-  const totals = summarizeTotals(activeEmps, statutoryYear);
+  const effectiveTable = resolvePayrollStatutoryTable(statutoryYear, params.statutoryTable);
+  const totals = summarizeTotals(activeEmps, statutoryYear, effectiveTable);
   const mm = String(Math.min(12, Math.max(1, Math.round(params.periodMonth)))).padStart(2, '0');
+  const empInsPct = Math.round(effectiveTable.employeeInsuranceRate * 1000) / 10;
 
   const headers = [
     'نام شرکت',
@@ -362,13 +371,16 @@ export function buildTtmsSalaryTaxExport(params: {
     'حقوق پایه ماهانه (ریال)',
     'مزایا و مسکن و بن (ریال)',
     'جمع ناخالص (ریال)',
-    'حق بیمه سهم کارمند ۷٪ (ریال)',
+    `حق بیمه سهم کارمند ${empInsPct}٪ (ریال)`,
     'مالیات حقوق ماهانه (ریال)',
     'خالص پرداختی (ریال)',
   ];
 
   const rows = activeEmps.map((emp) => {
-    const calc = calculateIranPayrollItem(emp, { statutoryYear });
+    const calc = calculateIranPayrollItem(emp, {
+      statutoryYear,
+      statutoryTable: effectiveTable,
+    });
     const benefits =
       (emp.housingAllowanceIrr || 0) + (emp.groceryBonusIrr || 0) + (emp.otherBenefitsIrr || 0);
     return [

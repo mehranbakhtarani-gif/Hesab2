@@ -1673,6 +1673,8 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
         autoJournalDocNumber: autoDocNum,
         settlementJournalDocNumber: stlDocNum,
         totalCogsIrr: fifoRes.totalCogsIrr,
+        accountMapping: company.autoAccountMapping,
+        lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
       });
     } catch (err) {
       playAudioCue('warning', audioEnabled);
@@ -1804,6 +1806,8 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
           autoJournalDocNumber: autoDocNum,
           settlementJournalDocNumber: stlDocNum,
           totalCogsIrr: fifoRes.totalCogsIrr,
+          accountMapping: company.autoAccountMapping,
+          lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
         });
       } catch {
         skippedLockedCount += 1;

@@ -1319,10 +1319,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     {grp.cells.map((val, idx) => (
                       <span
                         key={idx}
+                        title={`بازه روزانه ${toPersianDigits(idx + 1)} از ۹ — شدت نسبی ${toPersianDigits(val)}٪`}
                         className={`py-0.5 rounded-sm text-[11px] font-semibold tabular-nums ${
-                          val >= 12
+                          val >= 60
                             ? 'bg-warning text-white'
-                            : val >= 3
+                            : val >= 20
                             ? 'bg-warning-container text-on-warning-container'
                             : 'bg-light-surface-container/60 dark:bg-dark-surface-container/60 text-light-on-surface-variant dark:text-dark-on-surface-variant'
                         }`}

@@ -171,6 +171,7 @@ export interface InvoiceRecord {
   isCorrective?: boolean;
   priceTier?: PriceTierKey;
   costCenter?: string;
+  brokerId?: string;
   brokerName?: string;
   brokerCommissionPct?: number;
   isReserved?: boolean;
@@ -623,6 +624,8 @@ export interface AutoAccountMapping {
   discountFeeExpense?: string;
   fxGain?: string;
   fxLoss?: string;
+  loansPayable?: string;
+  interestExpense?: string;
 }
 
 export interface CompanySettings {
@@ -644,6 +647,20 @@ export interface CompanySettings {
   allowNegativeInventory?: boolean;
   requirePartyDimensions?: boolean;
   autoAccountMapping?: AutoAccountMapping;
+  payrollStatutoryYear?: number;
+  payrollStatutoryOverrides?: Record<
+    string,
+    {
+      employeeInsuranceRate?: number;
+      employerInsuranceRate?: number;
+      monthlyInsuranceCeilingIrr?: number;
+      childAllowancePerChildIrr?: number;
+      overtimeMultiplier?: number;
+      monthlyWorkHours?: number;
+      monthlyAbsenceDivisor?: number;
+      taxBrackets?: Array<{ upToIrr: number | null; rate: number }>;
+    }
+  >;
 }
 
 export type RenderQualityMode = 'max_quality' | 'max_performance';

@@ -357,6 +357,8 @@ export const DEFAULT_AUTO_ACCOUNT_MAPPING: Required<AutoAccountMapping> = {
   discountFeeExpense: '70406',
   fxGain: '60210',
   fxLoss: '70410',
+  loansPayable: '30301',
+  interestExpense: '70405',
 };
 
 export function resolveAccountCode(

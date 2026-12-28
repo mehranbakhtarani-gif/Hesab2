@@ -5,6 +5,7 @@ import {
   buildTaminDskExport,
   buildTtmsSalaryTaxExport,
 } from '../../core/services/payrollStatutoryExport';
+import type { PayrollStatutoryTable } from '../../core/domain/accountingCore';
 import { Icon } from './Icon';
 
 interface PayrollStatutoryExportModalProps {
@@ -14,6 +15,8 @@ interface PayrollStatutoryExportModalProps {
   companyNationalId?: string;
   employees: EmployeeRecord[];
   currencyUnit: CurrencyUnit;
+  statutoryYear?: number;
+  statutoryTable?: PayrollStatutoryTable;
   onNotify: (msg: string) => void;
 }
 
@@ -51,9 +54,11 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
   companyNationalId = '14008812345',
   employees,
   currencyUnit,
+  statutoryYear = 1404,
+  statutoryTable,
   onNotify,
 }) => {
-  const [periodYear, setPeriodYear] = useState(1404);
+  const [periodYear, setPeriodYear] = useState(statutoryYear);
   const [periodMonth, setPeriodMonth] = useState(10);
   const [workshopCode, setWorkshopCode] = useState('0123456789');
   const [employerName, setEmployerName] = useState(companyName);
@@ -70,8 +75,10 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
         periodMonth,
         employees,
         workDaysDefault,
+        statutoryYear: periodYear,
+        statutoryTable: periodYear === statutoryYear ? statutoryTable : undefined,
       }),
-    [companyName, workshopCode, employerName, periodYear, periodMonth, employees, workDaysDefault]
+    [companyName, workshopCode, employerName, periodYear, periodMonth, employees, workDaysDefault, statutoryYear, statutoryTable]
   );
 
   const ttms = useMemo(
@@ -82,8 +89,10 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
         periodYear,
         periodMonth,
         employees,
+        statutoryYear: periodYear,
+        statutoryTable: periodYear === statutoryYear ? statutoryTable : undefined,
       }),
-    [companyName, companyNationalId, periodYear, periodMonth, employees]
+    [companyName, companyNationalId, periodYear, periodMonth, employees, statutoryYear, statutoryTable]
   );
 
   if (!open) return null;
@@ -128,7 +137,7 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
                 خروجی رسمی بیمه تأمین اجتماعی (DSK) و مالیات حقوق (TTMS)
               </h2>
               <p className="text-[11px] text-light-on-surface-variant truncate">
-                اعتبارسنجی کد ملی، کد کارگاه، بیمه ۷٪/۲۳٪ و مالیات پلکانی سال ۱۴۰۴ پیش از دریافت فایل
+                مبنای محاسبه سال {toPersianDigits(periodYear)} — بیمه {toPersianDigits(Math.round((statutoryTable?.employeeInsuranceRate ?? 0.07) * 1000) / 10)}٪ / {toPersianDigits(Math.round((statutoryTable?.employerInsuranceRate ?? 0.23) * 1000) / 10)}٪ و مالیات پلکانی
               </p>
             </div>
           </div>
