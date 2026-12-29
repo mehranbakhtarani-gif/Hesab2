@@ -1,5 +1,11 @@
 import { generateUuidV4 } from './hlc';
 import {
+  decryptBackupPayload,
+  encryptBackupPayload,
+  isEncryptedBackupEnvelope,
+  type EncryptedBackupEnvelope,
+} from '../services/parityEngines';
+import {
   buildSupabaseHeaders,
   fetchWithRetry,
   isSupabaseConfigured,
@@ -59,7 +65,7 @@ interface RemoteBackupMetaRow {
 }
 
 interface RemoteBackupPayloadRow extends RemoteBackupMetaRow {
-  payload: SyncBackupFile;
+  payload: SyncBackupFile | EncryptedBackupEnvelope;
 }
 
 function sanitizeBaseUrl(url: string): string {
@@ -191,16 +197,18 @@ export async function pruneSupabaseBackups(params: {
 }
 
 /**
- * Saves a backup snapshot to Supabase and immediately prunes old snapshots so at most `maxKeep` (3) remain.
+ * Saves a backup snapshot to Supabase (optionally AES-256-GCM encrypted with `passphrase`)
+ * and immediately prunes old snapshots so at most `maxKeep` (3) remain.
  */
 export async function saveSupabaseBackup(params: {
   config: SupabaseSyncConfig;
   backup: SyncBackupFile;
   label?: string;
+  passphrase?: string;
   maxKeep?: number;
   fetchImpl?: typeof fetch;
 }): Promise<SaveSupabaseBackupResult> {
-  const { config, backup, fetchImpl } = params;
+  const { config, backup, fetchImpl, passphrase } = params;
   if (!isSupabaseConfigured(config)) {
     throw new Error('آدرس پروژه یا کلید Supabase هنوز تنظیم نشده است.');
   }
@@ -208,7 +216,12 @@ export async function saveSupabaseBackup(params: {
   const maxKeep = Math.max(1, Math.floor(params.maxKeep ?? MAX_SUPABASE_BACKUPS));
   const baseUrl = sanitizeBaseUrl(config.url);
   const headers = buildSupabaseHeaders(config.anonKey);
-  const serializedPayload = JSON.stringify(backup);
+  const plainJson = JSON.stringify(backup);
+  const cleanPass = passphrase?.trim() ?? '';
+  const storedPayload: SyncBackupFile | EncryptedBackupEnvelope = cleanPass
+    ? await encryptBackupPayload(plainJson, cleanPass)
+    : backup;
+  const serializedPayload = JSON.stringify(storedPayload);
   const id = `bk-${generateUuidV4()}`;
   const createdAtIso = backup.exportedAtIso || new Date().toISOString();
   const label = (params.label || '').trim() || `پشتیبان ${backup.sourceDeviceId}`;
@@ -222,7 +235,7 @@ export async function saveSupabaseBackup(params: {
     size_bytes: sizeBytes,
     records_count: backup.recordsCount,
     operations_count: backup.operationsCount,
-    payload: backup,
+    payload: storedPayload,
   };
 
   const saveRes = await fetchWithRetry(
@@ -261,14 +274,15 @@ export async function saveSupabaseBackup(params: {
 }
 
 /**
- * Fetches the full JSON backup payload for a specific backup ID so it can be merged conflict-free locally.
+ * Fetches the full JSON backup payload for a specific backup ID (decrypting automatically when AES-256-GCM encrypted).
  */
 export async function fetchSupabaseBackupPayload(params: {
   config: SupabaseSyncConfig;
   id: string;
+  passphrase?: string;
   fetchImpl?: typeof fetch;
 }): Promise<SyncBackupFile> {
-  const { config, id, fetchImpl } = params;
+  const { config, id, passphrase, fetchImpl } = params;
   if (!isSupabaseConfigured(config)) {
     throw new Error('آدرس پروژه یا کلید Supabase هنوز تنظیم نشده است.');
   }
@@ -286,10 +300,24 @@ export async function fetchSupabaseBackupPayload(params: {
     throw new Error(formatBackupHttpError(res.status, 'دریافت فایل بکاپ از Supabase'));
   }
 
-  const rows = (await res.json()) as Array<{ payload?: SyncBackupFile }>;
+  const rows = (await res.json()) as Array<{ payload?: SyncBackupFile | EncryptedBackupEnvelope }>;
   const found = Array.isArray(rows) ? rows[0]?.payload : undefined;
   if (!found) {
     throw new Error('نسخه بکاپ انتخاب‌شده در Supabase پیدا نشد.');
   }
+
+  if (isEncryptedBackupEnvelope(found)) {
+    const cleanPass = passphrase?.trim() ?? '';
+    if (!cleanPass) {
+      throw new Error('این بکاپ ابری رمزگذاری‌شده است. لطفاً رمز عبور بکاپ را وارد کنید.');
+    }
+    const decryptedText = await decryptBackupPayload(found, cleanPass);
+    try {
+      return JSON.parse(decryptedText) as SyncBackupFile;
+    } catch {
+      throw new Error('محتوای رمزگشایی‌شده بکاپ معتبر نیست.');
+    }
+  }
+
   return found;
 }

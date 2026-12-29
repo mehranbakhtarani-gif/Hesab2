@@ -1,5 +1,7 @@
 import { Icon } from './Icon';
 import React, { useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { ViewportPopover } from './ViewportPopover';
 
 export interface MoreActionItem {
@@ -35,6 +37,7 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLDivElement>(null);
+  const allowed = useMotionAllowed();
 
   const toneClass = (tone: MoreActionItem['tone']) => {
     switch (tone) {
@@ -53,8 +56,11 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
 
   return (
     <div ref={triggerRef} className="relative inline-flex shrink-0">
-      <button
+      <motion.button
         type="button"
+        whileHover={allowed ? { y: -1 } : undefined}
+        whileTap={allowed ? { scale: 0.96 } : undefined}
+        transition={BH_TRANSITION_FAST}
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);
@@ -66,8 +72,14 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
       >
         <Icon name={icon} className="w-[16px] h-[16px]" aria-hidden="true" />
         <span>{label}</span>
-        <Icon name={open ? 'expand_less' : 'expand_more'} className="w-[14px] h-[14px] text-light-on-surface-variant" aria-hidden="true" />
-      </button>
+        <motion.span
+          animate={{ rotate: open ? 180 : 0 }}
+          transition={BH_TRANSITION_FAST}
+          className="inline-flex items-center"
+        >
+          <Icon name="expand_more" className="w-[14px] h-[14px] text-light-on-surface-variant" aria-hidden="true" />
+        </motion.span>
+      </motion.button>
 
       {open && (
         <ViewportPopover
@@ -80,11 +92,14 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
           className="w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 z-50 flex flex-col gap-0.5 text-[12px]"
         >
           {items.map((item) => (
-            <button
+            <motion.button
               key={item.id}
               type="button"
               role="menuitem"
               disabled={item.disabled}
+              whileHover={allowed && !item.disabled ? { x: -2 } : undefined}
+              whileTap={allowed && !item.disabled ? { scale: 0.98 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={() => {
                 setOpen(false);
                 item.onClick();
@@ -104,7 +119,7 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
                   </span>
                 )}
               </span>
-            </button>
+            </motion.button>
           ))}
           {footer && (
             <div className="mt-1 pt-1.5 px-1.5 pb-1 border-t border-light-outline-variant dark:border-dark-outline-variant">

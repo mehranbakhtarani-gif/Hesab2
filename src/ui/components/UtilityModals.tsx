@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { calculateInvoiceTotals, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { getActiveDeviceShortCode } from '../../core/sync/types';
 import {
   AutoSnapshotMeta,
@@ -167,17 +169,26 @@ export const TimeMachineModal: React.FC<{
   onClose,
 }) => {
   const [label, setLabel] = useState('');
+  const motionAllowed = useMotionAllowed();
   if (!open) return null;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ماشین زمان مالی و اسنپ‌شات‌ها"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -188,9 +199,9 @@ export const TimeMachineModal: React.FC<{
               وضعیت زنده فعلی: {toPersianDigits(currentJournalsCount)} سند حسابداری و {toPersianDigits(currentInvoicesCount)} فاکتور
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <motion.button type="button" whileTap={motionAllowed ? { scale: 0.9 } : undefined} onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2">
@@ -262,8 +273,8 @@ export const TimeMachineModal: React.FC<{
             }}
           />
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -274,6 +285,7 @@ export const SystemHealthModal: React.FC<{
   onNotify: (msg: string) => void;
 }> = ({ open, onClose, onNotify }) => {
   const [vaultMetrics, setVaultMetrics] = useState<StorageHealthMetrics | null>(null);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (!open) return;
@@ -315,22 +327,30 @@ export const SystemHealthModal: React.FC<{
   if (!open) return null;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="پایش سلامت سیستم و حافظه"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">پایش سلامت سیستم، گاوصندوق IndexedDB و سخت‌افزار</h2>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <motion.button type="button" whileTap={motionAllowed ? { scale: 0.9 } : undefined} onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -393,8 +413,8 @@ export const SystemHealthModal: React.FC<{
             اجرای تست سلامت کامل
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -407,6 +427,7 @@ export const ShortcutHelpModal: React.FC<{
   onClose: () => void;
 }> = ({ open, onRunShortcutAction, onClose }) => {
   const [filterText, setFilterText] = useState('');
+  const motionAllowed = useMotionAllowed();
   if (!open) return null;
 
   const categories: ('ناوبری سریع' | 'عملیات و اسناد' | 'نمایش و سیستم')[] = [
@@ -426,14 +447,22 @@ export const ShortcutHelpModal: React.FC<{
     : APP_SHORTCUT_CATALOG;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="راهنمای کلیدهای میانبر"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -447,14 +476,15 @@ export const ShortcutHelpModal: React.FC<{
                 همگام با کلیدهای استاندارد F1–F10 و میانبرهای ترکیبی سریع
               </p>
             </div>
-            <button
+            <motion.button
               type="button"
+              whileTap={motionAllowed ? { scale: 0.9 } : undefined}
               onClick={onClose}
               aria-label="بستن"
               className="w-8 h-8 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-center cursor-pointer shrink-0"
             >
               <Icon name="close" className="w-[17px] h-[17px]" />
-            </button>
+            </motion.button>
           </div>
 
           <div className="bh-search-bar w-full sm:max-w-xs">
@@ -531,8 +561,8 @@ export const ShortcutHelpModal: React.FC<{
             })
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -543,6 +573,7 @@ export const OnboardingTourModal: React.FC<{
   onClose: () => void;
 }> = ({ open, onNavigateTab, onClose }) => {
   const [stepIdx, setStepIdx] = useState(0);
+  const motionAllowed = useMotionAllowed();
   if (!open) return null;
 
   const steps: { title: string; body: string; target: NavTab; cta: string }[] = [
@@ -580,14 +611,22 @@ export const OnboardingTourModal: React.FC<{
   const cur = steps[stepIdx];
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="تور آشنایی تعاملی"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -600,23 +639,32 @@ export const OnboardingTourModal: React.FC<{
               تور راهنمای تعاملی بیلیون حساب
             </h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <motion.button type="button" whileTap={motionAllowed ? { scale: 0.9 } : undefined} onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="bh-dialog-body p-3.5 sm:p-5 space-y-3 overflow-x-hidden">
-          <div className="p-3.5 sm:p-4 rounded-xl bg-light-primary/8 dark:bg-dark-primary/12 border border-light-primary/20 dark:border-dark-primary/25 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-title text-[13.5px] sm:text-[14px] font-bold text-light-primary dark:text-dark-primary">
-                {cur.title}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={stepIdx}
+              initial={motionAllowed ? { opacity: 0, x: 10 } : false}
+              animate={{ opacity: 1, x: 0 }}
+              exit={motionAllowed ? { opacity: 0, x: -10 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="p-3.5 sm:p-4 rounded-xl bg-light-primary/8 dark:bg-dark-primary/12 border border-light-primary/20 dark:border-dark-primary/25 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-title text-[13.5px] sm:text-[14px] font-bold text-light-primary dark:text-dark-primary">
+                  {cur.title}
+                </div>
+                <span className="text-[10.5px] font-bold tabular-nums px-2 py-0.5 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container/80 text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                  {toPersianDigits(stepIdx + 1)} / {toPersianDigits(steps.length)}
+                </span>
               </div>
-              <span className="text-[10.5px] font-bold tabular-nums px-2 py-0.5 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container/80 text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-                {toPersianDigits(stepIdx + 1)} / {toPersianDigits(steps.length)}
-              </span>
-            </div>
-            <p className="leading-6 text-light-on-surface dark:text-dark-on-surface">{cur.body}</p>
-          </div>
+              <p className="leading-6 text-light-on-surface dark:text-dark-on-surface">{cur.body}</p>
+            </motion.div>
+          </AnimatePresence>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
             <div className="flex items-center gap-1.5">
@@ -658,8 +706,8 @@ export const OnboardingTourModal: React.FC<{
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -706,6 +754,7 @@ export const MobileQuickEntryModal: React.FC<{
   const [saleParty, setSaleParty] = useState('مشتری فروش فوری');
   const [entryDate, setEntryDate] = useState(() => getTodayShamsi());
   const [trackingRef, setTrackingRef] = useState('');
+  const motionAllowed = useMotionAllowed();
 
   if (!open) return null;
 
@@ -721,22 +770,30 @@ export const MobileQuickEntryModal: React.FC<{
     : 250_000;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ثبت سریع موبایلی"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 28, scale: 0.97 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 20, scale: 0.97 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 pb-6 sm:p-5 flex flex-col gap-3 max-h-[90dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">ثبت سریع تک‌دستی (Mobile Quick Entry)</h2>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <motion.button type="button" whileTap={motionAllowed ? { scale: 0.9 } : undefined} onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
@@ -746,18 +803,28 @@ export const MobileQuickEntryModal: React.FC<{
             { id: 'receipt' as const, label: 'دریافت وجه' },
             { id: 'cheque' as const, label: 'ثبت چک' },
             { id: 'slip' as const, label: 'حواله انبار' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`py-2 px-1.5 rounded-xl font-semibold text-[11px] cursor-pointer whitespace-nowrap ${
-                tab === t.id ? 'bg-light-primary text-white' : 'bg-light-surface-container dark:bg-dark-surface-container'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ].map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`relative py-2 px-1.5 rounded-xl font-semibold text-[11px] cursor-pointer whitespace-nowrap transition-colors ${
+                  active ? 'text-white' : 'bg-light-surface-container dark:bg-dark-surface-container'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={motionAllowed ? 'mobile-quick-entry-tab' : undefined}
+                    transition={BH_SPRING}
+                    className="absolute inset-0 rounded-xl bg-light-primary shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {tab === 'quick_sale' && (
@@ -1060,7 +1127,7 @@ export const MobileQuickEntryModal: React.FC<{
             </button>
           </form>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

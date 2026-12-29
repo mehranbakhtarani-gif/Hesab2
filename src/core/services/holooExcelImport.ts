@@ -27,6 +27,7 @@ export interface ExcelImportParseResult<T> {
   skippedCount: number;
   usedHeaderMapping: boolean;
   matchedColumns: string[];
+  warnings?: string[];
 }
 
 function parseNumericCell(raw: string | undefined, fallback = 0): number {
@@ -163,6 +164,7 @@ export function parseHolooInventoryRows(
 
   const dataRows = hasHeader ? nonEmptyRows.slice(1) : nonEmptyRows;
   const items: Omit<InventoryItem, 'id'>[] = [];
+  const warnings: string[] = [];
   let skippedCount = 0;
 
   for (let i = 0; i < dataRows.length; i += 1) {
@@ -190,19 +192,19 @@ export function parseHolooInventoryRows(
 
     const rawCost = parseNumericCell(readCol(colMap.cost), 0);
     const rawWholesale = parseNumericCell(readCol(colMap.wholesale), 0);
-    const fifoUnitCost =
-      rawCost > 0
-        ? Math.round(rawCost)
-        : rawWholesale > 0
-        ? Math.round(rawWholesale * 0.82)
-        : 200_000;
-    const salePriceWholesale =
-      rawWholesale > 0 ? Math.round(rawWholesale) : Math.round(fifoUnitCost * 1.2);
     const rawRetail = parseNumericCell(readCol(colMap.retail), 0);
-    const salePriceRetail = rawRetail > 0 ? Math.round(rawRetail) : Math.round(salePriceWholesale * 1.08);
+    const fifoUnitCost = rawCost > 0 ? Math.round(rawCost) : 0;
+    const salePriceWholesale = rawWholesale > 0 ? Math.round(rawWholesale) : 0;
+    const salePriceRetail = rawRetail > 0 ? Math.round(rawRetail) : 0;
     const reorderRaw = parseNumericCell(readCol(colMap.reorder), -1);
-    const reorderPoint =
-      reorderRaw >= 0 ? Math.round(reorderRaw) : Math.max(10, Math.round(qtyOnHand * 0.2));
+    const reorderPoint = reorderRaw >= 0 ? Math.round(reorderRaw) : 0;
+
+    if (fifoUnitCost === 0 && qtyOnHand > 0) {
+      warnings.push(`ردیف ${i + 1} (${name}): بهای خرید/تمام‌شده وارد نشده است (مقدار ۰ ثبت شد؛ قبل از فروش FIFO مقدار واقعی را وارد کنید).`);
+    }
+    if (salePriceWholesale === 0 && salePriceRetail === 0) {
+      warnings.push(`ردیف ${i + 1} (${name}): قیمت فروش عمده/خرده وارد نشده است.`);
+    }
 
     const lotNumber = readCol(colMap.lot) || 'LOT-1404';
     const shelfLocation = readCol(colMap.shelf) || 'A-01';
@@ -220,19 +222,19 @@ export function parseHolooInventoryRows(
       denier,
       qtyOnHand,
       reorderPoint,
-      maxStockLevel: Math.max(200, Math.round(qtyOnHand * 2)),
+      maxStockLevel: Math.max(0, Math.round(qtyOnHand)),
       unit,
       fifoUnitCost,
       purchasePrice: fifoUnitCost,
       salePriceWholesale,
-      salePricePartner: Math.round(salePriceWholesale * 0.96),
+      salePricePartner: salePriceWholesale,
       salePriceRetail,
-      salePriceVip: Math.round(salePriceWholesale * 0.93),
+      salePriceVip: salePriceWholesale,
       totalValue: Math.round(qtyOnHand * fifoUnitCost),
       lastBatchDate: getTodayShamsi(),
       lotNumber,
-      cartonCount: Math.max(1, Math.round(qtyOnHand / 25)),
-      bobbinCount: Math.max(0, Math.round(qtyOnHand / 2)),
+      cartonCount: qtyOnHand > 0 ? Math.max(1, Math.round(qtyOnHand / 25)) : 0,
+      bobbinCount: 0,
     });
   }
 
@@ -242,6 +244,7 @@ export function parseHolooInventoryRows(
     skippedCount,
     usedHeaderMapping: hasHeader,
     matchedColumns,
+    warnings,
   };
 }
 

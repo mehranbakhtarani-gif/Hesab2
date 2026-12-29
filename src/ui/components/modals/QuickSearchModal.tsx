@@ -1,8 +1,9 @@
 import { Icon } from "../Icon";
 import React, { useEffect, useMemo, useState } from "react";
+import { motion } from "motion/react";
 import { formatMoney, matchesSearchQuery, toPersianDigits } from "../../../core/domain/accountingData";
 import { CurrencyUnit, InventoryItem, InvoiceRecord, JournalEntry, NavTab } from "../../../core/domain/types";
-import { useIcePointerProps } from "../MotionPrimitives";
+import { BH_SPRING, BH_TRANSITION_FAST, useIcePointerProps, useMotionAllowed } from "../MotionPrimitives";
 
 /* 1. Quick Search Modal (Ctrl/Cmd + K) */
 const QUICK_MODULE_SHORTCUTS: { tab: NavTab; label: string; keywords: string; icon: string }[] = [
@@ -53,6 +54,7 @@ export const QuickSearchModal: React.FC<{
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const iceProps = useIcePointerProps();
+  const motionAllowed = useMotionAllowed();
 
   const results = useMemo(() => {
     const q = query.trim();
@@ -116,14 +118,22 @@ export const QuickSearchModal: React.FC<{
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-start justify-center pt-12 sm:pt-16 p-3 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="جستجوی سریع هوشمند"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, scale: 0.96, y: -12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.97, y: -8 } : undefined}
+        transition={BH_SPRING}
         className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
@@ -326,8 +336,8 @@ export const QuickSearchModal: React.FC<{
           </div>
           <span className="tabular-nums">{toPersianDigits(flatActions.length)} نتیجه</span>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 

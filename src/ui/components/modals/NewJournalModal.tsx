@@ -1,9 +1,11 @@
 import { Icon } from "../Icon";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { getTodayShamsi, toPersianDigits } from "../../../core/domain/accountingData";
 import { detectDuplicateJournal } from "../../../core/services/enterpriseEngines";
 import { AccountNode, JournalEntry, PartyRecord, VoucherType } from "../../../core/domain/types";
 import { AmountInput } from "../UiPrimitives";
+import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
 
 interface DraftJournalLine {
   id: string;
@@ -94,6 +96,7 @@ export const NewJournalModal: React.FC<{
   const [balanceNotice, setBalanceNotice] = useState('');
   const [initialSnap, setInitialSnap] = useState('');
   const firstCodeInputRef = useRef<HTMLInputElement>(null);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (!open) return;
@@ -336,13 +339,21 @@ export const NewJournalModal: React.FC<{
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={requestClose}
     >
-      <form
+      <motion.form
+        initial={motionAllowed ? { opacity: 0, scale: 0.95, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
         onSubmit={handleSubmit}
         onKeyDown={handleModalKeyDown}
         onClick={(e) => e.stopPropagation()}
@@ -740,38 +751,52 @@ export const NewJournalModal: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <button
+          <motion.button
             type="button"
+            whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={triggerAutoBalance}
             className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer"
           >
             توازن خودکار روی ردیف فعال (F9)
-          </button>
+          </motion.button>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={requestClose} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
+            <motion.button
+              type="button"
+              whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+              onClick={requestClose}
+              className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer"
+            >
               انصراف
-            </button>
+            </motion.button>
             {!editJournal && (
-              <button
+              <motion.button
                 type="button"
+                whileHover={motionAllowed && isBalanced ? { scale: 1.02 } : undefined}
+                whileTap={motionAllowed && isBalanced ? { scale: 0.96 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 disabled={!isBalanced}
                 onClick={() => submitCore(true)}
                 className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
                 ثبت و سند بعدی (Alt+Enter)
-              </button>
+              </motion.button>
             )}
-            <button
+            <motion.button
               type="submit"
+              whileHover={motionAllowed && isBalanced ? { scale: 1.02 } : undefined}
+              whileTap={motionAllowed && isBalanced ? { scale: 0.96 } : undefined}
+              transition={BH_TRANSITION_FAST}
               disabled={!isBalanced}
               className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
             >
               {editJournal ? 'ذخیره تغییرات سند' : 'ثبت سند مرکب'}
-            </button>
+            </motion.button>
           </div>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 };
 

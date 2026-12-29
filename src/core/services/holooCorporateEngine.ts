@@ -714,6 +714,7 @@ export function buildPartyStatement(params: {
   toDate?: string;
   glOnly?: boolean;
   includeDrafts?: boolean;
+  accountMapping?: AutoAccountMapping;
 }): PartyStatementResult {
   const {
     party,
@@ -723,7 +724,13 @@ export function buildPartyStatement(params: {
     toDate,
     glOnly = false,
     includeDrafts = false,
+    accountMapping,
   } = params;
+  const arCode = normalizeDigitsToAscii(accountMapping?.ar || '10401').trim();
+  const apCode = normalizeDigitsToAscii(accountMapping?.ap || '30101').trim();
+  const prepayCode = normalizeDigitsToAscii(accountMapping?.contractPrepayment || '30601').trim();
+  const retentionPayableCode = '30402';
+  const supplierAdvanceCode = '10402';
   const fromNorm = fromDate ? normalizeShamsiDatePadded(fromDate) : '';
   const toNorm = toDate ? normalizeShamsiDatePadded(toDate) : '';
   const partyNameNorm = normalizeFuzzyText(party.name);
@@ -737,6 +744,7 @@ export function buildPartyStatement(params: {
   };
 
   const rawEvents: Array<{ date: string; docNumber: string; source: 'invoice' | 'journal'; description: string; debit: number; credit: number }> = [];
+  const includedInvoiceRefs = new Set<string>();
 
   if (!glOnly) {
     for (const inv of invoices) {
@@ -746,6 +754,9 @@ export function buildPartyStatement(params: {
       const isSaleReturn = inv.invoiceType === 'sale_return';
       const isPurchase = inv.invoiceType === 'purchase';
       const isPurchaseReturn = inv.invoiceType === 'purchase_return';
+
+      const normInvRef = normalizeDigitsToAscii(inv.invoiceNumber || '').trim();
+      if (normInvRef) includedInvoiceRefs.add(normInvRef);
 
       rawEvents.push({
         date: inv.date,
@@ -769,16 +780,32 @@ export function buildPartyStatement(params: {
 
   for (const j of journals) {
     if (!includeDrafts && j.status === 'پیش‌نویس') continue;
-    if (!glOnly && (j.voucherType === 'فروش' || j.voucherType === 'خرید')) continue;
+    if (!glOnly && (j.voucherType === 'فروش' || j.voucherType === 'خرید')) {
+      const refNorm = normalizeDigitsToAscii(j.reference || '').trim();
+      // Only skip auto-generated invoice journals whose reference is already represented as an invoice row.
+      if (refNorm && includedInvoiceRefs.has(refNorm)) continue;
+      // Legacy fallback: skip if voucher has no reference and matches an invoice description
+      if (!refNorm) {
+        const descNorm = normalizeDigitsToAscii(j.description || '');
+        let dupByDesc = false;
+        for (const invRef of includedInvoiceRefs) {
+          if (invRef && descNorm.includes(invRef)) {
+            dupByDesc = true;
+            break;
+          }
+        }
+        if (dupByDesc) continue;
+      }
+    }
     if (Array.isArray(j.lineItems) && j.lineItems.length > 0) {
       for (const line of j.lineItems) {
         const lineParty = (line.partyName || j.partyName || '').trim();
         if (!matchesParty(lineParty, undefined)) continue;
         const code = normalizeDigitsToAscii(line.accountCode || '').trim();
         if (
-          code === '10401' ||
-          code === '30101' ||
-          (glOnly && (code === '10402' || code === '30601' || code === '30402'))
+          code === arCode ||
+          code === apCode ||
+          (glOnly && (code === supplierAdvanceCode || code === prepayCode || code === retentionPayableCode))
         ) {
           rawEvents.push({
             date: j.date,
@@ -793,9 +820,9 @@ export function buildPartyStatement(params: {
     } else if (matchesParty(j.partyName, undefined)) {
       const code = normalizeDigitsToAscii(j.accountCode || '').trim();
       if (
-        code === '10401' ||
-        code === '30101' ||
-        (glOnly && (code === '10402' || code === '30601' || code === '30402'))
+        code === arCode ||
+        code === apCode ||
+        (glOnly && (code === supplierAdvanceCode || code === prepayCode || code === retentionPayableCode))
       ) {
         rawEvents.push({
           date: j.date,

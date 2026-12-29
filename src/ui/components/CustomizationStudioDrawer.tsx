@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { Icon } from './Icon';
-import { triggerHaptic } from './MotionPrimitives';
+import {
+  BH_SPRING,
+  BH_SPRING_SOFT,
+  BH_TRANSITION_FAST,
+  triggerHaptic,
+  useMotionAllowed,
+} from './MotionPrimitives';
 import { StudioLivePreviewStage, type StudioPreviewTab } from './StudioLivePreviewStage';
 import { PRIMARY_NAV_ITEMS, UI_ACCENT_PRESETS } from '../../core/services/enterpriseEngines';
 import { loadStored, saveStored } from '../../core/storage/localStorage';
@@ -136,6 +143,7 @@ export const CustomizationStudioDrawer: React.FC<CustomizationStudioDrawerProps>
   });
   const asideRef = useRef<HTMLElement | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (!open) return;
@@ -410,7 +418,11 @@ export const CustomizationStudioDrawer: React.FC<CustomizationStudioDrawerProps>
   const activeScopeObj = SCOPE_OPTIONS.find((s) => s.id === targetScope);
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className={`fixed inset-0 z-[80] flex items-end md:items-stretch md:justify-end transition-colors duration-200 no-print ${
         livePreviewMode
           ? 'bg-transparent pointer-events-none px-2 pb-[calc(var(--bh-dock-height,54px)+var(--bh-dock-bottom-gap,10px)+10px)] pt-2 md:px-3 md:pb-3 md:pt-[calc(var(--bh-header-height,56px)+var(--bh-header-top-gap,0px)+12px)]'
@@ -423,13 +435,17 @@ export const CustomizationStudioDrawer: React.FC<CustomizationStudioDrawerProps>
         if (!livePreviewMode) onClose();
       }}
     >
-      <aside
+      <motion.aside
         ref={asideRef}
+        initial={motionAllowed ? { opacity: 0, x: -24, scale: 0.98 } : false}
+        animate={{ opacity: 1, x: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, x: -20, scale: 0.98 } : undefined}
+        transition={BH_SPRING_SOFT}
         onClick={(e) => e.stopPropagation()}
-        className={`pointer-events-auto w-full flex flex-col overflow-hidden overscroll-contain border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl transition-all duration-250 ${
+        className={`pointer-events-auto w-full flex flex-col overflow-hidden overscroll-contain border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl ${
           livePreviewMode
             ? 'md:w-[424px] lg:w-[452px] max-h-[calc(100dvh-var(--bh-dock-height,54px)-var(--bh-dock-bottom-gap,10px)-24px)] md:max-h-[calc(100dvh-var(--bh-header-height,56px)-var(--bh-header-top-gap,0px)-24px)] rounded-3xl bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-xl ring-1 ring-light-primary/20'
-            : 'md:w-[440px] lg:w-[472px] max-h-[92dvh] md:max-h-none md:h-full rounded-t-3xl md:rounded-none md:rounded-s-3xl bg-light-surface-container-lowest/98 dark:bg-dark-surface-container-low/98 backdrop-blur-xl bh-bottom-sheet md:bh-drawer-in'
+            : 'md:w-[440px] lg:w-[472px] max-h-[92dvh] md:max-h-none md:h-full rounded-t-3xl md:rounded-none md:rounded-s-3xl bg-light-surface-container-lowest/98 dark:bg-dark-surface-container-low/98 backdrop-blur-xl'
         }`}
       >
         {/* Mobile grab handle */}
@@ -492,20 +508,30 @@ export const CustomizationStudioDrawer: React.FC<CustomizationStudioDrawerProps>
                 { id: 'navigation', label: 'ناوبری و داک' },
                 { id: 'cards', label: 'کارت‌ها' },
               ] as Array<{ id: StudioPreviewTab; label: string }>
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[34px] px-1 rounded-lg font-bold transition-all cursor-pointer truncate ${
-                  activeTab === tab.id
-                    ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-primary dark:text-dark-primary shadow-sm'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative min-h-[34px] px-1 rounded-lg font-bold transition-colors cursor-pointer truncate ${
+                    active
+                      ? 'text-light-primary dark:text-dark-primary'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="studio-active-tab-pill"
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {previewPinned && (
@@ -2533,22 +2559,26 @@ export const CustomizationStudioDrawer: React.FC<CustomizationStudioDrawerProps>
 
         {/* Footer */}
         <footer className="px-4 py-2.5 border-t border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex items-center justify-between gap-2 shrink-0 bg-light-surface-container-low/55 dark:bg-dark-surface-container/55">
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
             onClick={handleResetAll}
             className="min-h-[36px] px-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-[11.5px] font-semibold cursor-pointer hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high"
           >
             بازنشانی چیدمان
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
+            whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={onClose}
             className="min-h-[36px] px-4 rounded-xl bg-light-primary text-white text-[12px] font-bold cursor-pointer"
           >
             تأیید و بستن
-          </button>
+          </motion.button>
         </footer>
-      </aside>
-    </div>
+      </motion.aside>
+    </motion.div>
   );
 };

@@ -21,7 +21,13 @@ import { AmountInput, KbdHint, getSmartDefault, handleFormEnterKeyDown, setSmart
 import { AssetsCurrenciesTab, AssetsFixedAssetsTab } from '../components/assets/AssetsSecondaryTabs';
 import { AssetsQuickTreasuryModals } from '../components/assets/AssetsQuickTreasuryModals';
 import { FxRevaluationModal } from '../components/FxRevaluationModal';
-import { TactileCopyButton } from '../components/MotionPrimitives';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  BH_SPRING,
+  BH_TRANSITION_VIEW,
+  TactileCopyButton,
+  useMotionAllowed,
+} from '../components/MotionPrimitives';
 import {
   CalibratedChequePrintModal,
   ChequeCashflowCalendar,
@@ -121,6 +127,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   nextDocNumber = '1001',
   onPostRevaluationJournal,
 }) => {
+  const motionAllowed = useMotionAllowed();
   const [subTab, setSubTab] = useState<'cheques' | 'currencies' | 'assets'>(initialSubTab);
   const [endorseTarget, setEndorseTarget] = useState<ChequeItem | null>(null);
   const [fxRevalOpen, setFxRevalOpen] = useState(false);
@@ -283,51 +290,60 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-          <button
-            type="button"
-            onClick={() => setSubTab('cheques')}
-            className={`min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-              subTab === 'cheques'
-                ? 'bg-light-primary text-white'
-                : 'bg-light-surface-container-low dark:bg-dark-surface-container'
-            }`}
-          >
-            چک‌ها و بانک ({toPersianDigits(cheques.length)})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('currencies')}
-            className={`min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-              subTab === 'currencies'
-                ? 'bg-light-primary text-white'
-                : 'bg-light-surface-container-low dark:bg-dark-surface-container'
-            }`}
-          >
-            ارزها و تسعیر ({toPersianDigits(currencies.length)})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('assets')}
-            className={`min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-              subTab === 'assets'
-                ? 'bg-light-primary text-white'
-                : 'bg-light-surface-container-low dark:bg-dark-surface-container'
-            }`}
-          >
-            دارایی‌های ثابت ({toPersianDigits(assets.length)})
-          </button>
-          <button
+          {(
+            [
+              { id: 'cheques', label: `چک‌ها و بانک (${toPersianDigits(cheques.length)})` },
+              { id: 'currencies', label: `ارزها و تسعیر (${toPersianDigits(currencies.length)})` },
+              { id: 'assets', label: `دارایی‌های ثابت (${toPersianDigits(assets.length)})` },
+            ] as const
+          ).map((t) => {
+            const active = subTab === t.id;
+            return (
+              <motion.button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                className={`relative min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'text-white'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={motionAllowed ? 'assets-subtab-pill' : undefined}
+                    transition={BH_SPRING}
+                    className="absolute inset-0 rounded-full bg-light-primary -z-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </motion.button>
+            );
+          })}
+          <motion.button
             type="button"
             onClick={onOpenReconcile}
+            whileHover={motionAllowed ? { y: -1 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
             className="min-h-[38px] md:min-h-[34px] px-3 py-1.5 rounded-full bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             تطبیق بانکی
-          </button>
+          </motion.button>
         </div>
       </article>
 
+      <AnimatePresence mode="wait" initial={false}>
       {subTab === 'cheques' && (
-        <>
+        <motion.div
+          key="assets-panel-cheques"
+          initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+          transition={BH_TRANSITION_VIEW}
+          className="space-y-4"
+        >
           {chequeDueAlerts.length > 0 && (
             <article className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-[11.5px] flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2 font-bold text-amber-800 dark:text-amber-300">
@@ -544,21 +560,32 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     { id: 'calendar', label: 'تقویم سررسید', icon: 'calendar_month' },
                     { id: 'timeline', label: 'تایم‌لاین نقدینگی', icon: 'timeline' },
                   ] as const
-                ).map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setChequeViewMode(v.id)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                      chequeViewMode === v.id
-                        ? 'bg-light-primary text-white'
-                        : 'text-light-on-surface-variant'
-                    }`}
-                  >
-                    <Icon name={v.icon} className="w-[14px] h-[14px]" />
-                    <span>{v.label}</span>
-                  </button>
-                ))}
+                ).map((v) => {
+                  const active = chequeViewMode === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setChequeViewMode(v.id)}
+                      className={`relative inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors ${
+                        active
+                          ? 'text-white'
+                          : 'text-light-on-surface-variant'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId={motionAllowed ? 'cheques-viewmode-pill' : undefined}
+                          transition={BH_SPRING}
+                          className="absolute inset-0 rounded-lg bg-light-primary -z-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <Icon name={v.icon} className="relative z-10 w-[14px] h-[14px]" />
+                      <span className="relative z-10">{v.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -857,10 +884,17 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               ))}
             </div>
           </article>
-        </>
+        </motion.div>
       )}
 
       {subTab === 'currencies' && (
+        <motion.div
+          key="assets-panel-currencies"
+          initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+          transition={BH_TRANSITION_VIEW}
+        >
         <AssetsCurrenciesTab
           currencies={currencies}
           permissions={permissions}
@@ -872,9 +906,17 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           setFxAmount={setFxAmount}
           convertedIrr={convertedIrr}
         />
+        </motion.div>
       )}
 
       {subTab === 'assets' && (
+        <motion.div
+          key="assets-panel-assets"
+          initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+          transition={BH_TRANSITION_VIEW}
+        >
         <AssetsFixedAssetsTab
           filteredAssets={filteredAssets}
           assetCategoryFilter={assetCategoryFilter}
@@ -894,7 +936,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               : undefined
           }
         />
+        </motion.div>
       )}
+      </AnimatePresence>
       {/* Add Sayadi Cheque Modal */}
       {addChequeOpen && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={requestCloseAddCheque}>

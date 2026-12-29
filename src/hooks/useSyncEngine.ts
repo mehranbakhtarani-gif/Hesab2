@@ -47,10 +47,16 @@ export function useSyncEngine() {
     return res;
   }, []);
   const syncWithSupabase = useCallback(() => syncManager.syncWithSupabase(), []);
-  const checkAndSyncLive = useCallback(() => syncManager.runHealthCheckAndSync({ syncIfConfigured: true }), []);
+  const checkAndSyncLive = useCallback(() => syncManager.runHealthCheckAndSync({ syncIfConfigured: false }), []);
   const listCloudBackups = useCallback(() => syncManager.listCloudBackups(), []);
-  const saveCloudBackup = useCallback((label?: string) => syncManager.saveCloudBackup(label), []);
-  const restoreCloudBackup = useCallback((id: string) => syncManager.restoreCloudBackup(id), []);
+  const saveCloudBackup = useCallback(
+    (label?: string, passphrase?: string) => syncManager.saveCloudBackup(label, passphrase),
+    []
+  );
+  const restoreCloudBackup = useCallback(
+    (id: string, passphrase?: string) => syncManager.restoreCloudBackup(id, passphrase),
+    []
+  );
   const deleteCloudBackup = useCallback((id: string) => syncManager.deleteCloudBackup(id), []);
   const createP2pOfferCode = useCallback(() => syncManager.createP2pOfferCode(), []);
   const acceptP2pOfferAndCreateAnswer = useCallback(

@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { motion } from 'motion/react';
+import { BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface ViewportPopoverProps {
   children: React.ReactNode;
@@ -16,7 +18,7 @@ interface ViewportPopoverProps {
 /**
  * Renders an absolutely positioned popover/dropdown that automatically flips
  * and clamps inside the visible viewport on every screen size (RTL & LTR)
- * without interfering with CSS transform entrance animations.
+ * using Motion transforms without disturbing layout measurement.
  */
 export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
   children,
@@ -32,6 +34,7 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
 }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [resolvedTop, setResolvedTop] = React.useState(placement === 'top');
+  const motionAllowed = useMotionAllowed();
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -56,7 +59,7 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       const safeMaxW = Math.max(200, vw - effectiveMargin * 2);
       el.style.maxWidth = `${safeMaxW}px`;
 
-      // Measure unscaled layout size (ignores keyframe scale transform)
+      // Measure unscaled layout size (ignores transform)
       const width = Math.min(el.offsetWidth || el.scrollWidth || 0, safeMaxW);
       const rawHeight = el.scrollHeight || el.offsetHeight || 0;
 
@@ -185,13 +188,21 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
   }, [onClose, closeOutsideRef]);
 
   return (
-    <div
+    <motion.div
       ref={ref}
       role={role}
       aria-label={ariaLabel}
-      className={`bh-viewport-popover absolute z-[110] ${resolvedTop ? 'animate-dropdown-up' : 'animate-dropdown'} ${className}`}
+      initial={
+        motionAllowed
+          ? { opacity: 0, scale: 0.96, y: resolvedTop ? 6 : -6 }
+          : false
+      }
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      transition={motionAllowed ? BH_TRANSITION_FAST : { duration: 0 }}
+      style={{ transformOrigin: resolvedTop ? 'bottom center' : 'top center' }}
+      className={`bh-viewport-popover absolute z-[110] ${className}`}
     >
       {children}
-    </div>
+    </motion.div>
   );
 };

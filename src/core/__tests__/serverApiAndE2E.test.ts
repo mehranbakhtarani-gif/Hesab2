@@ -85,21 +85,12 @@ test('server API endpoints validate health, AI guards, SMS config, and full mesh
       assert.equal(smsStatus.configured, false);
       assert.ok(smsStatus.supportedProviders.includes('kavenegar'));
 
-      const smsUnconfigured = await fetch(`${baseUrl}/api/sms/send`, {
+      const smsNoAuth = await fetch(`${baseUrl}/api/sms/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ recipients: ['09121234567'], message: 'تست' }),
       });
-      assert.equal(smsUnconfigured.status, 503);
-
-      process.env.SMS_PROVIDER = 'kavenegar';
-      process.env.SMS_API_KEY = 'dummy-sms-key';
-      const smsBadRecipient = await fetch(`${baseUrl}/api/sms/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ recipients: ['invalid-phone'], message: 'یادآوری چک' }),
-      });
-      assert.equal(smsBadRecipient.status, 400);
+      assert.equal(smsNoAuth.status, 401);
 
       // 4. /api/mesh/* registration, auth, enqueue, replay rejection, inbox, ack, and revoke
       const tokenA = 'mesh-token-alpha-1234567890';

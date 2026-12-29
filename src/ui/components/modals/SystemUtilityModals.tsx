@@ -1,11 +1,13 @@
 import { Icon } from "../Icon";
 import React, { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { formatMoney } from "../../../core/domain/accountingData";
 import { downloadCsvFile } from "../../../core/services/exportUtils";
 import { getLastAuthDeviceId, verifyRbacOrOperatorPin, type AuthActionResult } from "../../../core/auth";
 import type { SyncDeviceId } from "../../../core/sync/types";
 import { AuditLogEntry, CurrencyUnit, JournalEntry, RbacOperatorRecord } from "../../../core/domain/types";
 import { evaluateCalculatorExpression } from "../../../core/utils/safeCalculator";
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
 
 /* 2. Account Ledger Drawer */
 export const AccountDrawer: React.FC<{
@@ -14,6 +16,7 @@ export const AccountDrawer: React.FC<{
   currencyUnit: CurrencyUnit;
   onClose: () => void;
 }> = ({ account, journals, currencyUnit, onClose }) => {
+  const motionAllowed = useMotionAllowed();
   if (!account) return null;
   const related = journals.filter(
     (j) =>
@@ -21,15 +24,23 @@ export const AccountDrawer: React.FC<{
       (j.lineItems ?? []).some((l) => l.accountCode.includes(account.code.slice(0, 3)))
   );
   return (
-    <div
+    <motion.div
       dir="rtl"
       role="dialog"
       aria-modal="true"
       aria-label={`گردش حساب ${account.title}`}
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs no-print"
       onClick={onClose}
     >
-      <aside
+      <motion.aside
+        initial={motionAllowed ? { x: '-100%' } : false}
+        animate={{ x: 0 }}
+        exit={motionAllowed ? { x: '-100%' } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-[calc(100vw-1.5rem)] sm:w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low h-full p-4 sm:p-5 shadow-2xl border-s border-light-outline-variant overflow-y-auto flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >
@@ -62,8 +73,8 @@ export const AccountDrawer: React.FC<{
             ))
           )}
         </div>
-      </aside>
-    </div>
+      </motion.aside>
+    </motion.div>
   );
 };
 
@@ -74,16 +85,25 @@ export const AuditLogModal: React.FC<{
   logs: AuditLogEntry[];
   onClose: () => void;
 }> = ({ open, logs, onClose }) => {
+  const motionAllowed = useMotionAllowed();
   if (!open) return null;
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, scale: 0.95, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
@@ -120,8 +140,8 @@ export const AuditLogModal: React.FC<{
             </div>
           ))}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -130,6 +150,7 @@ export const CalculatorModal: React.FC<{
   open: boolean;
   onClose: () => void;
 }> = ({ open, onClose }) => {
+  const motionAllowed = useMotionAllowed();
   const [expr, setExpr] = useState('');
   const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<Array<{ expr: string; result: string; raw: number }>>([]);
@@ -218,8 +239,12 @@ export const CalculatorModal: React.FC<{
   ];
 
   return (
-    <div
-      className="no-print bh-floating-widget fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 start-3 sm:start-5 z-[88] w-[calc(100vw-1.5rem)] max-w-[292px] rounded-2xl glass-bento bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 shadow-2xl backdrop-blur-xl p-3 flex flex-col gap-2.5 bh-dialog-pop"
+    <motion.div
+      initial={motionAllowed ? { opacity: 0, y: 16, scale: 0.94 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.95 } : undefined}
+      transition={BH_SPRING}
+      className="no-print bh-floating-widget fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 start-3 sm:start-5 z-[88] w-[calc(100vw-1.5rem)] max-w-[292px] rounded-2xl glass-bento bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 border border-light-outline-variant/85 dark:border-dark-outline-variant/85 shadow-2xl backdrop-blur-xl p-3 flex flex-col gap-2.5"
       role="dialog"
       aria-label="ماشین حساب حسابداری"
     >
@@ -289,14 +314,17 @@ export const CalculatorModal: React.FC<{
                     ? 'bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border border-light-primary/20 dark:border-dark-primary/25 hover:bg-light-primary/18'
                     : 'bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant/65 dark:border-dark-outline-variant/65 hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high';
             return (
-              <button
+              <motion.button
                 key={btn.id}
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.03 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => handleKeyPress(btn.id)}
-                className={`bh-calc-key h-9 rounded-xl text-[13.5px] font-bold flex items-center justify-center cursor-pointer transition-all active:scale-95 ${baseClass}`}
+                className={`bh-calc-key h-9 rounded-xl text-[13.5px] font-bold flex items-center justify-center cursor-pointer transition-colors ${baseClass}`}
               >
                 {btn.label}
-              </button>
+              </motion.button>
             );
           })}
         </div>
@@ -320,7 +348,7 @@ export const CalculatorModal: React.FC<{
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 };
 
@@ -335,6 +363,7 @@ export const PinVerifyModal: React.FC<{
   onConfirm: (pin: string) => Promise<void> | void;
 }> = ({ open, title, description, submitting = false, errorFa, onCancel, onConfirm }) => {
   const [pin, setPin] = useState('');
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (open) {
@@ -351,14 +380,22 @@ export const PinVerifyModal: React.FC<{
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[105] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onCancel}
     >
-      <form
+      <motion.form
+        initial={motionAllowed ? { opacity: 0, scale: 0.94, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
         onSubmit={(e) => void handleSubmit(e)}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-5 flex flex-col gap-3 shadow-2xl"
@@ -424,8 +461,8 @@ export const PinVerifyModal: React.FC<{
             {submitting ? 'در حال بررسی...' : 'تایید و اعمال'}
           </button>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 };
 
@@ -447,6 +484,7 @@ export const SessionLockModal: React.FC<{
   onSwitchOperator,
   onUnlock,
 }) => {
+  const motionAllowed = useMotionAllowed();
   const [pinInput, setPinInput] = useState('');
   const [selectedOpId, setSelectedOpId] = useState('');
   const [err, setErr] = useState('');
@@ -528,13 +566,21 @@ export const SessionLockModal: React.FC<{
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md no-print"
       role="dialog"
       aria-modal="true"
       aria-label="قفل جلسه کاری"
     >
-      <form
+      <motion.form
+        initial={motionAllowed ? { opacity: 0, scale: 0.94, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
         onSubmit={(e) => void handleSubmit(e)}
         className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-6 text-center flex flex-col gap-3 shadow-2xl"
       >
@@ -573,15 +619,18 @@ export const SessionLockModal: React.FC<{
           className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-center"
         />
         {err && <div className="text-[11px] text-rose-600 dark:text-rose-300 font-semibold">{err}</div>}
-        <button
+        <motion.button
           type="submit"
+          whileHover={motionAllowed && !submitting && pinInput.trim() ? { scale: 1.02 } : undefined}
+          whileTap={motionAllowed && !submitting && pinInput.trim() ? { scale: 0.97 } : undefined}
+          transition={BH_TRANSITION_FAST}
           disabled={submitting || !pinInput.trim()}
           className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
         >
           {submitting ? 'در حال بررسی...' : 'بازگشایی جلسه'}
-        </button>
-      </form>
-    </div>
+        </motion.button>
+      </motion.form>
+    </motion.div>
   );
 };
 

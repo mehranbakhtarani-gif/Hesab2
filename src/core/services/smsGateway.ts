@@ -1,4 +1,5 @@
 import { normalizeDigitsToAscii } from '../domain/accountingData';
+import { authFetch } from '../../lib/firebase';
 
 export type SmsProviderId = 'kavenegar' | 'smsir' | 'melipayamak' | 'ippanel';
 
@@ -80,7 +81,7 @@ export async function sendRealSms(params: {
   message: string;
 }): Promise<SmsSendResponse> {
   try {
-    const res = await fetch('/api/sms/send', {
+    const res = await authFetch('/api/sms/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, Link2, RefreshCw, Wifi, X } from 'lucide-react';
 import { getSyncDeviceInfo, type P2pSessionPhase, type P2pSyncResult } from '../../core/sync/types';
 import { QrCodeSvg } from './QrCodeSvg';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface P2pHandshakeModalProps {
   open: boolean;
@@ -48,6 +50,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'offer' | 'answer' | null>(null);
   const [busy, setBusy] = useState(false);
+  const motionAllowed = useMotionAllowed();
 
   if (!open) return null;
 
@@ -103,15 +106,23 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
   const displayedError = localError || lastError;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       role="dialog"
       aria-modal="true"
       aria-label="همگام‌سازی مستقیم P2P بین دو دستگاه"
       className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
+      <motion.div
         dir="rtl"
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-5 shadow-2xl space-y-4 text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -125,14 +136,15 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
               دستگاه فعلی: <strong className="text-light-on-surface dark:text-dark-on-surface">{localDeviceLabel}</strong> — فقط روی وای‌فای/شبکه محلی یا اینترانت ملی
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
             onClick={onClose}
             className="p-1.5 rounded-full hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
             aria-label="بستن"
           >
             <X className="w-4 h-4" />
-          </button>
+          </motion.button>
         </div>
 
         {/* Status Bar */}
@@ -180,13 +192,20 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
               setTab('host');
               setLocalError(null);
             }}
-            className={`py-2 px-3 rounded-lg font-bold text-[11.5px] cursor-pointer transition ${
+            className={`relative py-2 px-3 rounded-lg font-bold text-[11.5px] cursor-pointer transition-colors ${
               tab === 'host'
-                ? 'bg-white dark:bg-dark-surface-container-low shadow-sm text-light-primary dark:text-dark-primary'
+                ? 'text-light-primary dark:text-dark-primary'
                 : 'text-light-on-surface-variant'
             }`}
           >
-            ۱. شروع اتصال (ساخت کد / QR)
+            {tab === 'host' && (
+              <motion.span
+                layoutId={motionAllowed ? 'p2p-role-pill' : undefined}
+                transition={BH_SPRING}
+                className="absolute inset-0 rounded-lg bg-white dark:bg-dark-surface-container-low shadow-sm"
+              />
+            )}
+            <span className="relative z-10">۱. شروع اتصال (ساخت کد / QR)</span>
           </button>
           <button
             type="button"
@@ -194,18 +213,33 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
               setTab('join');
               setLocalError(null);
             }}
-            className={`py-2 px-3 rounded-lg font-bold text-[11.5px] cursor-pointer transition ${
+            className={`relative py-2 px-3 rounded-lg font-bold text-[11.5px] cursor-pointer transition-colors ${
               tab === 'join'
-                ? 'bg-white dark:bg-dark-surface-container-low shadow-sm text-light-primary dark:text-dark-primary'
+                ? 'text-light-primary dark:text-dark-primary'
                 : 'text-light-on-surface-variant'
             }`}
           >
-            ۲. پاسخ به دستگاه مقابل
+            {tab === 'join' && (
+              <motion.span
+                layoutId={motionAllowed ? 'p2p-role-pill' : undefined}
+                transition={BH_SPRING}
+                className="absolute inset-0 rounded-lg bg-white dark:bg-dark-surface-container-low shadow-sm"
+              />
+            )}
+            <span className="relative z-10">۲. پاسخ به دستگاه مقابل</span>
           </button>
         </div>
 
+        <AnimatePresence mode="wait" initial={false}>
         {tab === 'host' ? (
-          <div className="space-y-3">
+          <motion.div
+            key="p2p-host"
+            initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+            transition={BH_TRANSITION_FAST}
+            className="space-y-3"
+          >
             <button
               type="button"
               disabled={busy}
@@ -259,9 +293,16 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                 اتصال و شروع همگام‌سازی خودکار
               </button>
             </div>
-          </div>
+          </motion.div>
         ) : (
-          <div className="space-y-3">
+          <motion.div
+            key="p2p-join"
+            initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+            transition={BH_TRANSITION_FAST}
+            className="space-y-3"
+          >
             <div className="space-y-1.5">
               <label className="block font-semibold text-[11px]">
                 کد پیشنهاد (Offer) دستگاه اول را اینجا Paste کنید:
@@ -306,9 +347,10 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                 </button>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
-      </div>
-    </div>
+        </AnimatePresence>
+      </motion.div>
+    </motion.div>
   );
 };

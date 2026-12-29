@@ -6,7 +6,9 @@ import {
   buildTtmsSalaryTaxExport,
 } from '../../core/services/payrollStatutoryExport';
 import type { PayrollStatutoryTable } from '../../core/domain/accountingCore';
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface PayrollStatutoryExportModalProps {
   open: boolean;
@@ -64,6 +66,7 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
   const [employerName, setEmployerName] = useState(companyName);
   const [workDaysDefault, setWorkDaysDefault] = useState(30);
   const [previewKind, setPreviewKind] = useState<'none' | 'dsk_wor' | 'dsk_kar' | 'ttms'>('none');
+  const motionAllowed = useMotionAllowed();
 
   const dsk = useMemo(
     () =>
@@ -118,14 +121,22 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="خروجی رسمی دیسکت بیمه تأمین اجتماعی و مالیات حقوق"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl overflow-hidden text-[12px]"
       >
@@ -141,14 +152,15 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
               </p>
             </div>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
             onClick={onClose}
             aria-label="بستن"
             className="w-8 h-8 rounded-full bg-light-surface-container dark:bg-dark-surface-container flex items-center justify-center cursor-pointer"
           >
             <Icon name="close" className="w-4 h-4" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -331,32 +343,41 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
             </div>
           </div>
 
-          {previewKind !== 'none' && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-bold">پیش‌نمایش محتوای فایل خروجی</span>
-                <div className="flex gap-1.5">
-                  <button type="button" onClick={() => setPreviewKind('dsk_wor')} className="underline cursor-pointer">
-                    DSKWOR00
-                  </button>
-                  <button type="button" onClick={() => setPreviewKind('dsk_kar')} className="underline cursor-pointer">
-                    DSKKAR00
-                  </button>
-                  <button type="button" onClick={() => setPreviewKind('ttms')} className="underline cursor-pointer">
-                    TTMS
-                  </button>
-                </div>
-              </div>
-              <pre
-                dir="ltr"
-                className="p-3 rounded-xl bg-slate-950 text-slate-100 text-[10.5px] font-mono overflow-x-auto max-h-48 whitespace-pre"
+          <AnimatePresence initial={false}>
+            {previewKind !== 'none' && (
+              <motion.div
+                key="statutory-preview"
+                initial={motionAllowed ? { opacity: 0, height: 0 } : false}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={motionAllowed ? { opacity: 0, height: 0 } : undefined}
+                transition={BH_SPRING}
+                className="overflow-hidden space-y-1.5"
               >
-                {previewText.replace(/^\uFEFF/, '')}
-              </pre>
-            </div>
-          )}
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold">پیش‌نمایش محتوای فایل خروجی</span>
+                  <div className="flex gap-1.5">
+                    <button type="button" onClick={() => setPreviewKind('dsk_wor')} className="underline cursor-pointer">
+                      DSKWOR00
+                    </button>
+                    <button type="button" onClick={() => setPreviewKind('dsk_kar')} className="underline cursor-pointer">
+                      DSKKAR00
+                    </button>
+                    <button type="button" onClick={() => setPreviewKind('ttms')} className="underline cursor-pointer">
+                      TTMS
+                    </button>
+                  </div>
+                </div>
+                <pre
+                  dir="ltr"
+                  className="p-3 rounded-xl bg-slate-950 text-slate-100 text-[10.5px] font-mono overflow-x-auto max-h-48 whitespace-pre"
+                >
+                  {previewText.replace(/^\uFEFF/, '')}
+                </pre>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

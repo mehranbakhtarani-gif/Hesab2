@@ -285,6 +285,7 @@ export function matchBankTransactionsToLedger(params: {
  */
 export function computeBankReconciliationSummary(params: {
   bankAccountCode?: string;
+  bankNameFilter?: string;
   statementEndingBalanceIrr: number;
   bankTxs: BankTransaction[];
   journals: JournalEntry[];
@@ -293,6 +294,7 @@ export function computeBankReconciliationSummary(params: {
 }): BankReconciliationSummary {
   const {
     bankAccountCode = '10201',
+    bankNameFilter,
     statementEndingBalanceIrr,
     bankTxs,
     journals,
@@ -300,6 +302,9 @@ export function computeBankReconciliationSummary(params: {
     includeDrafts = false,
   } = params;
   const targetCode = normalizeDigitsToAscii(bankAccountCode).trim() || '10201';
+  const normalizedBankFilter = normalizeDigitsToAscii(bankNameFilter ?? '')
+    .trim()
+    .toLowerCase();
 
   let bookEndingBalanceIrr = 0;
   const matchedDocs = new Set(
@@ -321,10 +326,19 @@ export function computeBankReconciliationSummary(params: {
     }
   }
 
-  const unreconciledBankDepositsIrr = bankTxs
+  const scopedTxs = normalizedBankFilter
+    ? bankTxs.filter((t) =>
+        normalizeDigitsToAscii(t.bankName || '')
+          .trim()
+          .toLowerCase()
+          .includes(normalizedBankFilter)
+      )
+    : bankTxs;
+
+  const unreconciledBankDepositsIrr = scopedTxs
     .filter((t) => !t.reconciled && t.type === 'واریز')
     .reduce((s, t) => s + (t.amount || 0), 0);
-  const unreconciledBankWithdrawalsIrr = bankTxs
+  const unreconciledBankWithdrawalsIrr = scopedTxs
     .filter((t) => !t.reconciled && t.type === 'برداشت')
     .reduce((s, t) => s + (t.amount || 0), 0);
 

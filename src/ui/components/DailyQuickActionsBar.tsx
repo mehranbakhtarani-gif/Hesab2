@@ -1,6 +1,8 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import type { NavTab, SimpleCashflowKind } from '../../core/domain/types';
 import { Icon } from './Icon';
+import { BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface DailyQuickActionsBarProps {
   onNavigateTab: (tab: NavTab) => void;
@@ -26,6 +28,8 @@ export const DailyQuickActionsBar: React.FC<DailyQuickActionsBarProps> = ({
   onOpenQuickCashflow,
   onOpenQuickSearch,
 }) => {
+  const allowed = useMotionAllowed();
+
   const actions: QuickActionItem[] = [
     {
       id: 'new-invoice',
@@ -101,9 +105,12 @@ export const DailyQuickActionsBar: React.FC<DailyQuickActionsBarProps> = ({
     >
       {actions.map((item) =>
         item.isPrimary ? (
-          <button
+          <motion.button
             key={item.id}
             type="button"
+            whileHover={allowed ? { y: -1.5, scale: 1.02 } : undefined}
+            whileTap={allowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={item.onClick}
             className="bh-btn-primary group inline-flex items-center gap-2 min-h-[38px] md:min-h-[34px] ps-1.5 pe-3.5 py-1 rounded-full text-[11.5px] font-bold cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -113,11 +120,14 @@ export const DailyQuickActionsBar: React.FC<DailyQuickActionsBarProps> = ({
               <Icon name={item.icon} className="w-[14px] h-[14px]" aria-hidden="true" />
             </span>
             <span>{item.label}</span>
-          </button>
+          </motion.button>
         ) : (
-          <button
+          <motion.button
             key={item.id}
             type="button"
+            whileHover={allowed ? { y: -1.5, scale: 1.02 } : undefined}
+            whileTap={allowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={item.onClick}
             className="bh-quick-action-pill group inline-flex items-center gap-2 min-h-[38px] md:min-h-[34px] ps-1.5 pe-3 py-1 rounded-full border text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -127,7 +137,7 @@ export const DailyQuickActionsBar: React.FC<DailyQuickActionsBarProps> = ({
               <Icon name={item.icon} className="w-[13.5px] h-[13.5px]" aria-hidden="true" />
             </span>
             <span>{item.label}</span>
-          </button>
+          </motion.button>
         )
       )}
     </section>

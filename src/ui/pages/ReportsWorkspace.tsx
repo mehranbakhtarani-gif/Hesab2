@@ -1,5 +1,12 @@
 import { Icon } from '../components/Icon';
 import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  BH_SPRING,
+  BH_SPRING_SOFT,
+  BH_TRANSITION_FAST,
+  useMotionAllowed,
+} from '../components/MotionPrimitives';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
 import {
@@ -26,7 +33,9 @@ import {
   TafsilAxis,
 } from '../../core/services/enterpriseEngines';
 import {
+  computeConsolidatedTrialBalance,
   computeFinancialStatementsFromGL,
+  computeIndirectCashFlowStatement,
   reconcileSubsidiaryControlAccounts,
 } from '../../core/services/enterpriseParityChecks';
 import {
@@ -47,9 +56,14 @@ import {
   ReportsAgingTab,
   ReportsBalanceSheetTab,
   ReportsCashflowTab,
+  ReportsConsolidatedTab,
   ReportsPartyLedgerTab,
   ReportsProfitLossTab,
 } from '../components/reports/ReportsStatementsTabs';
+import {
+  HolooApexReportPrintSheet,
+  type HolooApexPrintTheme,
+} from '../components/reports/HolooApexReportPrintSheet';
 import {
   AccountNode,
   ChequeItem,
@@ -62,6 +76,7 @@ import {
   InvoiceRecord,
   JournalEntry,
   PartyRecord,
+  TrialBalanceRow,
 } from '../../core/domain/types';
 
 interface ReportsWorkspaceProps {
@@ -93,7 +108,8 @@ type ReportKind =
   | 'aging'
   | 'product_profit'
   | 'commissions'
-  | 'abc_analysis';
+  | 'abc_analysis'
+  | 'consolidated';
 
 const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'trial_balance', label: 'تراز آزمایشی' },
@@ -107,6 +123,7 @@ const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'product_profit', label: 'سودآوری کالا و فاکتور' },
   { id: 'commissions', label: 'پورسانت بازاریاب‌ها' },
   { id: 'abc_analysis', label: 'تحلیل ABC پارتو' },
+  { id: 'consolidated', label: 'تراز تلفیقی چندشرکتی' },
 ];
 
 type TrialColumnKey =
@@ -161,6 +178,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   onOpenVoiceAssistant,
   onNotify,
 }) => {
+  const motionAllowed = useMotionAllowed();
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
   const [trialColsCount, setTrialColsCount] = useState<2 | 4 | 6 | 8>(6);
   const [search, setSearch] = useState('');
@@ -198,12 +216,23 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   // Month-End Close Checklist modal
   const [closeModalOpen, setCloseModalOpen] = useState(false);
 
+  // Multi-company consolidated trial balance state
+  const [consolidatedSubsidiaries, setConsolidatedSubsidiaries] = useState<
+    Array<{ id: string; label: string; trialRows: TrialBalanceRow[] }>
+  >([]);
+  const [intercompanyPrefixes, setIntercompanyPrefixes] = useState('');
+
 
   // ReportPrintPdfModal State
   const [printPdfModalOpen, setPrintPdfModalOpen] = useState(false);
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('landscape');
   const [showRowNumbers, setShowRowNumbers] = useState(true);
   const [showSignatures, setShowSignatures] = useState(true);
+  const [showPrintFooter, setShowPrintFooter] = useState(true);
+  const [printTheme, setPrintTheme] = useState<HolooApexPrintTheme>('holoo_classic');
+  const [printCustomTitle, setPrintCustomTitle] = useState('');
+  const [printWatermark, setPrintWatermark] = useState('');
+  const [cashflowPrintMode, setCashflowPrintMode] = useState<'direct' | 'indirect'>('indirect');
   const [columns, setColumns] = useState<TrialColumn[]>(DEFAULT_TRIAL_COLUMNS);
   const [pdfBusy, setPdfBusy] = useState(false);
   const printSheetRef = useRef<HTMLDivElement>(null);
@@ -375,9 +404,73 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         journals: filteredJournals,
         trialRows: allLiveTrialRows,
         includeDrafts,
+        accountMapping: company?.autoAccountMapping,
       }),
-    [parties, filteredJournals, allLiveTrialRows, includeDrafts]
+    [parties, filteredJournals, allLiveTrialRows, includeDrafts, company?.autoAccountMapping]
   );
+  const indirectCashflow = useMemo(
+    () =>
+      computeIndirectCashFlowStatement({
+        trialRows: allLiveTrialRows,
+        performanceTrialRows: preClosingTrialRows,
+        journals: filteredJournals,
+        includeDrafts,
+        accounts,
+        accountMapping: company?.autoAccountMapping,
+      }),
+    [allLiveTrialRows, preClosingTrialRows, filteredJournals, includeDrafts, accounts, company?.autoAccountMapping]
+  );
+  const consolidatedResult = useMemo(() => {
+    const prefixes = intercompanyPrefixes
+      .split(/[,،\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return computeConsolidatedTrialBalance({
+      entities: [
+        { companyId: company?.companyName || 'شرکت اصلی', trialRows: allLiveTrialRows },
+        ...consolidatedSubsidiaries.map((s) => ({ companyId: s.label, trialRows: s.trialRows })),
+      ],
+      intercompanyPrefixes: prefixes,
+    });
+  }, [company?.companyName, allLiveTrialRows, consolidatedSubsidiaries, intercompanyPrefixes]);
+
+  const handleImportSubsidiaryJson = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        company?: { companyName?: string };
+        data?: { journals?: JournalEntry[]; company?: { companyName?: string } };
+        journals?: JournalEntry[];
+        trialRows?: TrialBalanceRow[];
+      };
+      const subJournals = Array.isArray(parsed.journals)
+        ? parsed.journals
+        : Array.isArray(parsed.data?.journals)
+          ? parsed.data.journals
+          : [];
+      const rows = Array.isArray(parsed.trialRows)
+        ? parsed.trialRows
+        : subJournals.length > 0
+          ? computeLiveTrialBalance(subJournals, { includeDrafts, dateFrom, dateTo })
+          : [];
+      if (rows.length === 0) {
+        onNotify('فایل JSON فاقد اسناد یا ردیف‌های تراز آزمایشی معتبر است.');
+        return;
+      }
+      const label =
+        parsed.company?.companyName ||
+        parsed.data?.company?.companyName ||
+        file.name.replace(/\.json$/i, '');
+      setConsolidatedSubsidiaries((prev) => [
+        ...prev,
+        { id: `sub-${Date.now()}-${prev.length}`, label, trialRows: rows },
+      ]);
+      onNotify(`شرکت زیرمجموعه «${label}» با ${toPersianDigits(rows.length)} سرفصل به تراز تلفیقی اضافه شد.`);
+    } catch {
+      onNotify('خواندن فایل JSON زیرمجموعه ناموفق بود.');
+    }
+  };
+
   const abcRows = useMemo(
     () => computeAbcProductAnalysis(filteredInvoices, inventory, fifoLayers),
     [filteredInvoices, inventory, fifoLayers]
@@ -841,20 +934,31 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {/* 14 Report Kind Pills */}
         <div className="pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant/55 dark:border-dark-outline-variant/55">
-          {REPORT_TABS.map((rk) => (
-            <button
-              key={rk.id}
-              type="button"
-              onClick={() => setReportKind(rk.id)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                reportKind === rk.id
-                  ? 'bg-light-primary text-white'
-                  : 'bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-primary/40 border border-transparent'
-              }`}
-            >
-              {rk.label}
-            </button>
-          ))}
+          {REPORT_TABS.map((rk) => {
+            const active = reportKind === rk.id;
+            return (
+              <button
+                key={rk.id}
+                type="button"
+                onClick={() => setReportKind(rk.id)}
+                className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'text-white'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-primary/40 border border-transparent text-light-on-surface dark:text-dark-on-surface'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={motionAllowed ? 'reports-kind-pill' : undefined}
+                    transition={BH_SPRING}
+                    className="absolute inset-0 rounded-full bg-light-primary -z-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{rk.label}</span>
+              </button>
+            );
+          })}
           </div>
         </div>
 
@@ -1724,7 +1828,11 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
 
         {reportKind === 'cashflow' && (
-          <ReportsCashflowTab cashflow={cashflow} currencyUnit={currencyUnit} />
+          <ReportsCashflowTab
+            cashflow={cashflow}
+            indirectCashflow={indirectCashflow}
+            currencyUnit={currencyUnit}
+          />
         )}
 
         {reportKind === 'party_ledger' && (
@@ -1909,68 +2017,111 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           <ReportsAbcAnalysisTab abcRows={abcRows} currencyUnit={currencyUnit} />
         )}
 
+        {reportKind === 'consolidated' && (
+          <ReportsConsolidatedTab
+            activeCompanyName={company?.companyName || 'شرکت اصلی'}
+            subsidiaries={consolidatedSubsidiaries.map((s) => ({
+              id: s.id,
+              label: s.label,
+              rowCount: s.trialRows.length,
+            }))}
+            intercompanyPrefixes={intercompanyPrefixes}
+            onChangeIntercompanyPrefixes={setIntercompanyPrefixes}
+            onImportSubsidiaryFile={(file) => void handleImportSubsidiaryJson(file)}
+            onRemoveSubsidiary={(id) =>
+              setConsolidatedSubsidiaries((prev) => prev.filter((s) => s.id !== id))
+            }
+            result={consolidatedResult}
+            currencyUnit={currencyUnit}
+          />
+        )}
+
       </article>
 
       {/* Month-End Close Checklist Modal */}
-      {closeModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setCloseModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
-            onClick={(e) => e.stopPropagation()}
+      <AnimatePresence>
+        {closeModalOpen && (
+          <motion.div
+            key="reports-close-modal-backdrop"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setCloseModalOpen(false)}
+            initial={motionAllowed ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={motionAllowed ? { opacity: 0 } : undefined}
+            transition={BH_TRANSITION_FAST}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
-              <button type="button" onClick={() => setCloseModalOpen(false)} className="cursor-pointer">
-                <Icon name="close" className="" />
-              </button>
-            </div>
-            <div className="space-y-2">
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۱. توازن بدهکار و بستانکار اسناد:</span>
-                <span className="font-bold text-success">تایید (متوازن)</span>
+            <motion.div
+              className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
+              onClick={(e) => e.stopPropagation()}
+              initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+              transition={BH_SPRING_SOFT}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
+                <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
+                <motion.button
+                  type="button"
+                  onClick={() => setCloseModalOpen(false)}
+                  whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+                  className="cursor-pointer"
+                >
+                  <Icon name="close" className="" />
+                </motion.button>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
-                <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
+              <div className="space-y-2">
+                <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                  <span>۱. توازن بدهکار و بستانکار اسناد:</span>
+                  <span className="font-bold text-success">تایید (متوازن)</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                  <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
+                  <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                  <span>۳. چک‌های صیادی سررسید نزدیک:</span>
+                  <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                  <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
+                  <span className="font-bold text-success">آماده ارسال</span>
+                </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۳. چک‌های صیادی سررسید نزدیک:</span>
-                <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
+              <div className="flex justify-end gap-2 pt-2">
+                <motion.button
+                  type="button"
+                  whileHover={motionAllowed ? { y: -1 } : undefined}
+                  whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                  onClick={() => {
+                    setCloseModalOpen(false);
+                    onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
+                >
+                  تایید وضعیت دوره
+                </motion.button>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
-                <span className="font-bold text-success">آماده ارسال</span>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCloseModalOpen(false);
-                  onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
-                }}
-                className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
-              >
-                تایید وضعیت دوره
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ReportPrintPdfModal */}
-      {printPdfModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
-          role="dialog"
-          aria-modal="true"
-          aria-label="تنظیمات چاپ و خروجی PDF گزارش مالی"
-        >
+      <AnimatePresence>
+        {printPdfModalOpen && (
+          <motion.div
+            key="reports-print-pdf-modal"
+            initial={motionAllowed ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={motionAllowed ? { opacity: 0 } : undefined}
+            transition={BH_TRANSITION_FAST}
+            className="fixed inset-0 z-50 flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
+            role="dialog"
+            aria-modal="true"
+            aria-label="تنظیمات چاپ و خروجی PDF گزارش مالی"
+          >
           <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
             <h2 className="font-title text-[14px] font-bold">
               چاپ رسمی و دانلود PDF گزارش مالی ({company.companyName})
@@ -2035,92 +2186,104 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
 
           <div className="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant px-4 py-2 flex flex-wrap items-center gap-2 text-[11px] no-print">
-            <span className="font-bold">انتخاب و ترتیب ستون‌ها:</span>
-            {columns.map((col, idx) => (
-              <div key={col.key} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
-                <input type="checkbox" checked={col.visible} onChange={() => toggleColumn(col.key)} />
-                <span>{col.label}</span>
-                <button type="button" onClick={() => moveColumn(idx, -1)} className="px-1 cursor-pointer">‹</button>
-                <button type="button" onClick={() => moveColumn(idx, 1)} className="px-1 cursor-pointer">›</button>
-              </div>
-            ))}
-            <label className="inline-flex items-center gap-1 ms-2 cursor-pointer">
+            <label className="inline-flex items-center gap-1">
+              <span className="font-bold">قالب فرم:</span>
+              <select
+                aria-label="قالب چاپ گزارش"
+                value={printTheme}
+                onChange={(e) => setPrintTheme(e.target.value as HolooApexPrintTheme)}
+                className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+              >
+                <option value="holoo_classic">کلاسیک رسمی هلو</option>
+                <option value="executive_minimal">اداری ساده</option>
+                <option value="audit_compact">متراکم ممیزی</option>
+              </select>
+            </label>
+            {reportKind === 'cashflow' && (
+              <select
+                aria-label="روش چاپ جریان نقد"
+                value={cashflowPrintMode}
+                onChange={(e) => setCashflowPrintMode(e.target.value as 'direct' | 'indirect')}
+                className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+              >
+                <option value="indirect">چاپ روش غیرمستقیم</option>
+                <option value="direct">چاپ روش مستقیم</option>
+              </select>
+            )}
+            <input
+              type="text"
+              value={printCustomTitle}
+              onChange={(e) => setPrintCustomTitle(e.target.value)}
+              placeholder="عنوان اختصاصی گزارش (اختیاری)"
+              className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] w-44"
+            />
+            <input
+              type="text"
+              value={printWatermark}
+              onChange={(e) => setPrintWatermark(e.target.value)}
+              placeholder="واترمارک (مثال: پیش‌نویس)"
+              className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] w-36"
+            />
+            <label className="inline-flex items-center gap-1 ms-1 cursor-pointer">
               <input type="checkbox" checked={showRowNumbers} onChange={(e) => setShowRowNumbers(e.target.checked)} />
-              <span>ستون ردیف</span>
+              <span>ردیف</span>
             </label>
             <label className="inline-flex items-center gap-1 cursor-pointer">
               <input type="checkbox" checked={showSignatures} onChange={(e) => setShowSignatures(e.target.checked)} />
               <span>کادر امضا</span>
             </label>
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input type="checkbox" checked={showPrintFooter} onChange={(e) => setShowPrintFooter(e.target.checked)} />
+              <span>پاورقی تاریخ</span>
+            </label>
           </div>
+
+          {(reportKind === 'trial_balance' || reportKind === 'moroor' || reportKind === 'account_ledger') && (
+            <div className="bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border-b border-light-outline-variant px-4 py-1.5 flex flex-wrap items-center gap-2 text-[11px] no-print">
+              <span className="font-bold">انتخاب و ترتیب ستون‌های تراز:</span>
+              {columns.map((col, idx) => (
+                <div key={col.key} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                  <input type="checkbox" checked={col.visible} onChange={() => toggleColumn(col.key)} />
+                  <span>{col.label}</span>
+                  <button type="button" onClick={() => moveColumn(idx, -1)} className="px-1 cursor-pointer">‹</button>
+                  <button type="button" onClick={() => moveColumn(idx, 1)} className="px-1 cursor-pointer">›</button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="flex-1 p-3 sm:p-8 flex justify-center overflow-x-auto">
-            <div
-              ref={printSheetRef}
-              className={`print-sheet w-full ${orientation === 'landscape' ? 'max-w-[1060px]' : 'max-w-[800px]'} bg-white text-slate-900 rounded-xl shadow-2xl p-4 sm:p-8 min-w-0`}
-              dir="rtl"
-            >
-              <div className="border-b-2 border-slate-900 pb-3 mb-4 flex flex-wrap justify-between items-start gap-2">
-                <div>
-                  <h1 className="text-[16px] font-extrabold">{company.companyName}</h1>
-                  <p className="text-[11px] text-slate-600">شناسه ملی: {company.nationalId} | کد اقتصادی: {company.economicCode}</p>
-                </div>
-                <div className="text-center">
-                  <div className="text-[15px] font-bold text-[#B50C08]">
-                    {REPORT_TABS.find((t) => t.id === reportKind)?.label || 'گزارش مالی'}
-                  </div>
-                  <div className="text-[11px] text-slate-600">دوره: {dateFrom} تا {dateTo}</div>
-                </div>
-                <div className="text-end text-[11px]">
-                  <div>سال مالی: {toPersianDigits(company.fiscalYear)}</div>
-                  <div>واحد مبالغ: {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}</div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto mb-6">
-              <table className="w-full min-w-[540px] text-right border-collapse border border-slate-300 text-[11px]">
-                <thead>
-                  <tr className="bg-slate-100 border-b border-slate-300">
-                    {showRowNumbers && <th className="p-2 border-e border-slate-300">ردیف</th>}
-                    {visibleColumns.map((col) => (
-                      <th key={col.key} className="p-2 border-e border-slate-300 last:border-e-0">{col.label}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredTrialRows.map((row, idx) => (
-                    <tr key={row.code} className="border-b border-slate-200">
-                      {showRowNumbers && <td className="p-2 border-e border-slate-200 tabular-nums">{toPersianDigits(idx + 1)}</td>}
-                      {visibleColumns.map((col) => {
-                        const val =
-                          col.key === 'sumDebit'
-                            ? row.openingDebit + row.turnoverDebit
-                            : col.key === 'sumCredit'
-                              ? row.openingCredit + row.turnoverCredit
-                              : row[col.key];
-                        return (
-                          <td key={col.key} className="p-2 border-e border-slate-200 last:border-e-0 tabular-nums">
-                            {typeof val === 'number' ? (val > 0 ? formatMoney(val, currencyUnit, false) : '—') : String(val)}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </div>
-
-              {showSignatures && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-4 text-center text-[11px]">
-                  <div className="border border-slate-300 rounded p-3 pb-10 font-bold">تنظیم‌کننده / حسابدار</div>
-                  <div className="border border-slate-300 rounded p-3 pb-10 font-bold">رئیس حسابداری / مدیر مالی</div>
-                  <div className="border border-slate-300 rounded p-3 pb-10 font-bold">مدیرعامل / مهر شرکت</div>
-                </div>
-              )}
-            </div>
+            <HolooApexReportPrintSheet
+              sheetRef={printSheetRef}
+              reportKind={reportKind}
+              reportTitle={REPORT_TABS.find((t) => t.id === reportKind)?.label || 'گزارش مالی'}
+              customTitle={printCustomTitle}
+              printTheme={printTheme}
+              orientation={orientation}
+              company={company}
+              currencyUnit={currencyUnit}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              showRowNumbers={showRowNumbers}
+              showSignatures={showSignatures}
+              showPrintFooter={showPrintFooter}
+              watermarkText={printWatermark}
+              visibleColumns={visibleColumns}
+              trialRows={filteredTrialRows}
+              glStatements={glStatements}
+              cashflow={cashflow}
+              indirectCashflow={indirectCashflow}
+              cashflowPrintMode={cashflowPrintMode}
+              partySummaries={partySummaries}
+              pendingChequesByParty={pendingChequesByParty}
+              includePartyCheques={includePartyCheques}
+              agingBuckets={agingBreakdown}
+              consolidatedResult={consolidatedResult}
+            />
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
       <MobileTableStatusBar count={filteredInvoices.length} label="رکورد گزارش" />
     </div>
   );

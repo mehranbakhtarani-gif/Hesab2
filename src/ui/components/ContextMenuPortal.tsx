@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
+import { motion } from 'motion/react';
 import { Icon } from './Icon';
+import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 export interface ContextMenuItem {
   id: string;
@@ -24,6 +26,8 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
   items,
   onClose,
 }) => {
+  const allowed = useMotionAllowed();
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -51,11 +55,14 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
         onClose();
       }}
     >
-      <div
+      <motion.div
         role="menu"
         onClick={(e) => e.stopPropagation()}
-        className="fixed w-[220px] rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/96 dark:bg-dark-surface-container/96 backdrop-blur-xl shadow-2xl p-1.5 flex flex-col gap-0.5 bh-dialog-pop text-[12px]"
-        style={{ left: safeLeft, top: safeTop }}
+        initial={allowed ? { opacity: 0, scale: 0.93, y: -4 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={allowed ? BH_SPRING : { duration: 0 }}
+        className="fixed w-[220px] rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/96 dark:bg-dark-surface-container/96 backdrop-blur-xl shadow-2xl p-1.5 flex flex-col gap-0.5 text-[12px]"
+        style={{ left: safeLeft, top: safeTop, transformOrigin: 'top center' }}
       >
         {title && (
           <div className="px-2.5 py-1.5 text-[11px] font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 truncate">
@@ -63,10 +70,13 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
           </div>
         )}
         {items.map((item) => (
-          <button
+          <motion.button
             key={item.id}
             role="menuitem"
             type="button"
+            whileHover={allowed ? { x: -2 } : undefined}
+            whileTap={allowed ? { scale: 0.97 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={() => {
               item.onClick();
               onClose();
@@ -83,9 +93,9 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
           >
             <Icon name={item.icon} className="w-[16px] h-[16px] shrink-0" aria-hidden="true" />
             <span className="truncate">{item.label}</span>
-          </button>
+          </motion.button>
         ))}
-      </div>
+      </motion.div>
     </div>
   );
 };

@@ -291,19 +291,32 @@ export function applyInvoiceInventoryAndFifo(params: {
             `بهای تمام‌شده برای کالای «${line.productName} (${targetSku})» در روش میانگین موزون موجود نیست.`
           );
         }
-        // Deduct quantity from warehouse layers and keep remaining layers normalized to the moving average cost
+        // Exact decimal weighted-average depletion with zero Rial drift:
+        // On full depletion, consume the exact remaining warehouse value so COGS sums strictly to total cost basis.
+        const totalAvailBefore = availableInWarehouse;
+        const isFullWhDepletion = totalAvailBefore > 0 && line.quantity >= totalAvailBefore;
+        if (isFullWhDepletion) {
+          lineCogs = Math.round(warehouseTotalValBefore);
+        } else if (totalAvailBefore > 0) {
+          lineCogs = Math.round(warehouseTotalValBefore * (line.quantity / totalAvailBefore));
+        } else {
+          lineCogs = Math.round(line.quantity * weightedAvgBeforeIssue);
+        }
         for (const layer of orderedLayers) {
           if (qtyRemainingToIssue <= 0) break;
           const take = Math.min(layer.remainingQty, qtyRemainingToIssue);
           layer.remainingQty -= take;
           qtyRemainingToIssue -= take;
-          lineCogs += take * weightedAvgBeforeIssue;
         }
-        // Normalize remaining warehouse layers to the moving average so sum(layer.remainingQty * unitCost) === qty * avg
-        const roundedAvg = Math.round(weightedAvgBeforeIssue);
-        for (const layer of orderedLayers) {
-          if (layer.remainingQty > 0) {
-            layer.unitCost = roundedAvg;
+        // Re-normalize remaining warehouse layers to 6-decimal exact residual unit cost so sum(qty * unitCost) === exact remaining value
+        const remWhQty = orderedLayers.reduce((s, l) => s + l.remainingQty, 0);
+        if (remWhQty > 0) {
+          const exactRemainingVal = Math.max(0, warehouseTotalValBefore - lineCogs);
+          const exactDecimalAvg = Math.round((exactRemainingVal / remWhQty) * 1_000_000) / 1_000_000;
+          for (const layer of orderedLayers) {
+            if (layer.remainingQty > 0) {
+              layer.unitCost = exactDecimalAvg;
+            }
           }
         }
       } else {
@@ -362,9 +375,9 @@ export function applyInvoiceInventoryAndFifo(params: {
         const nextUnitCost =
           costingMethod === 'weighted_avg'
             ? remainingWhQty > 0
-              ? Math.round(remainingWhVal / remainingWhQty)
+              ? Math.round((remainingWhVal / remainingWhQty) * 1_000_000) / 1_000_000
               : remainingAllQty > 0
-              ? Math.round(remainingAllVal / remainingAllQty)
+              ? Math.round((remainingAllVal / remainingAllQty) * 1_000_000) / 1_000_000
               : invItem.fifoUnitCost
             : remainingWhLayers.length > 0
             ? remainingWhLayers[0].unitCost
@@ -460,7 +473,11 @@ export function applyInvoiceInventoryAndFifo(params: {
         const netLinePurchase =
           line.quantity * line.unitPrice * (1 - (line.discountPct || 0) / 100);
         const landedShare = allocatedLanded[idx] ?? 0;
-        unitCost = Math.round((netLinePurchase + landedShare) / Math.max(1, line.quantity));
+        const exactInboundUnit = (netLinePurchase + landedShare) / Math.max(1, line.quantity);
+        unitCost =
+          costingMethod === 'weighted_avg'
+            ? Math.round(exactInboundUnit * 1_000_000) / 1_000_000
+            : Math.round(exactInboundUnit);
       }
 
       const prevWhLayers = nextLayers.filter(
@@ -486,11 +503,13 @@ export function applyInvoiceInventoryAndFifo(params: {
       });
 
       if (costingMethod === 'weighted_avg') {
-        // Revalue all active layers in the target warehouse to the new moving weighted-average cost
-        // so sum(remainingQty * unitCost) always matches qty * weightedAvgUnitCost exactly.
+        // Store 6-decimal exact moving weighted-average unit cost on all active warehouse layers
+        // so proportional COGS and remaining inventory value preserve exact Rial totals with zero drift.
         const newWhQty = prevWhQty + line.quantity;
         const newWhAvg =
-          newWhQty > 0 ? Math.round((prevWhVal + line.quantity * unitCost) / newWhQty) : unitCost;
+          newWhQty > 0
+            ? Math.round(((prevWhVal + line.quantity * unitCost) / newWhQty) * 1_000_000) / 1_000_000
+            : unitCost;
         for (const l of nextLayers) {
           if (
             normSku(l.sku) === normSku(targetSku) &&
@@ -524,8 +543,8 @@ export function applyInvoiceInventoryAndFifo(params: {
         const nextUnitCost =
           costingMethod === 'weighted_avg'
             ? totalWhQty > 0
-              ? Math.round(totalWhVal / totalWhQty)
-              : Math.round(totalAllVal / Math.max(1, nextQty))
+              ? Math.round((totalWhVal / totalWhQty) * 1_000_000) / 1_000_000
+              : Math.round((totalAllVal / Math.max(1, nextQty)) * 1_000_000) / 1_000_000
             : remainingWhLayers.length > 0
             ? remainingWhLayers[0].unitCost
             : remainingAllLayers.length > 0
@@ -2185,6 +2204,10 @@ export function buildLoanInstallmentJournal(params: {
   lockedPeriodUntilShamsi?: string;
   bankAccountCode?: string;
   bankAccountTitle?: string;
+  /** Optional exact principal split from the bank amortization schedule (IRR). */
+  principalAmountIrr?: number;
+  /** Optional exact interest split from the bank amortization schedule (IRR). */
+  interestAmountIrr?: number;
 }): JournalEntry {
   const {
     loan,
@@ -2194,6 +2217,8 @@ export function buildLoanInstallmentJournal(params: {
     lockedPeriodUntilShamsi,
     bankAccountCode,
     bankAccountTitle,
+    principalAmountIrr,
+    interestAmountIrr,
   } = params;
   const dStr = date || getTodayShamsi();
   assertValidShamsiDate(dStr, 'سند قسط تسهیلات');
@@ -2202,15 +2227,36 @@ export function buildLoanInstallmentJournal(params: {
   const accLoan = resolveAccountCode('loansPayable', accountMapping);
   const accInterest = resolveAccountCode('interestExpense', accountMapping);
   const totalInst = Math.max(0, Math.round(loan.monthlyInstallmentIrr));
-  const remainingCount = Math.max(1, loan.totalInstallments - loan.paidInstallments);
-  const estRemainingPrincipal = Math.round(
-    (loan.principalIrr * remainingCount) / Math.max(1, loan.totalInstallments)
-  );
-  const monthlyInterest = Math.min(
-    Math.round(totalInst * 0.45),
-    Math.round((estRemainingPrincipal * (loan.interestRatePct / 100)) / 12)
-  );
-  const principalPart = Math.max(0, totalInst - monthlyInterest);
+
+  let principalPart: number;
+  let monthlyInterest: number;
+  if (principalAmountIrr !== undefined || interestAmountIrr !== undefined) {
+    const p = principalAmountIrr !== undefined ? Math.max(0, Math.round(principalAmountIrr)) : Math.max(0, totalInst - Math.round(interestAmountIrr ?? 0));
+    const i = interestAmountIrr !== undefined ? Math.max(0, Math.round(interestAmountIrr)) : Math.max(0, totalInst - p);
+    if (totalInst > 0 && Math.abs(p + i - totalInst) > 1) {
+      throw new Error('مجموع اصل و سود قسط باید برابر مبلغ کل قسط تسهیلات باشد.');
+    }
+    principalPart = p;
+    monthlyInterest = i;
+  } else {
+    // Standard reducing-balance periodic interest calculation (no arbitrary percentage cap).
+    const r = Math.max(0, Number(loan.interestRatePct || 0)) / 100 / 12;
+    const n = Math.max(1, Math.round(loan.totalInstallments || 1));
+    const k = Math.max(0, Math.min(n - 1, Math.round(loan.paidInstallments || 0)));
+    let remainingPrincipal = Math.max(0, Math.round(loan.principalIrr || 0));
+    if (r > 0 && remainingPrincipal > 0) {
+      // Amortization balance after k paid installments
+      const powN = Math.pow(1 + r, n);
+      const powK = Math.pow(1 + r, k);
+      const denom = powN - 1;
+      remainingPrincipal = denom > 0 ? Math.round((loan.principalIrr * (powN - powK)) / denom) : remainingPrincipal;
+    } else if (remainingPrincipal > 0) {
+      remainingPrincipal = Math.round((loan.principalIrr * (n - k)) / n);
+    }
+    const rawInterest = Math.round(remainingPrincipal * r);
+    monthlyInterest = Math.min(totalInst, Math.max(0, rawInterest));
+    principalPart = Math.max(0, totalInst - monthlyInterest);
+  }
 
   const desc = `پرداخت قسط ${loan.paidInstallments + 1} تسهیلات ${loan.bankName} (${loan.contractNumber})`;
   const rawLines = [
@@ -2919,7 +2965,9 @@ export function applyManualInventoryMovementAndFifo(params: {
       const existingVal = srcSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0);
       const newTotalQty = existingQty + cleanQty;
       const newAvg =
-        newTotalQty > 0 ? Math.round((existingVal + cleanQty * cleanCost) / newTotalQty) : cleanCost;
+        newTotalQty > 0
+          ? Math.round(((existingVal + cleanQty * cleanCost) / newTotalQty) * 1_000_000) / 1_000_000
+          : cleanCost;
       nextLayers.push({
         id: `fifo-wh-${item.sku}-${Date.now()}`,
         sku: item.sku,
@@ -2958,15 +3006,29 @@ export function applyManualInventoryMovementAndFifo(params: {
       const existingVal = srcSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0);
       const avgUnitCost =
         existingQty > 0 ? existingVal / existingQty : item.fifoUnitCost || cleanCost;
+      if (existingQty > 0 && cleanQty >= existingQty) {
+        cogsIrr = Math.round(existingVal);
+      } else if (existingQty > 0) {
+        cogsIrr = Math.round(existingVal * (cleanQty / existingQty));
+      } else {
+        cogsIrr = Math.round(cleanQty * avgUnitCost);
+      }
       for (const layer of srcSkuLayers) {
         if (remToDeduct <= 0) break;
         const take = Math.min(layer.remainingQty, remToDeduct);
         layer.remainingQty -= take;
         remToDeduct -= take;
-        cogsIrr += take * avgUnitCost;
       }
       if (remToDeduct > 0) {
-        cogsIrr += remToDeduct * avgUnitCost;
+        cogsIrr += Math.round(remToDeduct * avgUnitCost);
+      }
+      const remQtyAfter = srcSkuLayers.reduce((s, l) => s + l.remainingQty, 0);
+      if (remQtyAfter > 0) {
+        const remValAfter = Math.max(0, existingVal - cogsIrr);
+        const exactDecimalAvg = Math.round((remValAfter / remQtyAfter) * 1_000_000) / 1_000_000;
+        for (const layer of srcSkuLayers) {
+          if (layer.remainingQty > 0) layer.unitCost = exactDecimalAvg;
+        }
       }
     } else {
       for (const layer of srcSkuLayers) {
@@ -3041,9 +3103,10 @@ export function applyManualInventoryMovementAndFifo(params: {
     remainingSkuLayers.length > 0
       ? costingMethod === 'weighted_avg'
         ? Math.round(
-            remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0) /
-              Math.max(1, remainingSkuLayers.reduce((s, l) => s + l.remainingQty, 0))
-          )
+            (remainingSkuLayers.reduce((s, l) => s + l.remainingQty * l.unitCost, 0) /
+              Math.max(1, remainingSkuLayers.reduce((s, l) => s + l.remainingQty, 0))) *
+              1_000_000
+          ) / 1_000_000
         : remainingSkuLayers[0].unitCost
       : type === 'ورود'
       ? cleanCost
@@ -3580,6 +3643,35 @@ export function computeOverviewMetrics(params: {
     const norm = normalizeDigitsToAscii(code).trim();
     return trialRows.find((r) => normalizeDigitsToAscii(r.code).trim() === norm);
   };
+  const rollupGroupBalance = (code: string) => {
+    const norm = normalizeDigitsToAscii(code).trim();
+    const targetNode = accounts?.find((a) => normalizeDigitsToAscii(a.code).trim() === norm);
+    const parentPrefix = targetNode?.parentCode
+      ? normalizeDigitsToAscii(targetNode.parentCode).trim()
+      : norm.length >= 3
+        ? norm.slice(0, 3)
+        : norm;
+    let totalDr = 0;
+    let totalCr = 0;
+    let matchedAny = false;
+    for (const r of trialRows) {
+      const rCode = normalizeDigitsToAscii(r.code).trim();
+      const rNode = accounts?.find((a) => normalizeDigitsToAscii(a.code).trim() === rCode);
+      const sameParent =
+        rCode === norm ||
+        (parentPrefix.length >= 3 &&
+          (rNode?.parentCode
+            ? normalizeDigitsToAscii(rNode.parentCode).trim() === parentPrefix
+            : rCode.startsWith(parentPrefix)));
+      if (sameParent) {
+        totalDr += r.closingDebit || 0;
+        totalCr += r.closingCredit || 0;
+        matchedAny = true;
+      }
+    }
+    if (!matchedAny) return 0;
+    return Math.abs(totalDr - totalCr);
+  };
   const netRowBalance = (code: string) => {
     const r = findRow(code);
     if (!r) return 0;
@@ -3602,14 +3694,14 @@ export function computeOverviewMetrics(params: {
         {
           title: getAccountTitleFromChart(accCash, 'صندوق مرکزی', accounts),
           code: accCash,
-          balance: formatCompactRial(netRowBalance(accCash), currencyUnit),
+          balance: formatCompactRial(rollupGroupBalance(accCash), currencyUnit),
           status: 'متوازن',
           statusTone: 'success',
         },
         {
           title: getAccountTitleFromChart(accBank, 'بانک‌ها و خزانه', accounts),
           code: accBank,
-          balance: formatCompactRial(netRowBalance(accBank), currencyUnit),
+          balance: formatCompactRial(rollupGroupBalance(accBank), currencyUnit),
           status: `${toPersianDigits(reconciledBankCount)}/${toPersianDigits(totalBankCount)} تطبیق`,
           statusTone: bankReconcilePct >= 50 ? 'success' : 'error',
         },

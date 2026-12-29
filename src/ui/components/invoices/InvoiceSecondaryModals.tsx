@@ -1,8 +1,10 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { formatMoney, toPersianDigits } from '../../../core/domain/accountingData';
 import { computeRealizedFxOnSettlement } from '../../../core/services/fxRevaluationEngine';
 import type { CurrencyUnit, InvoiceRecord, PartyRecord } from '../../../core/domain/types';
 import { Icon } from '../Icon';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from '../MotionPrimitives';
 import { AmountInput, BottomSheetGrabHandle } from '../UiPrimitives';
 
 interface MixedSettleModalProps {
@@ -34,6 +36,7 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const motionAllowed = useMotionAllowed();
   const isForeign = target.currencyCode && target.currencyCode !== 'IRR';
   const totalPayIrr =
     Math.max(0, Number(mixCash) || 0) +
@@ -51,20 +54,28 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
       : null;
 
   return (
-    <div
+    <motion.div
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="تسویه ترکیبی فاکتور"
       onClick={onClose}
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
     >
-      <form
+      <motion.form
         data-enter-nav
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit();
         }}
         onClick={(e) => e.stopPropagation()}
+        initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 18 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 12 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-md rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
       >
         <BottomSheetGrabHandle />
@@ -142,22 +153,25 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
           />
         </label>
         <div className="flex justify-end gap-2 pt-2">
-          <button
+          <motion.button
             type="button"
             onClick={onClose}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
             className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl bg-light-surface-container cursor-pointer font-semibold"
           >
             انصراف
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="submit"
+            whileHover={motionAllowed ? { y: -1 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
             className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer"
           >
             ثبت تسویه ترکیبی
-          </button>
+          </motion.button>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 };
 
@@ -178,6 +192,7 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
   currencyUnit,
   onClose,
 }) => {
+  const motionAllowed = useMotionAllowed();
   const rows = invoices.filter(
     (i) => i.partyName === selectedParty && i.status !== 'ابطال‌شده'
   );
@@ -185,24 +200,37 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
   const sumOpen = rows.reduce((s, r) => s + r.creditAmount, 0);
 
   return (
-    <div
+    <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="صورتحساب تجمیعی طرف‌حساب"
       onClick={onClose}
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
     >
-      <div
+      <motion.div
         onClick={(e) => e.stopPropagation()}
+        initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">
             صورتحساب تجمیعی مشتری / تامین‌کننده
           </h2>
-          <button type="button" onClick={onClose} className="p-1 cursor-pointer">
+          <motion.button
+            type="button"
+            onClick={onClose}
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+            className="p-1 cursor-pointer"
+          >
             <Icon name="close" className="" />
-          </button>
+          </motion.button>
         </div>
         <select
           value={selectedParty}
@@ -246,8 +274,8 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
             </div>
           ))}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -269,26 +297,41 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
   setRightId,
   currencyUnit,
   onClose,
-}) => (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
-    role="dialog"
-    aria-modal="true"
-    aria-label="مقایسه دو فاکتور کنار هم"
-    onClick={onClose}
-  >
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+}) => {
+  const motionAllowed = useMotionAllowed();
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="مقایسه دو فاکتور کنار هم"
+      onClick={onClose}
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
     >
-      <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-        <h2 className="font-title text-[15px] font-bold">
-          مقایسه تطبیقی ۲ فاکتور در نمای Split
-        </h2>
-        <button type="button" onClick={onClose} className="p-1 cursor-pointer">
-          <Icon name="close" className="" />
-        </button>
-      </div>
+      <motion.div
+        onClick={(e) => e.stopPropagation()}
+        initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+        transition={BH_SPRING_SOFT}
+        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <h2 className="font-title text-[15px] font-bold">
+            مقایسه تطبیقی ۲ فاکتور در نمای Split
+          </h2>
+          <motion.button
+            type="button"
+            onClick={onClose}
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+            className="p-1 cursor-pointer"
+          >
+            <Icon name="close" className="" />
+          </motion.button>
+        </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {[
           { id: leftId, setId: setLeftId },
@@ -340,6 +383,7 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
           );
         })}
       </div>
-    </div>
-  </div>
-);
+      </motion.div>
+    </motion.div>
+  );
+};

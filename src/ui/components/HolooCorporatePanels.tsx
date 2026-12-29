@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import {
   formatMoney,
   getTodayShamsi,
@@ -268,6 +270,7 @@ export const EndorseChequeModal: React.FC<{
   const [partialAmount, setPartialAmount] = useState<number>(0);
   const [linkedInvoiceNumber, setLinkedInvoiceNumber] = useState('');
   const [err, setErr] = useState('');
+  const motionAllowed = useMotionAllowed();
 
   const availableAmount = cheque ? Math.max(0, Math.round(cheque.remainingAmount ?? cheque.amount)) : 0;
 
@@ -293,10 +296,9 @@ export const EndorseChequeModal: React.FC<{
     [invoices]
   );
 
-  if (!cheque) return null;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!cheque) return;
     if (!recipient.trim()) {
       setErr('لطفاً نام تأمین‌کننده یا شخص ثالث گیرنده چک را وارد کنید.');
       return;
@@ -329,24 +331,41 @@ export const EndorseChequeModal: React.FC<{
   };
 
   const dialog = (
-    <div
-      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label="خرج کردن چک به شخص ثالث"
-      onClick={onClose}
-    >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 flex flex-col gap-3 text-[12px]"
-      >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <h3 className="font-title text-[14.5px] font-bold">خرج کردن چک به شخص ثالث</h3>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
-            <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
-        </div>
+    <AnimatePresence>
+      {cheque && (
+        <motion.div
+          key="endorse-cheque-backdrop"
+          className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="خرج کردن چک به شخص ثالث"
+          onClick={onClose}
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
+        >
+          <motion.form
+            onSubmit={handleSubmit}
+            onClick={(e) => e.stopPropagation()}
+            initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+            transition={BH_SPRING_SOFT}
+            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 flex flex-col gap-3 text-[12px]"
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <h3 className="font-title text-[14.5px] font-bold">خرج کردن چک به شخص ثالث</h3>
+              <motion.button
+                type="button"
+                onClick={onClose}
+                aria-label="بستن"
+                whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+                className="cursor-pointer shrink-0"
+              >
+                <Icon name="close" className="w-[18px] h-[18px]" />
+              </motion.button>
+            </div>
 
         <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] space-y-0.5">
           <div>شماره چک: <strong className="font-mono">{cheque.chequeNumber}</strong> ({cheque.bank})</div>
@@ -430,15 +449,27 @@ export const EndorseChequeModal: React.FC<{
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg border border-light-outline-variant font-semibold cursor-pointer">
+          <motion.button
+            type="button"
+            onClick={onClose}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+            className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg border border-light-outline-variant font-semibold cursor-pointer"
+          >
             انصراف
-          </button>
-          <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer">
+          </motion.button>
+          <motion.button
+            type="submit"
+            whileHover={motionAllowed ? { y: -1 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+            className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer"
+          >
             تأیید خرج‌کرد و ثبت سند
-          </button>
+          </motion.button>
         </div>
-      </form>
-    </div>
+          </motion.form>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 
   return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
@@ -454,14 +485,16 @@ export const PartyStatementModal: React.FC<{
   journals?: JournalEntry[];
   currencyUnit: CurrencyUnit;
   companyName?: string;
+  accountMapping?: AutoAccountMapping;
   onClose: () => void;
   onNotify?: (msg: string) => void;
-}> = ({ party, invoices, journals = [], currencyUnit, companyName = 'بیلیون حساب', onClose, onNotify }) => {
+}> = ({ party, invoices, journals = [], currencyUnit, companyName = 'بیلیون حساب', accountMapping, onClose, onNotify }) => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [recipientPhone, setRecipientPhone] = useState(party?.phone ?? '');
   const [busyAction, setBusyAction] = useState<'image' | 'pdf-share' | 'pdf-download' | null>(null);
   const offscreenSheetRef = useRef<HTMLDivElement>(null);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     setRecipientPhone(party?.phone ?? '');
@@ -470,10 +503,14 @@ export const PartyStatementModal: React.FC<{
 
   const statement = useMemo(() => {
     if (!party) return null;
-    return buildPartyStatement({ party, invoices, journals, fromDate, toDate });
-  }, [party, invoices, journals, fromDate, toDate]);
+    return buildPartyStatement({ party, invoices, journals, fromDate, toDate, accountMapping });
+  }, [party, invoices, journals, fromDate, toDate, accountMapping]);
 
-  if (!party || !statement) return null;
+  if (!party || !statement) {
+    return typeof document !== 'undefined'
+      ? createPortal(<AnimatePresence />, document.body)
+      : null;
+  }
 
   const closingStatusLabel =
     statement.closingBalance === 0
@@ -553,12 +590,17 @@ export const PartyStatementModal: React.FC<{
   };
 
   const dialog = (
-    <div
+    <motion.div
+      key={`party-statement-backdrop-${party.id}`}
       className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
       role="dialog"
       aria-modal="true"
       aria-label="صورت‌حساب ریز گردش طرف حساب"
       onClick={onClose}
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
     >
       {/* Crisp white A4 statement sheet for sharp PNG/PDF capture regardless of active theme */}
       <div
@@ -791,10 +833,12 @@ export const PartyStatementModal: React.FC<{
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 
-  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
+  return typeof document !== 'undefined'
+    ? createPortal(<AnimatePresence>{dialog}</AnimatePresence>, document.body)
+    : dialog;
 };
 
 /* ============================================================================
@@ -862,21 +906,31 @@ export const OpeningBalanceWizardModal: React.FC<{
 
   const previewJournal = previewResult.journal;
   const activeError = errorMsg || previewResult.error;
-
-  if (!open) return null;
+  const motionAllowed = useMotionAllowed();
 
   const dialog = (
-    <div
-      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label="ویزارد ثبت سند مانده اول دوره"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl bh-dialog-shell"
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="opening-balance-wizard-backdrop"
+          className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ویزارد ثبت سند مانده اول دوره"
+          onClick={onClose}
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
+        >
+          <motion.div
+            onClick={(e) => e.stopPropagation()}
+            initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+            transition={BH_SPRING_SOFT}
+            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl bh-dialog-shell"
+          >
         <div className="bh-dialog-header p-4 border-b border-light-outline-variant flex items-center justify-between">
           <div>
             <h3 className="font-title text-[15px] font-bold">ویزارد یکپارچه مانده اول دوره (سند افتتاحیه)</h3>
@@ -981,8 +1035,10 @@ export const OpeningBalanceWizardModal: React.FC<{
             </button>
           </div>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 
   return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
@@ -1006,6 +1062,7 @@ export const ChequeAverageMaturityModal: React.FC<{
   const [newLabel, setNewLabel] = useState('');
   const [newDate, setNewDate] = useState(() => getTodayShamsi());
   const [newAmt, setNewAmt] = useState('');
+  const motionAllowed = useMotionAllowed();
 
   const candidateCheques = useMemo(() => {
     return cheques.filter((c) => {
@@ -1052,8 +1109,6 @@ export const ChequeAverageMaturityModal: React.FC<{
     });
   }, [candidateCheques, selectedIds, manualRows, baseDate, monthlyRate]);
 
-  if (!open) return null;
-
   const toggleId = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -1069,17 +1124,28 @@ export const ChequeAverageMaturityModal: React.FC<{
   };
 
   const dialog = (
-    <div
-      className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label="ماشین‌حساب رأس‌گیری چک و فاکتور"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 max-h-[90dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="cheque-avg-maturity-backdrop"
+          className="fixed inset-0 z-[95] bh-dialog-child flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ماشین‌حساب رأس‌گیری چک و فاکتور"
+          onClick={onClose}
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
+        >
+          <motion.div
+            onClick={(e) => e.stopPropagation()}
+            initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+            transition={BH_SPRING_SOFT}
+            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 max-h-[90dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+          >
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
           <div>
             <h2 className="font-title text-[15px] font-bold">رأس‌گیری چک‌ها و فاکتورها (میانگین وزنی سررسید)</h2>
@@ -1263,8 +1329,10 @@ export const ChequeAverageMaturityModal: React.FC<{
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 
   return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;

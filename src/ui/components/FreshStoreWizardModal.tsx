@@ -9,8 +9,10 @@ import type {
   PartyRecord,
   WorkspaceMode,
 } from '../../core/domain/types';
+import { motion } from 'motion/react';
 import { Icon } from './Icon';
 import { AmountInput, BottomSheetGrabHandle, handleFormEnterKeyDown } from './UiPrimitives';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface FreshStoreWizardModalProps {
   open: boolean;
@@ -44,6 +46,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
   const [keepInventory, setKeepInventory] = useState(false);
   const [keepParties, setKeepParties] = useState(false);
   const [confirmedClean, setConfirmedClean] = useState(false);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (!open) return;
@@ -111,14 +114,22 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/65 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ویزارد شروع تمیز دفتر واقعی"
       onClick={isMandatory ? undefined : onClose}
     >
-      <form
+      <motion.form
+        initial={motionAllowed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.97 } : undefined}
+        transition={BH_SPRING_SOFT}
         data-enter-nav="true"
         onKeyDown={(e) => handleFormEnterKeyDown(e)}
         onSubmit={handleSubmit}
@@ -144,14 +155,15 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
             </p>
           </div>
           {!isMandatory && (
-            <button
+            <motion.button
               type="button"
+              whileTap={motionAllowed ? { scale: 0.9 } : undefined}
               onClick={onClose}
               aria-label="بستن ویزارد شروع مغازه"
               className="min-h-[40px] min-w-[40px] md:min-h-[32px] md:min-w-[32px] flex items-center justify-center rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer"
             >
               <Icon name="close" className="w-[18px] h-[18px]" />
-            </button>
+            </motion.button>
           )}
         </div>
 
@@ -187,20 +199,28 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
                 { id: 'IRT', label: 'تومان (پیشنهادی مغازه)' },
                 { id: 'IRR', label: 'ریال رسمی' },
               ] as { id: CurrencyUnit; label: string }[]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setSelectedCurrency(opt.id)}
-                className={`min-h-[36px] md:min-h-[30px] px-3 rounded-lg text-[11.5px] font-bold cursor-pointer whitespace-nowrap ${
-                  selectedCurrency === opt.id
-                    ? 'bg-white dark:bg-dark-surface-container-lowest text-light-primary dark:text-dark-primary shadow-sm'
-                    : 'text-light-on-surface-variant'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            ).map((opt) => {
+              const active = selectedCurrency === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedCurrency(opt.id)}
+                  className={`relative min-h-[36px] md:min-h-[30px] px-3 rounded-lg text-[11.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                    active ? 'text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId={motionAllowed ? 'fresh-store-currency-pill' : undefined}
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-dark-surface-container-lowest shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -310,36 +330,43 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
           {isMandatory && onActivateDemoMode ? (
-            <button
+            <motion.button
               type="button"
+              whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={onActivateDemoMode}
               className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl border border-amber-500/40 bg-amber-500/12 text-amber-900 dark:text-amber-200 font-bold cursor-pointer whitespace-nowrap hover:bg-amber-500/20"
             >
               ورود به حالت آزمایشی (داده‌های نمونه)
-            </button>
+            </motion.button>
           ) : (
             <span />
           )}
           <div className="flex items-center gap-2 ms-auto">
             {!isMandatory && (
-              <button
+              <motion.button
                 type="button"
+                whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onClose}
                 className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl border border-light-outline-variant font-semibold cursor-pointer whitespace-nowrap"
               >
                 انصراف
-              </button>
+              </motion.button>
             )}
-            <button
+            <motion.button
               type="submit"
               disabled={!confirmedClean}
+              whileHover={motionAllowed && confirmedClean ? { scale: 1.015 } : undefined}
+              whileTap={motionAllowed && confirmedClean ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               className="min-h-[44px] md:min-h-[36px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
             >
               {isMandatory ? 'شروع دفتر واقعی (تمیز و خالی)' : 'شروع دفتر واقعی مغازه'}
-            </button>
+            </motion.button>
           </div>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import {
   countCollectionRecords,
   getCloudCollectionLabel,
@@ -6,6 +7,7 @@ import {
 } from '../../core/services/cloudSyncService';
 import { toPersianDigits } from '../../core/domain/accountingData';
 import { Icon } from './Icon';
+import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface CloudConflictModalProps {
   conflicts: CloudSyncConflict[];
@@ -38,18 +40,29 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
   onResolveAll,
   onClose,
 }) => {
+  const motionAllowed = useMotionAllowed();
   if (conflicts.length === 0) return null;
 
   const isAllBusy = busyKey === '__all__';
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="حل تعارض نسخه‌های همگام‌سازی"
     >
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-amber-500/40 shadow-2xl overflow-hidden text-[12px]">
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, scale: 0.95, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
+        className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-amber-500/40 shadow-2xl overflow-hidden text-[12px]"
+      >
         <div className="flex items-start justify-between gap-3 p-4 border-b border-light-outline-variant dark:border-dark-outline-variant bg-amber-500/10">
           <div className="flex items-start gap-2.5 min-w-0">
             <Icon name="sync_problem" className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -162,7 +175,7 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { BH_SPRING, BH_TRANSITION_VIEW, useMotionAllowed } from '../components/MotionPrimitives';
 import type {
   CurrencyRate,
   CurrencyUnit,
@@ -112,6 +114,7 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
   onUpdateAsset,
   getNextDocNumber,
 }) => {
+  const motionAllowed = useMotionAllowed();
   const [activeSubTab, setActiveSubTab] = useState<SuiteTabId>('contracting');
 
   const sharedProps = {
@@ -153,38 +156,57 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
           {SUITE_TABS.map((t) => {
             const active = activeSubTab === t.id;
             return (
-              <button
+              <motion.button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveSubTab(t.id)}
-                className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                className={`relative inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bh-btn-primary'
                     : 'bh-btn-secondary'
                 }`}
               >
+                {active && (
+                  <motion.span
+                    layoutId={motionAllowed ? 'enterprise-suite-tab-ring' : undefined}
+                    transition={BH_SPRING}
+                    className="absolute inset-0 rounded-xl ring-2 ring-light-primary/35 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
                 <Icon name={t.icon} className="w-4 h-4 shrink-0" />
                 <span>{t.label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>
       </article>
 
-      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento">
-        {activeSubTab === 'contracting' && <ContractingPanel {...sharedProps} />}
-        {activeSubTab === 'sales_cartable' && <SalesOrdersAndCartablePanel {...sharedProps} />}
-        {activeSubTab === 'consignment' && <ConsignmentPanel {...sharedProps} />}
-        {activeSubTab === 'catalog_depth' && <CatalogDepthPanel {...sharedProps} />}
-        {activeSubTab === 'stocktaking' && <StocktakingAndSerialsPanel {...sharedProps} />}
-        {activeSubTab === 'production_wip' && <ProductionDepthPanel {...sharedProps} />}
-        {activeSubTab === 'centers_tree' && <MultiLevelCentersPanel {...sharedProps} />}
-        {activeSubTab === 'asset_lifecycle' && <AssetLifecyclePanel {...sharedProps} />}
-        {activeSubTab === 'promissory_templates' && <PromissoryAndChequeTemplatesPanel {...sharedProps} />}
-        {activeSubTab === 'payroll_paya' && <PayrollPayaPanel {...sharedProps} />}
-        {activeSubTab === 'sms_gateway' && <RealSmsGatewayPanel {...sharedProps} />}
-        {activeSubTab === 'hardware_bank' && <HardwareAndBankPresetsPanel {...sharedProps} />}
-        {activeSubTab === 'fx_balance' && <MultiCurrencyBalancePanel {...sharedProps} />}
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeSubTab}
+            initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+            transition={BH_TRANSITION_VIEW}
+          >
+            {activeSubTab === 'contracting' && <ContractingPanel {...sharedProps} />}
+            {activeSubTab === 'sales_cartable' && <SalesOrdersAndCartablePanel {...sharedProps} />}
+            {activeSubTab === 'consignment' && <ConsignmentPanel {...sharedProps} />}
+            {activeSubTab === 'catalog_depth' && <CatalogDepthPanel {...sharedProps} />}
+            {activeSubTab === 'stocktaking' && <StocktakingAndSerialsPanel {...sharedProps} />}
+            {activeSubTab === 'production_wip' && <ProductionDepthPanel {...sharedProps} />}
+            {activeSubTab === 'centers_tree' && <MultiLevelCentersPanel {...sharedProps} />}
+            {activeSubTab === 'asset_lifecycle' && <AssetLifecyclePanel {...sharedProps} />}
+            {activeSubTab === 'promissory_templates' && <PromissoryAndChequeTemplatesPanel {...sharedProps} />}
+            {activeSubTab === 'payroll_paya' && <PayrollPayaPanel {...sharedProps} />}
+            {activeSubTab === 'sms_gateway' && <RealSmsGatewayPanel {...sharedProps} />}
+            {activeSubTab === 'hardware_bank' && <HardwareAndBankPresetsPanel {...sharedProps} />}
+            {activeSubTab === 'fx_balance' && <MultiCurrencyBalancePanel {...sharedProps} />}
+          </motion.div>
+        </AnimatePresence>
       </article>
     </div>
   );

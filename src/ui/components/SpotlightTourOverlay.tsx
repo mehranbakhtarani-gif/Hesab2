@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import { toPersianDigits } from '../../core/domain/accountingData';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 export interface SpotlightStep {
   targets: string[];
@@ -55,6 +57,7 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
     top: 84,
     left: 16,
   });
+  const motionAllowed = useMotionAllowed();
 
   const step = DEFAULT_STEPS[stepIdx];
 
@@ -119,108 +122,151 @@ export const SpotlightTourOverlay: React.FC<SpotlightTourOverlayProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   const isLast = stepIdx === DEFAULT_STEPS.length - 1;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="راهنمای نقطه‌ای امکانات جدید"
-      className="no-print bh-spotlight-overlay fixed inset-0 z-[130]"
-    >
-      {/* Clickable backdrop: dimmed when no visible target, transparent above ring's shadow when target exists */}
-      <div
-        className={`absolute inset-0 ${rect ? 'bg-transparent' : 'bg-slate-950/60 backdrop-blur-[2px]'}`}
-        onClick={onClose}
-      />
-
-      {/* Highlight cutout ring */}
-      {rect && (
-        <div
-          aria-hidden="true"
-          className="fixed rounded-2xl pointer-events-none bh-spotlight-ring transition-all duration-300"
-          style={{
-            top: Math.max(4, rect.top - 6),
-            left: Math.max(4, rect.left - 6),
-            width: Math.min(rect.width + 12, window.innerWidth - 8),
-            height: rect.height + 12,
-          }}
-        />
-      )}
-
-      {/* Floating Info Card */}
-      <div
-        ref={cardRef}
-        onClick={(e) => e.stopPropagation()}
-        className="fixed w-[312px] max-w-[calc(100vw-24px)] rounded-2xl border border-light-primary/45 dark:border-dark-primary/45 bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 shadow-2xl bh-dialog-pop space-y-2.5 z-[2]"
-        style={{
-          top: `${Math.round(cardPos.top)}px`,
-          left: `${Math.round(cardPos.left)}px`,
-        }}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-lg bg-light-primary/15 text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
-              <Icon name="auto_awesome" className="w-[16px] h-[16px]" aria-hidden="true" />
-            </span>
-            <h3 className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
-              {step.title}
-            </h3>
-          </div>
-          <button
-            type="button"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="spotlight-overlay"
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
+          role="dialog"
+          aria-modal="true"
+          aria-label="راهنمای نقطه‌ای امکانات جدید"
+          className="no-print bh-spotlight-overlay fixed inset-0 z-[130]"
+        >
+          {/* Clickable backdrop: dimmed when no visible target, transparent above ring's shadow when target exists */}
+          <div
+            className={`absolute inset-0 ${rect ? 'bg-transparent' : 'bg-slate-950/60 backdrop-blur-[2px]'}`}
             onClick={onClose}
-            aria-label="بستن راهنما"
-            className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high cursor-pointer shrink-0"
+          />
+
+          {/* Highlight cutout ring */}
+          {rect && (
+            <motion.div
+              aria-hidden="true"
+              animate={
+                motionAllowed
+                  ? {
+                      top: Math.max(4, rect.top - 6),
+                      left: Math.max(4, rect.left - 6),
+                      width: Math.min(rect.width + 12, window.innerWidth - 8),
+                      height: rect.height + 12,
+                    }
+                  : undefined
+              }
+              transition={BH_SPRING}
+              className="fixed rounded-2xl pointer-events-none bh-spotlight-ring"
+              style={
+                !motionAllowed
+                  ? {
+                      top: Math.max(4, rect.top - 6),
+                      left: Math.max(4, rect.left - 6),
+                      width: Math.min(rect.width + 12, window.innerWidth - 8),
+                      height: rect.height + 12,
+                    }
+                  : undefined
+              }
+            />
+          )}
+
+          {/* Floating Info Card */}
+          <motion.div
+            ref={cardRef}
+            onClick={(e) => e.stopPropagation()}
+            initial={motionAllowed ? { opacity: 0, scale: 0.94, y: 10 } : false}
+            animate={
+              motionAllowed
+                ? {
+                    opacity: 1,
+                    scale: 1,
+                    y: 0,
+                    top: Math.round(cardPos.top),
+                    left: Math.round(cardPos.left),
+                  }
+                : { opacity: 1 }
+            }
+            exit={motionAllowed ? { opacity: 0, scale: 0.95 } : undefined}
+            transition={BH_SPRING_SOFT}
+            className="fixed w-[312px] max-w-[calc(100vw-24px)] rounded-2xl border border-light-primary/45 dark:border-dark-primary/45 bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 shadow-2xl space-y-2.5 z-[2]"
+            style={
+              !motionAllowed
+                ? {
+                    top: `${Math.round(cardPos.top)}px`,
+                    left: `${Math.round(cardPos.left)}px`,
+                  }
+                : undefined
+            }
           >
-            <Icon name="close" className="w-[15px] h-[15px]" aria-hidden="true" />
-          </button>
-        </div>
-
-        <p className="text-[11.5px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {step.desc}
-        </p>
-
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-1.5">
-            {DEFAULT_STEPS.map((_, i) => (
-              <span
-                key={i}
-                className={`h-1.5 rounded-full transition-all ${
-                  i === stepIdx ? 'w-4 bg-light-primary' : 'w-1.5 bg-light-outline-variant dark:bg-dark-outline-variant'
-                }`}
-              />
-            ))}
-            <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant ms-1 tabular-nums">
-              {toPersianDigits(stepIdx + 1)} / {toPersianDigits(DEFAULT_STEPS.length)}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {stepIdx > 0 && (
-              <button
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-lg bg-light-primary/15 text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
+                  <Icon name="auto_awesome" className="w-[16px] h-[16px]" aria-hidden="true" />
+                </span>
+                <h3 className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
+                  {step.title}
+                </h3>
+              </div>
+              <motion.button
                 type="button"
-                onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-                className="px-2.5 h-8 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+                whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+                onClick={onClose}
+                aria-label="بستن راهنما"
+                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high cursor-pointer shrink-0"
               >
-                قبلی
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (isLast) onClose();
-                else setStepIdx((i) => i + 1);
-              }}
-              className="px-3 h-8 rounded-lg bg-light-primary text-white text-[11px] font-bold cursor-pointer hover:opacity-95"
-            >
-              {isLast ? 'متوجه شدم' : 'بعدی'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+                <Icon name="close" className="w-[15px] h-[15px]" aria-hidden="true" />
+              </motion.button>
+            </div>
+
+            <p className="text-[11.5px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {step.desc}
+            </p>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-1.5">
+                {DEFAULT_STEPS.map((_, i) => (
+                  <span
+                    key={i}
+                    className={`h-1.5 rounded-full transition-all ${
+                      i === stepIdx ? 'w-4 bg-light-primary' : 'w-1.5 bg-light-outline-variant dark:bg-dark-outline-variant'
+                    }`}
+                  />
+                ))}
+                <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant ms-1 tabular-nums">
+                  {toPersianDigits(stepIdx + 1)} / {toPersianDigits(DEFAULT_STEPS.length)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {stepIdx > 0 && (
+                  <motion.button
+                    type="button"
+                    whileTap={motionAllowed ? { scale: 0.95 } : undefined}
+                    onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                    className="px-2.5 h-8 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+                  >
+                    قبلی
+                  </motion.button>
+                )}
+                <motion.button
+                  type="button"
+                  whileTap={motionAllowed ? { scale: 0.95 } : undefined}
+                  onClick={() => {
+                    if (isLast) onClose();
+                    else setStepIdx((i) => i + 1);
+                  }}
+                  className="px-3 h-8 rounded-lg bg-light-primary text-white text-[11px] font-bold cursor-pointer hover:opacity-95"
+                >
+                  {isLast ? 'متوجه شدم' : 'بعدی'}
+                </motion.button>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -233,6 +279,7 @@ const CHORD_HINTS = [
 
 export const KeyboardChordHintBar: React.FC = () => {
   const [visible, setVisible] = useState(false);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     let holdTimer: number | null = null;
@@ -262,24 +309,31 @@ export const KeyboardChordHintBar: React.FC = () => {
     };
   }, []);
 
-  if (!visible) return null;
-
   return (
-    <div
-      aria-hidden="true"
-      className="no-print hidden lg:flex fixed bottom-5 left-1/2 -translate-x-1/2 z-[96] items-center gap-3 px-4 py-2 rounded-2xl border border-white/15 bg-slate-900/92 text-white shadow-2xl backdrop-blur-md bh-float-bar-in text-[11px]"
-    >
-      {CHORD_HINTS.map((h) => (
-        <div key={h.keys} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <kbd
-            dir="ltr"
-            className="px-1.5 py-0.5 rounded-md bg-white/15 border border-white/20 font-mono text-[10px] font-bold"
-          >
-            {h.keys}
-          </kbd>
-          <span className="text-slate-200">{h.label}</span>
-        </div>
-      ))}
-    </div>
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          key="chord-hint-bar"
+          aria-hidden="true"
+          initial={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : false}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={motionAllowed ? { opacity: 0, y: 10, scale: 0.96 } : undefined}
+          transition={BH_SPRING}
+          className="no-print hidden lg:flex fixed bottom-5 left-1/2 -translate-x-1/2 z-[96] items-center gap-3 px-4 py-2 rounded-2xl border border-white/15 bg-slate-900/92 text-white shadow-2xl backdrop-blur-md text-[11px]"
+        >
+          {CHORD_HINTS.map((h) => (
+            <div key={h.keys} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <kbd
+                dir="ltr"
+                className="px-1.5 py-0.5 rounded-md bg-white/15 border border-white/20 font-mono text-[10px] font-bold"
+              >
+                {h.keys}
+              </kbd>
+              <span className="text-slate-200">{h.label}</span>
+            </div>
+          ))}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

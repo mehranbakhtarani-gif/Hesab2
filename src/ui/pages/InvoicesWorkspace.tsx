@@ -1,5 +1,7 @@
 import { Icon } from '../components/Icon';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from '../components/MotionPrimitives';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
 import { authFetch } from '../../lib/firebase';
 import {
@@ -178,6 +180,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   productImages = {},
   serialLots = [],
 }) => {
+  const motionAllowed = useMotionAllowed();
   const [filterType, setFilterType] = useState<'all' | InvoiceType>('all');
   const [statusFilter, setStatusFilter] = useState<string>('همه');
   const [searchScope, setSearchScope] = useState<'all' | 'partyName' | 'invoiceNumber'>('all');
@@ -1932,12 +1935,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       )}
 
       {/* New Invoice Composer Modal */}
+      <AnimatePresence>
       {composerOpen && (
-        <div
+        <motion.div
+          key="invoice-composer-backdrop"
           className={`fixed inset-0 z-50 flex items-center justify-center ${composerZenMode ? 'p-0' : 'p-4'} bg-slate-950/55 backdrop-blur-sm`}
           role="dialog"
           aria-modal="true"
           aria-label="صدور فاکتور جدید"
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
           onClick={() => {
             const hasDraftItems = draftLines.some((l) => l.productName.trim().length > 0);
             if ((newPartyName.trim() || hasDraftItems) && !confirmDiscardComposer) {
@@ -1948,7 +1957,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             }
           }}
         >
-          <form
+          <motion.form
+            initial={motionAllowed ? { opacity: 0, scale: 0.97, y: 14 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 10 } : undefined}
+            transition={BH_SPRING_SOFT}
             onSubmit={handleCreateInvoice}
             onKeyDown={(e) => {
               if ((e.altKey || e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -2911,13 +2924,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 ثبت و صدور فاکتور
               </button>
             </div>
-          </form>
-        </div>
+          </motion.form>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Mixed Settlement (F9) Modal */}
+      <AnimatePresence>
       {mixedSettleTarget && (
         <InvoiceMixedSettleModal
+          key="invoice-mixed-settle-modal"
           target={mixedSettleTarget}
           currencyUnit={currencyUnit}
           mixCash={mixCash}
@@ -2943,10 +2959,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           }}
         />
       )}
+      </AnimatePresence>
 
       {/* Consolidated Statement Modal */}
+      <AnimatePresence>
       {consolidatedOpen && (
         <InvoiceConsolidatedStatementModal
+          key="invoice-consolidated-statement-modal"
           parties={parties}
           invoices={invoices}
           selectedParty={consolidatedParty}
@@ -2955,10 +2974,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           onClose={() => setConsolidatedOpen(false)}
         />
       )}
+      </AnimatePresence>
 
       {/* Split Compare Two Invoices Modal */}
+      <AnimatePresence>
       {compareModalOpen && (
         <InvoiceCompareModal
+          key="invoice-compare-modal"
           invoices={invoices}
           leftId={compareLeftId}
           rightId={compareRightId}
@@ -2968,6 +2990,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           onClose={() => setCompareModalOpen(false)}
         />
       )}
+      </AnimatePresence>
       <QuickPeekCard
         open={Boolean(quickPeekInv)}
         title={quickPeekInv ? `فاکتور ${quickPeekInv.invoiceNumber}` : ''}

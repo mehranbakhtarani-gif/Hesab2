@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
-import { triggerHaptic } from './MotionPrimitives';
+import { BH_SPRING, BH_TRANSITION_FAST, triggerHaptic, useMotionAllowed } from './MotionPrimitives';
 
 interface SmartFloatingDockProps {
   onQuickInvoice: () => void;
@@ -22,6 +23,7 @@ export const SmartFloatingDock: React.FC<SmartFloatingDockProps> = ({
   onOpenCustomizeStudio,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const allowed = useMotionAllowed();
 
   const actions = [
     {
@@ -88,54 +90,83 @@ export const SmartFloatingDock: React.FC<SmartFloatingDockProps> = ({
       role="region"
       aria-label="داک ابزار سریع دسکتاپ"
     >
-      <div
-        className={`flex items-center gap-1 p-1.5 rounded-[22px] border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-xl shadow-xl transition-all duration-300 ${
+      <motion.div
+        layout={allowed}
+        transition={allowed ? BH_SPRING : { duration: 0 }}
+        className={`flex items-center gap-1 p-1.5 rounded-[22px] border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-xl shadow-xl ${
           expanded ? 'bh-floating-dock-open' : ''
         }`}
       >
-        <button
+        <motion.button
           type="button"
+          whileHover={allowed ? { y: -1 } : undefined}
+          whileTap={allowed ? { scale: 0.95 } : undefined}
+          transition={BH_TRANSITION_FAST}
           onClick={() => {
             triggerHaptic('light');
             setExpanded((v) => !v);
           }}
           aria-expanded={expanded}
           title={expanded ? 'بستن داک ابزار سریع' : 'باز کردن داک ابزار سریع'}
-          className={`h-9 rounded-[16px] px-2.5 inline-flex items-center gap-1.5 text-[11.5px] font-bold cursor-pointer transition-all active:scale-95 ${
+          className={`h-9 rounded-[16px] px-2.5 inline-flex items-center gap-1.5 text-[11.5px] font-bold cursor-pointer transition-colors ${
             expanded
               ? 'bg-light-primary text-white shadow-sm'
               : 'bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/50'
           }`}
         >
-          <Icon
-            name={expanded ? 'close' : 'bolt'}
-            className="w-4 h-4 shrink-0"
-            aria-hidden="true"
-          />
+          <motion.span
+            animate={{ rotate: expanded ? 90 : 0 }}
+            transition={BH_TRANSITION_FAST}
+            className="inline-flex items-center"
+          >
+            <Icon
+              name={expanded ? 'close' : 'bolt'}
+              className="w-4 h-4 shrink-0"
+              aria-hidden="true"
+            />
+          </motion.span>
           <span>{expanded ? 'بستن' : 'ابزار سریع'}</span>
-        </button>
+        </motion.button>
 
-        {expanded && (
-          <div className="flex items-center gap-1 ps-1 pe-0.5 bh-dock-items-enter">
-            {actions.map((act) => (
-              <button
-                key={act.id}
-                type="button"
-                title={act.title}
-                onClick={() => {
-                  triggerHaptic('light');
-                  act.onClick();
-                  setExpanded(false);
-                }}
-                className="h-9 px-2.5 rounded-[16px] inline-flex items-center gap-1.5 text-[11px] font-semibold bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high border border-transparent hover:border-light-outline-variant/80 text-light-on-surface dark:text-dark-on-surface transition-all cursor-pointer active:scale-95 whitespace-nowrap"
-              >
-                <Icon name={act.icon} className={`w-3.5 h-3.5 shrink-0 ${act.tone}`} aria-hidden="true" />
-                <span>{act.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+        <AnimatePresence initial={false}>
+          {expanded && (
+            <motion.div
+              key="dock-items"
+              initial={allowed ? { opacity: 0, x: -10 } : false}
+              animate={{ opacity: 1, x: 0 }}
+              exit={allowed ? { opacity: 0, x: -8 } : undefined}
+              transition={allowed ? BH_SPRING : { duration: 0 }}
+              className="flex items-center gap-1 ps-1 pe-0.5"
+            >
+              {actions.map((act, idx) => (
+                <motion.button
+                  key={act.id}
+                  type="button"
+                  title={act.title}
+                  initial={allowed ? { opacity: 0, scale: 0.9 } : false}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={
+                    allowed
+                      ? { ...BH_SPRING, delay: Math.min(idx * 0.025, 0.14) }
+                      : { duration: 0 }
+                  }
+                  whileHover={allowed ? { y: -1.5, scale: 1.03 } : undefined}
+                  whileTap={allowed ? { scale: 0.94 } : undefined}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    act.onClick();
+                    setExpanded(false);
+                  }}
+                  className="h-9 px-2.5 rounded-[16px] inline-flex items-center gap-1.5 text-[11px] font-semibold bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high border border-transparent hover:border-light-outline-variant/80 text-light-on-surface dark:text-dark-on-surface transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Icon name={act.icon} className={`w-3.5 h-3.5 shrink-0 ${act.tone}`} aria-hidden="true" />
+                  <span>{act.label}</span>
+                </motion.button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
     </div>
   );
 };

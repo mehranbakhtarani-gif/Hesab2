@@ -1,5 +1,7 @@
 import { Icon } from './Icon';
 import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { ViewportPopover } from './ViewportPopover';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import type { PartySummary } from '../../core/services/enterpriseEngines';
@@ -35,8 +37,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
   const [activePartyId, setActivePartyId] = useState<string | null>(null);
   const [channel, setChannel] = useState<PartyFollowupNote['channel']>('تماس');
   const [noteText, setNoteText] = useState('');
-
-  if (!open) return null;
+  const motionAllowed = useMotionAllowed();
 
   const debtors = summaries.filter((s) => s.openReceivableIrr > 0 || s.netBalanceIrr > 0);
 
@@ -57,28 +58,45 @@ export const ReceivablesFollowupDrawer: React.FC<{
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label="پیگیری مطالبات معوق"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto text-[12px]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2.5">
-          <div>
-            <h2 className="font-title text-[15px] font-bold">میز پیگیری مطالبات و وصول اقساط</h2>
-            <p className="text-[11px] text-light-on-surface-variant">
-              {toPersianDigits(debtors.length)} طرف‌حساب دارای مانده بدهی باز
-            </p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
-            <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
-        </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="receivables-followup-backdrop"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="پیگیری مطالبات معوق"
+          onClick={onClose}
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
+        >
+          <motion.div
+            className="w-full max-w-lg h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto text-[12px]"
+            onClick={(e) => e.stopPropagation()}
+            initial={motionAllowed ? { opacity: 0, x: -28 } : false}
+            animate={{ opacity: 1, x: 0 }}
+            exit={motionAllowed ? { opacity: 0, x: -24 } : undefined}
+            transition={BH_SPRING_SOFT}
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2.5">
+              <div>
+                <h2 className="font-title text-[15px] font-bold">میز پیگیری مطالبات و وصول اقساط</h2>
+                <p className="text-[11px] text-light-on-surface-variant">
+                  {toPersianDigits(debtors.length)} طرف‌حساب دارای مانده بدهی باز
+                </p>
+              </div>
+              <motion.button
+                type="button"
+                onClick={onClose}
+                aria-label="بستن"
+                whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+                className="cursor-pointer shrink-0"
+              >
+                <Icon name="close" className="w-[18px] h-[18px]" />
+              </motion.button>
+            </div>
 
         <div className="space-y-2.5">
           {debtors.length === 0 ? (
@@ -132,49 +150,60 @@ export const ReceivablesFollowupDrawer: React.FC<{
                     </button>
                   </div>
 
-                  {isExpanded && (
-                    <div className="pt-2 border-t border-light-outline-variant/60 space-y-2">
-                      <div className="flex flex-wrap gap-1.5">
-                        <select
-                          value={channel}
-                          onChange={(e) => setChannel(e.target.value as PartyFollowupNote['channel'])}
-                          className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
-                        >
-                          <option value="تماس">تماس تلفنی</option>
-                          <option value="پیامک">پیامک</option>
-                          <option value="واتساپ">واتساپ</option>
-                          <option value="حضوری">مراجعه حضوری</option>
-                        </select>
-                        <input
-                          type="text"
-                          value={noteText}
-                          onChange={(e) => setNoteText(e.target.value)}
-                          placeholder="نتیجه مذاکره (مثلاً قول واریز تا شنبه)..."
-                          className="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => saveFollowupNote(d.party.id)}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
-                        >
-                          ثبت
-                        </button>
-                      </div>
-                      {partyNotes.map((n) => (
-                        <div key={n.id} className="text-[11px] p-1.5 rounded bg-white/70 dark:bg-dark-surface-container-low">
-                          <span className="font-bold">{n.date} ({n.channel}): </span>
-                          <span>{n.note}</span>
+                  <AnimatePresence initial={false}>
+                    {isExpanded && (
+                      <motion.div
+                        key={`followup-notes-${d.party.id}`}
+                        initial={motionAllowed ? { opacity: 0, height: 0 } : false}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={motionAllowed ? { opacity: 0, height: 0 } : undefined}
+                        transition={BH_TRANSITION_FAST}
+                        className="overflow-hidden pt-2 border-t border-light-outline-variant/60 space-y-2"
+                      >
+                        <div className="flex flex-wrap gap-1.5">
+                          <select
+                            value={channel}
+                            onChange={(e) => setChannel(e.target.value as PartyFollowupNote['channel'])}
+                            className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                          >
+                            <option value="تماس">تماس تلفنی</option>
+                            <option value="پیامک">پیامک</option>
+                            <option value="واتساپ">واتساپ</option>
+                            <option value="حضوری">مراجعه حضوری</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={noteText}
+                            onChange={(e) => setNoteText(e.target.value)}
+                            placeholder="نتیجه مذاکره (مثلاً قول واریز تا شنبه)..."
+                            className="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => saveFollowupNote(d.party.id)}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            ثبت
+                          </button>
                         </div>
-                      ))}
-                    </div>
-                  )}
+                        {partyNotes.map((n) => (
+                          <div key={n.id} className="text-[11px] p-1.5 rounded bg-white/70 dark:bg-dark-surface-container-low">
+                            <span className="font-bold">{n.date} ({n.channel}): </span>
+                            <span>{n.note}</span>
+                          </div>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -190,37 +219,53 @@ export const BrokerCommissionSettlementPanel: React.FC<{
   onClose: () => void;
 }> = ({ open, parties, invoices, currencyUnit, onSettleBroker, onClose }) => {
   const [settledMap, setSettledMap] = useState<Record<string, number>>({});
+  const motionAllowed = useMotionAllowed();
 
   const rows = useMemo(
     () => computeBrokerCommissionSettlements(parties, invoices, settledMap),
     [parties, invoices, settledMap]
   );
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label="محاسبه و تسویه پورسانت بازاریاب"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <div>
-            <h2 className="font-title text-[15px] font-bold">تسویه پورسانت بازاریاب‌ها و کارگزاران فروش</h2>
-            <p className="text-[11px] text-light-on-surface-variant">
-              محاسبه خودکار سهم پورسانت از فاکتورهای فروش قطعی و ثبت پرداخت تسویه
-            </p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
-            <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
-        </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="broker-commission-backdrop"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="محاسبه و تسویه پورسانت بازاریاب"
+          onClick={onClose}
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
+        >
+          <motion.div
+            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+            onClick={(e) => e.stopPropagation()}
+            initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+            transition={BH_SPRING_SOFT}
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <div>
+                <h2 className="font-title text-[15px] font-bold">تسویه پورسانت بازاریاب‌ها و کارگزاران فروش</h2>
+                <p className="text-[11px] text-light-on-surface-variant">
+                  محاسبه خودکار سهم پورسانت از فاکتورهای فروش قطعی و ثبت پرداخت تسویه
+                </p>
+              </div>
+              <motion.button
+                type="button"
+                onClick={onClose}
+                aria-label="بستن"
+                whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+                className="cursor-pointer shrink-0"
+              >
+                <Icon name="close" className="w-[18px] h-[18px]" />
+              </motion.button>
+            </div>
 
         {rows.length === 0 ? (
           <div className="p-6 text-center rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant">
@@ -289,8 +334,10 @@ export const BrokerCommissionSettlementPanel: React.FC<{
             </div>
           </div>
         )}
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -351,17 +398,19 @@ export const FinancialRatioBadge: React.FC<{
       >
         ؟
       </button>
-      {open && (
-        <ViewportPopover
-          preferredAlign="start"
-          closeOutsideRef={badgeRef}
-          onClose={() => setOpen(false)}
-          ariaLabel={`توضیح ${label}`}
-          className="w-60 max-w-[calc(100vw-1rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
-        >
-          {formulaHint}
-        </ViewportPopover>
-      )}
+      <AnimatePresence>
+        {open && (
+          <ViewportPopover
+            preferredAlign="start"
+            closeOutsideRef={badgeRef}
+            onClose={() => setOpen(false)}
+            ariaLabel={`توضیح ${label}`}
+            className="w-60 max-w-[calc(100vw-1rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
+          >
+            {formulaHint}
+          </ViewportPopover>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

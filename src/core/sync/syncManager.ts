@@ -217,10 +217,6 @@ class UnifiedSyncManager {
         url: boot.supabaseConfig.url || envDefaults.url,
         anonKey: boot.supabaseConfig.anonKey || envDefaults.anonKey,
       };
-      // If valid credentials exist (e.g. from build env vars) and user didn't save an explicit off toggle, reflect active status
-      if (isSupabaseConfigured(this.supabaseConfig) && !this.modes.supabaseEnabled && !boot.supabaseConfig.url) {
-        this.modes = { ...this.modes, supabaseEnabled: true };
-      }
       this.supabaseLastSyncedAt = boot.supabaseLastSyncedAt;
       this.p2pLastSyncedAt = boot.p2pLastSyncedAt;
       this.p2pLastPeerDeviceId = boot.p2pLastPeerDeviceId;
@@ -236,9 +232,10 @@ class UnifiedSyncManager {
       this.initialized = true;
       this.emit();
 
-      if (typeof window !== 'undefined') {
+      // Supabase is reserved strictly for encrypted rolling 3-version backups (never automatic live op sync).
+      if (typeof window !== 'undefined' && this.modes.supabaseEnabled) {
         window.setTimeout(() => {
-          void this.runHealthCheckAndSync({ syncIfConfigured: true });
+          void this.runHealthCheckAndSync({ syncIfConfigured: false });
         }, 80);
       }
     })();
@@ -253,7 +250,9 @@ class UnifiedSyncManager {
       this.isNavigatorOnline = true;
       this.supabaseRetryCount = 0;
       this.emit();
-      void this.runHealthCheckAndSync({ syncIfConfigured: true });
+      if (this.modes.supabaseEnabled) {
+        void this.runHealthCheckAndSync({ syncIfConfigured: false });
+      }
     });
     window.addEventListener('offline', () => {
       this.isNavigatorOnline = false;
@@ -261,8 +260,8 @@ class UnifiedSyncManager {
     });
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && this.isNavigatorOnline) {
-          void this.runHealthCheckAndSync({ syncIfConfigured: true });
+        if (document.visibilityState === 'visible' && this.isNavigatorOnline && this.modes.supabaseEnabled) {
+          void this.runHealthCheckAndSync({ syncIfConfigured: false });
         }
       });
     }
@@ -273,8 +272,8 @@ class UnifiedSyncManager {
     this.liveHeartbeatTimer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (!this.isNavigatorOnline) return;
-      if (!isSupabaseConfigured(this.supabaseConfig)) return;
-      void this.runHealthCheckAndSync({ syncIfConfigured: true });
+      if (!this.modes.supabaseEnabled || !isSupabaseConfigured(this.supabaseConfig)) return;
+      void this.runHealthCheckAndSync({ syncIfConfigured: false });
     }, 35_000);
   }
 
@@ -304,12 +303,8 @@ class UnifiedSyncManager {
         this.supabaseStatus = 'online';
         this.supabaseLastError = null;
         this.supabaseRetryCount = 0;
-        if (!this.modes.supabaseEnabled) {
-          this.modes = { ...this.modes, supabaseEnabled: true };
-          await setSyncMeta('modes', this.modes);
-        }
         this.emit();
-        if (options?.syncIfConfigured && this.supabaseConfig.autoSync && this.deviceId) {
+        if (options?.syncIfConfigured && this.modes.supabaseEnabled && this.supabaseConfig.autoSync && this.deviceId) {
           try {
             await this.syncWithSupabase();
           } catch {
@@ -639,10 +634,6 @@ class UnifiedSyncManager {
       anonKey: (patch.anonKey ?? this.supabaseConfig.anonKey).trim(),
     };
     this.supabaseLastError = null;
-    if (isSupabaseConfigured(this.supabaseConfig) && !this.modes.supabaseEnabled) {
-      this.modes = { ...this.modes, supabaseEnabled: true };
-      await setSyncMeta('modes', this.modes);
-    }
     await setSyncMeta('supabaseConfig', this.supabaseConfig);
     this.emit();
   }
@@ -747,10 +738,14 @@ class UnifiedSyncManager {
     return listSupabaseBackups({ config });
   }
 
-  async saveCloudBackup(label?: string): Promise<SaveSupabaseBackupResult> {
+  async saveCloudBackup(label?: string, passphrase?: string): Promise<SaveSupabaseBackupResult> {
     await this.init();
     const deviceId = this.requireDeviceId();
     const config = this.requireSupabaseReady();
+    const cleanPass = passphrase?.trim() ?? '';
+    if (cleanPass.length < 4) {
+      throw new Error('برای رمزگذاری AES-256 بکاپ ابری، یک رمز عبور حداقل ۴ کاراکتری وارد کنید.');
+    }
     const [records, operations] = await Promise.all([getAllSyncRecords(), getAllSyncOperations()]);
     const hlc = this.hlc ?? createHlc(deviceId);
     const backup = buildSyncBackupFile({
@@ -763,14 +758,15 @@ class UnifiedSyncManager {
       config,
       backup,
       label,
+      passphrase: cleanPass,
       maxKeep: MAX_SUPABASE_BACKUPS,
     });
   }
 
-  async restoreCloudBackup(id: string): Promise<BackupImportSummary> {
+  async restoreCloudBackup(id: string, passphrase?: string): Promise<BackupImportSummary> {
     await this.init();
     const config = this.requireSupabaseReady();
-    const backup = await fetchSupabaseBackupPayload({ config, id });
+    const backup = await fetchSupabaseBackupPayload({ config, id, passphrase });
     return this.importLocalBackupJson(JSON.stringify(backup));
   }
 

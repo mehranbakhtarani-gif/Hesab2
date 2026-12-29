@@ -108,6 +108,8 @@ import {
   subscribeQuotaExceeded,
   type VaultHydrationReport,
 } from '../core/storage/localStorage';
+
+export const MAX_LOCAL_SNAPSHOTS = 3;
 import {
   AccountNode,
   AuditLogEntry,
@@ -1949,7 +1951,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
       invoiceCount: invoices.length,
       payloadJson: JSON.stringify(snapObj),
     };
-    setSnapshots((prev) => [record, ...prev].slice(0, 12));
+    setSnapshots((prev) => [record, ...prev].slice(0, MAX_LOCAL_SNAPSHOTS));
     appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
     playAudioCue('success', audioEnabled);
     showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);

@@ -436,11 +436,14 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '10402', title: 'پیش‌پرداخت به تامین‌کنندگان و پیمانکاران', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '10403', title: 'مساعده و وام کارکنان', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '10405', title: 'مالیات بر ارزش افزوده خرید (اعتبار مالیاتی)', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد' },
+  { code: '10406', title: 'سپرده بیمه نزد کارفرما', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
+  { code: '10407', title: 'سپرده حسن انجام کار نزد کارفرما', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '105', title: 'موجودی کالا و مواد', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
   { code: '10501', title: 'موجودی کالا (انبار مرکزی FIFO)', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
   { code: '10502', title: 'کالای در راه و سفارشات وارداتی', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
   { code: '10503', title: 'موجودی مواد اولیه تولید', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
   { code: '10504', title: 'موجودی کالای ساخته‌شده', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
+  { code: '10505', title: 'موجودی کالای در جریان ساخت (WIP)', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
   { code: '106', title: 'دارایی‌های ثابت (حساب کنترلی)', level: 'kol', parentCode: '2', group: 'دارایی', normalSide: 'بد' },
   { code: '10601', title: 'بهای تمام‌شده دارایی‌های ثابت مشهود', level: 'moein', parentCode: '106', group: 'دارایی', normalSide: 'بد' },
   { code: '10602', title: 'استهلاک انباشته دارایی‌ها (واگذاری)', level: 'moein', parentCode: '106', group: 'دارایی', normalSide: 'بس' },
@@ -474,19 +477,24 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '601', title: 'فروش کالا و خدمات', level: 'kol', parentCode: '6', group: 'درآمد', normalSide: 'بس' },
   { code: '60101', title: 'درآمد فروش داخلی و صادراتی', level: 'moein', parentCode: '601', group: 'درآمد', normalSide: 'بس' },
   { code: '60102', title: 'برگشت از فروش و تخفیفات (کاهنده درآمد)', level: 'moein', parentCode: '601', group: 'درآمد', normalSide: 'بد' },
+  { code: '60103', title: 'درآمد خدمات پیمانکاری و صورت‌وضعیت‌ها', level: 'moein', parentCode: '601', group: 'درآمد', normalSide: 'بس', requiresParty: true },
   { code: '602', title: 'سایر درآمدها', level: 'kol', parentCode: '6', group: 'درآمد', normalSide: 'بس' },
+  { code: '60204', title: 'درآمد حق‌العمل‌کاری و فروش امانی', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
   { code: '60208', title: 'سود ناشی از فروش دارایی ثابت', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
   { code: '60209', title: 'مازاد و اضافی انبارگردانی', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
   { code: '60210', title: 'سود ناشی از تسعیر ارز', level: 'moein', parentCode: '602', group: 'درآمد', normalSide: 'بس' },
   { code: '7', title: 'بهای تمام‌شده و هزینه‌ها', level: 'group', group: 'هزینه', normalSide: 'بد' },
   { code: '701', title: 'بهای تمام‌شده کالای فروش‌رفته', level: 'kol', parentCode: '7', group: 'هزینه', normalSide: 'بد' },
   { code: '70101', title: 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', level: 'moein', parentCode: '701', group: 'هزینه', normalSide: 'بد' },
+  { code: '70102', title: 'بهای تمام‌شده کالای فروش‌رفته امانی', level: 'moein', parentCode: '701', group: 'هزینه', normalSide: 'بد' },
   { code: '702', title: 'هزینه‌های تولید، عمومی و بازرگانی', level: 'kol', parentCode: '7', group: 'هزینه', normalSide: 'بد' },
   { code: '70201', title: 'هزینه انرژی و برق تولید', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بد' },
   { code: '70202', title: 'هزینه تعمیر و نگهداری', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بد' },
   { code: '70203', title: 'دستمزد برون‌سپاری و حق‌العمل تولید', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بد' },
   { code: '70204', title: 'هزینه‌های گمرکی، ضایعات و کسری انبار', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بد' },
   { code: '70205', title: 'هزینه حمل و کرایه خرید و فروش', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بد' },
+  { code: '70206', title: 'هزینه حق‌العمل فروش امانی', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بد' },
+  { code: '70299', title: 'سربار جذب‌شده تولید (کاهنده هزینه)', level: 'moein', parentCode: '702', group: 'هزینه', normalSide: 'بس' },
   { code: '703', title: 'هزینه‌های حقوق و دستمزد', level: 'kol', parentCode: '7', group: 'هزینه', normalSide: 'بد' },
   { code: '70301', title: 'هزینه حقوق، مزایا و بیمه ۲۳٪ کارفرما', level: 'moein', parentCode: '703', group: 'هزینه', normalSide: 'بد' },
   { code: '704', title: 'هزینه‌های اداری، مالی و استهلاک', level: 'kol', parentCode: '7', group: 'هزینه', normalSide: 'بد' },
@@ -1447,8 +1455,9 @@ export function runEnterpriseAuditChecks(params: {
   inventory: InventoryItem[];
   cheques: ChequeItem[];
   parties: PartyRecord[];
+  accountMapping?: AutoAccountMapping;
 }): AuditControlCheck[] {
-  const { journals, invoices, inventory, cheques, parties } = params;
+  const { journals, invoices, inventory, cheques, parties, accountMapping } = params;
   const draftJournals = journals.filter((j) => j.status === 'پیش‌نویس');
   const unbalancedJournals = journals.filter((j) => {
     if (!j.lineItems || j.lineItems.length === 0) return false;
@@ -1539,33 +1548,33 @@ export function runEnterpriseAuditChecks(params: {
           : `${toPersianDigits(partyMissingPhone.length)} طرف‌حساب فاقد شماره تماس کامل است.`,
       targetTab: 'parties',
     },
-    {
-      id: 'chk-8',
-      title: 'تطبیق ارزش دفتری انبار FIFO با حساب معین ۱۰۵۰۱',
-      category: 'انبار و بهای تمام‌شده',
-      status: (() => {
-        const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
-        const invGl = liveTrial.find((r) => r.code === '10501')?.closingDebit ?? 0;
-        const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
-        return Math.abs(invGl - fifoSubledger) <= 1_000_000 ? 'pass' : 'warning';
-      })(),
-      count: (() => {
-        const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
-        const invGl = liveTrial.find((r) => r.code === '10501')?.closingDebit ?? 0;
-        const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
-        return Math.abs(invGl - fifoSubledger) <= 1_000_000 ? 0 : 1;
-      })(),
-      details: (() => {
-        const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
-        const invGl = liveTrial.find((r) => r.code === '10501')?.closingDebit ?? 0;
-        const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
-        const diff = Math.abs(invGl - fifoSubledger);
-        return diff <= 1_000_000
-          ? `ارزش کاردکس FIFO (${formatCompactRial(fifoSubledger, 'IRR')}) با معین ۱۰۵۰۱ (${formatCompactRial(invGl, 'IRR')}) هم‌تراز است.`
-          : `اختلاف ${formatCompactRial(diff, 'IRR')} بین کاردکس انبار (${formatCompactRial(fifoSubledger, 'IRR')}) و معین ۱۰۵۰۱ (${formatCompactRial(invGl, 'IRR')}) مشاهده شد.`;
-      })(),
-      targetTab: 'reports',
-    },
+    (() => {
+      const invCodes = new Set([
+        resolveAccountCode('inventory', accountMapping),
+        resolveAccountCode('rawMaterialsInventory', accountMapping),
+        resolveAccountCode('finishedGoodsInventory', accountMapping),
+        resolveAccountCode('wipInventory', accountMapping),
+      ]);
+      const invLabel = resolveAccountCode('inventory', accountMapping);
+      const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
+      const invGl = liveTrial
+        .filter((r) => invCodes.has(normalizeDigitsToAscii(r.code).trim()))
+        .reduce((s, r) => s + (r.closingDebit || 0) - (r.closingCredit || 0), 0);
+      const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
+      const diff = Math.abs(invGl - fifoSubledger);
+      const isBalanced = diff <= 1_000;
+      return {
+        id: 'chk-8',
+        title: `تطبیق ارزش دفتری انبار FIFO با حساب‌های موجودی (${invLabel})`,
+        category: 'انبار و بهای تمام‌شده' as const,
+        status: isBalanced ? ('pass' as const) : ('warning' as const),
+        count: isBalanced ? 0 : 1,
+        details: isBalanced
+          ? `ارزش کاردکس FIFO (${formatCompactRial(fifoSubledger, 'IRR')}) با مانده دفتر کل موجودی (${formatCompactRial(invGl, 'IRR')}) هم‌تراز است.`
+          : `اختلاف ${formatCompactRial(diff, 'IRR')} بین کاردکس انبار (${formatCompactRial(fifoSubledger, 'IRR')}) و دفتر کل موجودی (${formatCompactRial(invGl, 'IRR')}) مشاهده شد.`,
+        targetTab: 'reports' as const,
+      };
+    })(),
   ];
 }
 
@@ -2342,8 +2351,9 @@ export function runLocalCopilotQuery(params: {
   cheques: ChequeItem[];
   parties: PartyRecord[];
   currencyUnit: CurrencyUnit;
+  accountMapping?: AutoAccountMapping;
 }): LocalCopilotResponse {
-  const { query, journals, invoices, inventory, cheques, parties, currencyUnit } = params;
+  const { query, journals, invoices, inventory, cheques, parties, currencyUnit, accountMapping } = params;
   const q = normalizeFuzzyText(query);
   const commands = parseOfflineAiAppCommands(query, parties, inventory);
 
@@ -2425,8 +2435,12 @@ export function runLocalCopilotQuery(params: {
   if (/(چک|خزانه|نقدینگی|بانک|وام)/.test(q)) {
     const chequeSum = urgentCheques.reduce((s, c) => s + c.amount, 0);
     const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
-    const bankBal = liveTrial.find((r) => r.code === '10201')?.closingDebit ?? 0;
-    const cashBal = liveTrial.find((r) => r.code === '10101')?.closingDebit ?? 0;
+    const bankCode = resolveAccountCode('bank', accountMapping);
+    const cashCode = resolveAccountCode('cash', accountMapping);
+    const bankRow = liveTrial.find((r) => normalizeDigitsToAscii(r.code).trim() === bankCode);
+    const cashRow = liveTrial.find((r) => normalizeDigitsToAscii(r.code).trim() === cashCode);
+    const bankBal = (bankRow?.closingDebit ?? 0) - (bankRow?.closingCredit ?? 0);
+    const cashBal = (cashRow?.closingDebit ?? 0) - (cashRow?.closingCredit ?? 0);
     return {
       engineLabel: 'موتور بومی آفلاین (Local-SLM v3.0)',
       reply: `🏦 **تحلیل نقدینگی و چک‌ها:** مانده زنده نقد و بانک ${formatMoney(bankBal + cashBal, currencyUnit)} (بانک ${formatMoney(bankBal, currencyUnit)}) و ${toPersianDigits(urgentCheques.length)} فقره چک سررسید نزدیک به ارزش ${formatMoney(chequeSum, currencyUnit)} دارید.`,
@@ -2807,8 +2821,11 @@ export function parseBulkCsvProducts(csvText: string): Omit<InventoryItem, 'id'>
     const warehouse = cols[3] || 'انبار مرکزی FIFO';
     const qtyOnHand = Math.max(0, Number(cols[4]) || 0);
     const unit = cols[5] || 'کیلوگرم';
-    const fifoUnitCost = Math.max(0, Number(cols[6]) || 200_000);
-    const salePriceWholesale = Math.max(0, Number(cols[7]) || Math.round(fifoUnitCost * 1.2));
+    const rawCost = Number(cols[6]);
+    const fifoUnitCost = Number.isFinite(rawCost) && rawCost > 0 ? Math.round(rawCost) : 0;
+    const rawWholesale = Number(cols[7]);
+    const salePriceWholesale =
+      Number.isFinite(rawWholesale) && rawWholesale > 0 ? Math.round(rawWholesale) : 0;
     const lotNumber = cols[8] || 'LOT-1404';
     const shelfLocation = cols[9] || 'A-01';
     const originCountry = cols[10] || 'ایران';
@@ -2824,20 +2841,20 @@ export function parseBulkCsvProducts(csvText: string): Omit<InventoryItem, 'id'>
       originCountry,
       denier,
       qtyOnHand,
-      reorderPoint: Math.max(50, Math.round(qtyOnHand * 0.2)),
-      maxStockLevel: Math.max(200, Math.round(qtyOnHand * 2)),
+      reorderPoint: 0,
+      maxStockLevel: Math.max(0, Math.round(qtyOnHand)),
       unit,
       fifoUnitCost,
       purchasePrice: fifoUnitCost,
       salePriceWholesale,
-      salePricePartner: Math.round(salePriceWholesale * 0.96),
-      salePriceRetail: Math.round(salePriceWholesale * 1.08),
-      salePriceVip: Math.round(salePriceWholesale * 0.93),
-      totalValue: qtyOnHand * fifoUnitCost,
+      salePricePartner: salePriceWholesale,
+      salePriceRetail: salePriceWholesale,
+      salePriceVip: salePriceWholesale,
+      totalValue: Math.round(qtyOnHand * fifoUnitCost),
       lastBatchDate: getTodayShamsi(),
       lotNumber,
-      cartonCount: Math.max(1, Math.round(qtyOnHand / 25)),
-      bobbinCount: Math.max(0, Math.round(qtyOnHand / 2)),
+      cartonCount: qtyOnHand > 0 ? Math.max(1, Math.round(qtyOnHand / 25)) : 0,
+      bobbinCount: 0,
     });
   }
   return items;

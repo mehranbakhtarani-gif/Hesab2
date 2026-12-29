@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { motion, MotionConfig } from 'motion/react';
 import type { ThemeMode } from './core/domain/types';
 import { getLastAuthDeviceId, lockVaultSession, type AuthSessionPhase } from './core/auth';
 import {
@@ -9,6 +10,7 @@ import {
 } from './core/storage/localStorage';
 import { getSyncDeviceInfo, type SyncDeviceId } from './core/sync/types';
 import { BackgroundScene } from './ui/components/BackgroundScene';
+import { BH_EASE } from './ui/components/MotionPrimitives';
 import { LoginGate } from './ui/pages/LoginGate';
 
 const loadAuthenticatedShell = () => import('./ui/AuthenticatedAppShell');
@@ -135,25 +137,32 @@ export default function App() {
 
   if (authPhase === 'locked') {
     return (
-      <div
-        dir="rtl"
-        className="relative min-h-[100dvh] w-full overflow-x-clip bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface"
-      >
-        <BackgroundScene />
-        <LoginGate
-          companyName={companyName}
-          themeMode={themeMode}
-          onCycleThemeMode={handleCycleThemeMode}
-          exiting={false}
-          onAuthenticated={handleAuthenticated}
-        />
-      </div>
+      <MotionConfig reducedMotion="user">
+        <div
+          dir="rtl"
+          className="relative min-h-[100dvh] w-full overflow-x-clip bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface"
+        >
+          <BackgroundScene />
+          <LoginGate
+            companyName={companyName}
+            themeMode={themeMode}
+            onCycleThemeMode={handleCycleThemeMode}
+            exiting={false}
+            onAuthenticated={handleAuthenticated}
+          />
+        </div>
+      </MotionConfig>
     );
   }
 
   return (
-    <>
-      <div className={authPhase === 'revealing' ? 'bh-shell-enter' : ''}>
+    <MotionConfig reducedMotion="user">
+      <motion.div
+        initial={authPhase === 'revealing' ? { opacity: 0.72, scale: 0.992 } : false}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.45, ease: BH_EASE }}
+        className={authPhase === 'revealing' ? 'bh-shell-enter' : ''}
+      >
         <Suspense
           fallback={
             <div
@@ -174,10 +183,16 @@ export default function App() {
             onLockRequested={handleLockRequested}
           />
         </Suspense>
-      </div>
+      </motion.div>
 
       {authPhase === 'revealing' && (
-        <div className="fixed inset-0 z-[120] pointer-events-none" aria-hidden="true">
+        <motion.div
+          initial={{ opacity: 1, scale: 1 }}
+          animate={{ opacity: 0, scale: 1.015 }}
+          transition={{ duration: 0.56, ease: BH_EASE }}
+          className="fixed inset-0 z-[120] pointer-events-none"
+          aria-hidden="true"
+        >
           <LoginGate
             companyName={companyName}
             themeMode={themeMode}
@@ -185,8 +200,8 @@ export default function App() {
             exiting={true}
             onAuthenticated={handleAuthenticated}
           />
-        </div>
+        </motion.div>
       )}
-    </>
+    </MotionConfig>
   );
 }

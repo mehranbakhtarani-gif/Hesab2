@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Icon } from './components/Icon';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BackgroundScene } from './components/BackgroundScene';
@@ -7,6 +8,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { OverviewWorkspace } from './pages/OverviewWorkspace';
 import { FloatingBottomActions } from './components/FloatingBottomActions';
 import { WorkspaceLoader } from './components/WorkspaceLoader';
+import { BH_SPRING, BH_TRANSITION_FAST } from './components/MotionPrimitives';
 import { WorkspaceTabsBar } from './components/WorkspaceTabsBar';
 import { SmartFloatingDock } from './components/SmartFloatingDock';
 import { ActionReceiptCard, type ActionReceiptPayload } from './components/ActionReceiptCard';
@@ -458,6 +460,9 @@ export default function AuthenticatedAppShell({
   const [showFloatingDock, setShowFloatingDock] = useState<boolean>(
     () => loadUiLayoutPrefs().showFloatingActionDock !== false
   );
+  const [motionLevel, setMotionLevel] = useState<'full' | 'subtle' | 'off'>(
+    () => loadUiLayoutPrefs().motionLevel
+  );
   const [actionReceipt, setActionReceipt] = useState<ActionReceiptPayload | null>(null);
 
   const prevActiveTabRef = useRef(activeTab);
@@ -467,12 +472,18 @@ export default function AuthenticatedAppShell({
   ];
   const prevTabIdx = tabOrderList.indexOf(prevActiveTabRef.current);
   const currTabIdx = tabOrderList.indexOf(activeTab);
-  const viewTransitionClass =
-    prevActiveTabRef.current === activeTab || prevTabIdx === -1 || currTabIdx === -1
-      ? 'bh-view-enter'
+  const viewTransitionOffsetY =
+    motionLevel === 'off'
+      ? 0
+      : motionLevel === 'subtle'
+      ? 4
+      : 9;
+  const viewTransitionOffsetX =
+    motionLevel !== 'full' || prevActiveTabRef.current === activeTab || prevTabIdx === -1 || currTabIdx === -1
+      ? 0
       : currTabIdx > prevTabIdx
-      ? 'bh-view-enter-next'
-      : 'bh-view-enter-prev';
+      ? -10
+      : 10;
 
   useEffect(() => {
     prevActiveTabRef.current = activeTab;
@@ -492,6 +503,7 @@ export default function AuthenticatedAppShell({
       applyMotionLevelAttribute(latest.motionLevel);
       applyAtmosphereAttribute(latest.ambientAtmosphere);
       applyCustomUiTokens(latest);
+      setMotionLevel(latest.motionLevel);
       setAutoDayNight(latest.autoDayNight);
       setShowRatesTicker(latest.showRatesTicker);
       setShowFloatingDock(latest.showFloatingActionDock !== false);
@@ -952,6 +964,7 @@ export default function AuthenticatedAppShell({
   };
 
   return (
+    <MotionConfig reducedMotion={motionLevel === 'off' ? 'always' : 'user'}>
     <div
       dir="rtl"
       className={`relative min-h-screen w-full overflow-x-clip flex flex-col justify-between bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface ${
@@ -1064,17 +1077,25 @@ export default function AuthenticatedAppShell({
           }}
         />
       ) : (
-        <div className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print">
+        <motion.div
+          initial={motionLevel !== 'off' ? { opacity: 0, y: -12, scale: 0.96 } : false}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={BH_SPRING}
+          className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print"
+        >
           <Icon name="fullscreen" className="w-[16px] h-[16px]" />
           <span>حالت تمرکز روی داده‌ها فعال است</span>
-          <button
+          <motion.button
             type="button"
+            whileHover={motionLevel !== 'off' ? { scale: 1.04 } : undefined}
+            whileTap={motionLevel !== 'off' ? { scale: 0.95 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={() => setZenTableMode(false)}
             className="px-2.5 py-0.5 rounded-full bg-light-primary text-white text-[11px] font-bold cursor-pointer"
           >
             خروج از حالت تمرکز (Alt+F)
-          </button>
-        </div>
+          </motion.button>
+        </motion.div>
       )}
 
       <div className={`relative flex-1 w-full ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} mx-auto ${!zenTableMode && navLayoutMode === 'rail' ? 'lg:flex lg:items-start lg:gap-3 lg:px-4' : ''}`}>
@@ -1131,10 +1152,22 @@ export default function AuthenticatedAppShell({
             />
           </div>
         )}
-        <div
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
           key={activeTab}
+          initial={
+            motionLevel !== 'off'
+              ? { opacity: 0, y: viewTransitionOffsetY, x: viewTransitionOffsetX }
+              : false
+          }
+          animate={{ opacity: 1, y: 0, x: 0 }}
+          exit={motionLevel !== 'off' ? { opacity: 0, y: -4 } : undefined}
+          transition={{
+            duration: motionLevel === 'subtle' ? 0.12 : 0.18,
+            ease: [0.22, 1, 0.36, 1],
+          }}
           style={{ gap: 'var(--bh-section-gap, 14px)' }}
-          className={`${viewTransitionClass} flex flex-col min-w-0`}
+          className="flex flex-col min-w-0"
         >
         {activeTab === 'overview' && (
           <OverviewWorkspace
@@ -2190,6 +2223,7 @@ export default function AuthenticatedAppShell({
             journals={journals}
             currencyUnit={userPrefs.currencyUnit}
             companyName={company.companyName}
+            accountMapping={company.autoAccountMapping}
             onNotify={showToast}
             onAddParty={(party) => {
               setParties((prev) => [party, ...prev]);
@@ -3143,7 +3177,8 @@ export default function AuthenticatedAppShell({
           />
         )}
         </Suspense>
-        </div>
+        </motion.div>
+        </AnimatePresence>
       </main>
       </div>
 
@@ -3174,15 +3209,19 @@ export default function AuthenticatedAppShell({
       />
 
       {/* Modals & Drawers */}
-      {aiAssistantOpen && (
       <Suspense
         fallback={
-          <div className="fixed bottom-5 end-5 z-[90] px-4 py-2.5 rounded-full bg-slate-900/90 text-white text-[12px] font-semibold shadow-xl backdrop-blur-md no-print">
-            در حال باز کردن دستیار هوشمند...
-          </div>
+          aiAssistantOpen ? (
+            <div className="fixed bottom-5 end-5 z-[90] px-4 py-2.5 rounded-full bg-slate-900/90 text-white text-[12px] font-semibold shadow-xl backdrop-blur-md no-print">
+              در حال باز کردن دستیار هوشمند...
+            </div>
+          ) : null
         }
       >
+      <AnimatePresence>
+      {aiAssistantOpen && (
       <AiAssistantModal
+        key="ai-assistant-modal"
         open={aiAssistantOpen}
         onClose={() => {
           setAiAssistantOpen(false);
@@ -3256,12 +3295,15 @@ export default function AuthenticatedAppShell({
         onExecuteAiCommand={handleExecuteAiCommands}
         onNotify={showToast}
       />
-      </Suspense>
       )}
+      </AnimatePresence>
+      </Suspense>
 
       <Suspense fallback={null}>
+      <AnimatePresence>
       {quickSearchOpen && (
       <QuickSearchModal
+        key="quick-search-modal"
         open={quickSearchOpen}
         onClose={() => setQuickSearchOpen(false)}
         journals={journals}
@@ -3278,6 +3320,7 @@ export default function AuthenticatedAppShell({
 
       {selectedAccount && (
       <AccountDrawer
+        key="account-drawer"
         account={selectedAccount}
         journals={journals}
         currencyUnit={userPrefs.currencyUnit}
@@ -3287,6 +3330,7 @@ export default function AuthenticatedAppShell({
 
       {newJournalModalOpen && (
       <NewJournalModal
+        key="new-journal-modal"
         open={newJournalModalOpen}
         prefill={journalPrefill}
         editJournal={editingJournal}
@@ -3335,11 +3379,13 @@ export default function AuthenticatedAppShell({
 
       {reconcileOpen && (
       <BankReconcileModal
+        key="bank-reconcile-modal"
         open={reconcileOpen}
         transactions={bankTxs}
         journals={journals}
         cheques={cheques}
         currencyUnit={userPrefs.currencyUnit}
+        defaultBankAccountCode={company.autoAccountMapping?.bank || '10201'}
         onReconcile={(id, matchedDocNumber, autoAdjustmentKind, bankAccountCode) => {
           const tx = bankTxs.find((b) => b.id === id);
           if (!tx) return;
@@ -3424,12 +3470,13 @@ export default function AuthenticatedAppShell({
       />
       )}
 
-      {auditLogOpen && <AuditLogModal open={auditLogOpen} logs={auditLogs} onClose={() => setAuditLogOpen(false)} />}
+      {auditLogOpen && <AuditLogModal key="audit-log-modal" open={auditLogOpen} logs={auditLogs} onClose={() => setAuditLogOpen(false)} />}
 
-      {calculatorOpen && <CalculatorModal open={calculatorOpen} onClose={() => setCalculatorOpen(false)} />}
+      {calculatorOpen && <CalculatorModal key="calculator-modal" open={calculatorOpen} onClose={() => setCalculatorOpen(false)} />}
 
       {timeMachineOpen && (
       <TimeMachineModal
+        key="time-machine-modal"
         open={timeMachineOpen}
         snapshots={snapshots}
         currentJournalsCount={journals.length}
@@ -3444,6 +3491,7 @@ export default function AuthenticatedAppShell({
 
       {systemHealthOpen && (
       <SystemHealthModal
+        key="system-health-modal"
         open={systemHealthOpen}
         onClose={() => setSystemHealthOpen(false)}
         onNotify={showToast}
@@ -3452,6 +3500,7 @@ export default function AuthenticatedAppShell({
 
       {shortcutHelpOpen && (
       <ShortcutHelpModal
+        key="shortcut-help-modal"
         open={shortcutHelpOpen}
         onClose={() => setShortcutHelpOpen(false)}
         onRunShortcutAction={handleRunShortcutAction}
@@ -3460,6 +3509,7 @@ export default function AuthenticatedAppShell({
 
       {actionPaletteOpen && (
       <AccountingActionPaletteModal
+        key="action-palette-modal"
         open={actionPaletteOpen}
         onClose={() => setActionPaletteOpen(false)}
         onExecuteAction={(entry) => handleRunShortcutAction(entry.actionId)}
@@ -3468,6 +3518,7 @@ export default function AuthenticatedAppShell({
 
       {offlineGuideOpen && (
       <OfflineSmartGuideDrawer
+        key="offline-guide-drawer"
         open={offlineGuideOpen}
         isOnline={isOnline}
         offlineVaultProtected={Boolean(userPrefs.offlineVaultProtected)}
@@ -3486,6 +3537,7 @@ export default function AuthenticatedAppShell({
 
       {offlineQueueOpen && (
       <OfflineQueueMonitorDrawer
+        key="offline-queue-drawer"
         open={offlineQueueOpen}
         items={offlineQueue}
         onRetryAll={() => {
@@ -3506,6 +3558,7 @@ export default function AuthenticatedAppShell({
 
       {conflictItemTarget && (
       <SyncConflictResolutionModal
+        key="sync-conflict-modal"
         item={conflictItemTarget}
         onResolve={(id, resolution) => {
           setOfflineQueue((prev) => resolveOfflineConflict(prev, id, resolution));
@@ -3520,6 +3573,7 @@ export default function AuthenticatedAppShell({
 
       {onboardingOpen && (
       <OnboardingTourModal
+        key="onboarding-tour-modal"
         open={onboardingOpen}
         onNavigateTab={handleSelectTab}
         onClose={() => setOnboardingOpen(false)}
@@ -3528,6 +3582,7 @@ export default function AuthenticatedAppShell({
 
       {mobileQuickEntryOpen && (
       <MobileQuickEntryModal
+        key="mobile-quick-entry-modal"
         open={mobileQuickEntryOpen}
         currencyUnit={userPrefs.currencyUnit}
         inventory={inventory}
@@ -3644,6 +3699,11 @@ export default function AuthenticatedAppShell({
         inventory={inventory}
         accounts={accounts}
         onEmitOpeningJournal={(j) => {
+          if (isDateInLockedPeriod(j.date, company.lockedPeriodUntilShamsi)) {
+            playAudioCue('warning', audioEnabled);
+            showToast(`ثبت سند افتتاحیه در دوره مالی قفل‌شده (تا ${company.lockedPeriodUntilShamsi}) مجاز نیست.`);
+            return;
+          }
           const docNumber = generateNextDocNumber(journals);
           const entry = { ...j, docNumber };
           setJournals((prev) => [entry, ...prev]);
@@ -3657,6 +3717,7 @@ export default function AuthenticatedAppShell({
 
       {printTarget && (
       <PrintPreviewModal
+        key="print-preview-modal"
         invoice={printTarget?.invoice}
         journal={printTarget?.journal}
         company={company}
@@ -3674,6 +3735,7 @@ export default function AuthenticatedAppShell({
 
       {sendCustomerInvoice && (
       <SendToCustomerModal
+        key="send-customer-modal"
         invoice={sendCustomerInvoice}
         company={company}
         invoiceSettings={invoiceSettings}
@@ -3701,6 +3763,7 @@ export default function AuthenticatedAppShell({
 
       {encryptedBackupModalOpen && (
       <EncryptedBackupModal
+        key="encrypted-backup-modal"
         open={encryptedBackupModalOpen}
         onClose={() => setEncryptedBackupModalOpen(false)}
         companyName={company.companyName}
@@ -3716,6 +3779,7 @@ export default function AuthenticatedAppShell({
 
       {quickCashflowOpen && (
       <QuickCashflowModal
+        key="quick-cashflow-modal"
         open={quickCashflowOpen}
         initialKind={quickCashflowInitialKind}
         currencyUnit={userPrefs.currencyUnit}
@@ -3728,6 +3792,7 @@ export default function AuthenticatedAppShell({
 
       {freshStoreWizardOpen && (
       <FreshStoreWizardModal
+        key="fresh-store-wizard-modal"
         open={freshStoreWizardOpen}
         workspaceMode={workspaceMode}
         company={company}
@@ -3746,6 +3811,7 @@ export default function AuthenticatedAppShell({
 
       {pinPrompt && (
       <PinVerifyModal
+        key="pin-verify-modal"
         open={Boolean(pinPrompt)}
         title={
           pinPrompt.kind === 'role'
@@ -3789,6 +3855,7 @@ export default function AuthenticatedAppShell({
 
       {cloudConflictModalOpen && cloudConflicts.length > 0 && (
         <CloudConflictModal
+          key="cloud-conflict-modal"
           conflicts={cloudConflicts}
           busyKey={cloudConflictBusyKey}
           onResolveOne={(conflict, resolution) =>
@@ -3801,6 +3868,7 @@ export default function AuthenticatedAppShell({
 
       {customizeStudioOpen && (
         <CustomizationStudioDrawer
+          key="customize-studio-drawer"
           open={customizeStudioOpen}
           onClose={() => setCustomizeStudioOpen(false)}
           themeMode={themeMode}
@@ -3842,6 +3910,7 @@ export default function AuthenticatedAppShell({
         />
       )}
 
+      </AnimatePresence>
       </Suspense>
 
       {!zenTableMode && showFloatingDock && (
@@ -3876,34 +3945,48 @@ export default function AuthenticatedAppShell({
         onClose={() => setActionReceipt(null)}
       />
 
+      <AnimatePresence>
       {toastMsg && (
-        <div
+        <motion.div
+          key={toastMsg}
           role="status"
           aria-live="polite"
-          className="fixed top-[calc(4.4rem+env(safe-area-inset-top,0px))] md:top-auto md:bottom-20 end-3 sm:end-5 z-[95] max-w-[calc(100vw-1.5rem)] px-3.5 sm:px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-2.5 bh-toast-in"
+          initial={motionLevel !== 'off' ? { opacity: 0, y: 16, scale: 0.96 } : false}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={motionLevel !== 'off' ? { opacity: 0, y: 10, scale: 0.96 } : undefined}
+          transition={BH_SPRING}
+          className="fixed top-[calc(4.4rem+env(safe-area-inset-top,0px))] md:top-auto md:bottom-20 end-3 sm:end-5 z-[95] max-w-[calc(100vw-1.5rem)] px-3.5 sm:px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-2.5"
         >
           <span className="leading-relaxed">{toastMsg}</span>
           {lastUndo && (
-            <button
+            <motion.button
               type="button"
+              whileHover={motionLevel !== 'off' ? { scale: 1.03 } : undefined}
+              whileTap={motionLevel !== 'off' ? { scale: 0.95 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={handlePerformUndo}
               className="min-h-[32px] px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer hover:bg-amber-300 whitespace-nowrap"
             >
               بازگردانی (Undo)
-            </button>
+            </motion.button>
           )}
-          <button
+          <motion.button
             type="button"
+            whileHover={motionLevel !== 'off' ? { scale: 1.08 } : undefined}
+            whileTap={motionLevel !== 'off' ? { scale: 0.9 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={dismissToast}
             aria-label="بستن اعلان"
             className="w-7 h-7 rounded-lg inline-flex items-center justify-center opacity-75 hover:opacity-100 hover:bg-white/10 dark:hover:bg-slate-900/10 cursor-pointer shrink-0"
           >
             <span className="text-[14px] leading-none">×</span>
-          </button>
-        </div>
+          </motion.button>
+        </motion.div>
       )}
+      </AnimatePresence>
       <OfflineIndicator />
     </div>
+    </MotionConfig>
   );
 }
 

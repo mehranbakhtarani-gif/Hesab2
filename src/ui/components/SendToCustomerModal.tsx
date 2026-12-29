@@ -22,7 +22,9 @@ import {
   InvoicePrintSettings,
   InvoiceRecord,
 } from '../../core/domain/types';
+import { motion } from 'motion/react';
 import { PrintableDocumentSheet } from './PrintableDocumentSheet';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface SendToCustomerModalProps {
   invoice: InvoiceRecord | null;
@@ -52,6 +54,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
   const [shareFormat, setShareFormat] = useState<RichShareFormat>('pdf');
   const [copiedLink, setCopiedLink] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (!invoice) return;
@@ -177,7 +180,11 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
     : messengerBaseUrls.whatsappUrl;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
@@ -200,7 +207,11 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
         />
       </div>
 
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
@@ -215,14 +226,15 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               <span className="font-bold sensitive-money tabular-nums">{formatMoney(invoice.amount, currencyUnit)}</span>
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
             onClick={onClose}
             aria-label="بستن"
             className="w-9 h-9 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-center hover:text-light-primary cursor-pointer"
           >
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         {/* Rich Format Toggle + Direct Messenger Share */}
@@ -240,24 +252,38 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShareFormat('pdf')}
-                className={`px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                className={`relative px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
                   shareFormat === 'pdf'
-                    ? 'bg-light-primary text-white'
+                    ? 'text-white'
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
                 }`}
               >
-                فایل PDF رسمی
+                {shareFormat === 'pdf' && (
+                  <motion.span
+                    layoutId={motionAllowed ? 'send-customer-format-pill' : undefined}
+                    transition={BH_SPRING}
+                    className="absolute inset-0 rounded-lg bg-light-primary"
+                  />
+                )}
+                <span className="relative z-10">فایل PDF رسمی</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShareFormat('png')}
-                className={`px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                className={`relative px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
                   shareFormat === 'png'
-                    ? 'bg-sky-600 text-white'
+                    ? 'text-white'
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
                 }`}
               >
-                تصویر PNG فاکتور
+                {shareFormat === 'png' && (
+                  <motion.span
+                    layoutId={motionAllowed ? 'send-customer-format-pill' : undefined}
+                    transition={BH_SPRING}
+                    className="absolute inset-0 rounded-lg bg-sky-600"
+                  />
+                )}
+                <span className="relative z-10">تصویر PNG فاکتور</span>
               </button>
             </div>
           </div>
@@ -457,7 +483,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
             </a>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

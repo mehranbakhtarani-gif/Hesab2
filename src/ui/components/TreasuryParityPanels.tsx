@@ -1,5 +1,7 @@
 import { Icon } from './Icon';
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { formatCompactRial, formatMoney, toPersianDigits } from '../../core/domain/accountingData';
 import {
   buildChequeMaturityTimeline,
@@ -388,6 +390,7 @@ export const CalibratedChequePrintModal: React.FC<{
   };
   const layout = computeSayadiChequeLayout(cheque, activeCal);
 
+  const motionAllowed = useMotionAllowed();
   const updateCal = (patch: Partial<SayadiPrintCalibration>) => {
     setCal((prev) => {
       const next = { ...prev, ...patch };
@@ -398,16 +401,24 @@ export const CalibratedChequePrintModal: React.FC<{
   };
 
   return (
-    <div
+    <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="چاپ کالیبره برگه چک صیادی"
       onClick={onClose}
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
     >
-      <div
+      <motion.div
         className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
+        initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
+        transition={BH_SPRING_SOFT}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2 no-print">
           <div className="min-w-0">
@@ -416,9 +427,15 @@ export const CalibratedChequePrintModal: React.FC<{
               تنظیم دقیق حاشیه افقی و عمودی بر حسب میلی‌متر متناسب با چاپگر لیزری یا سوزنی
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <motion.button
+            type="button"
+            onClick={onClose}
+            aria-label="بستن"
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
+            className="cursor-pointer shrink-0"
+          >
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 no-print">
@@ -520,7 +537,7 @@ export const CalibratedChequePrintModal: React.FC<{
             <span>چاپ روی برگه چک</span>
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

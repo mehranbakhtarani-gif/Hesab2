@@ -12,8 +12,10 @@ import {
   recordEncryptedBackupMeta,
 } from '../../core/storage/localStorage';
 import { getActiveDeviceShortCode } from '../../core/sync/types';
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import { BottomSheetGrabHandle } from './UiPrimitives';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface EncryptedBackupModalProps {
   open: boolean;
@@ -50,6 +52,7 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
   const [lastMeta, setLastMeta] = useState<EncryptedBackupMeta | null>(() =>
     getLastEncryptedBackupMeta()
   );
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     if (open) {
@@ -168,14 +171,22 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="پشتیبان‌گیری رمزگذاری‌شده و انتقال بین دستگاه‌ها"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.97 } : undefined}
+        transition={BH_SPRING_SOFT}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 pb-[calc(1.1rem+env(safe-area-inset-bottom,0px))] max-h-[92dvh] overflow-y-auto flex flex-col gap-3.5 text-[12px]"
       >
@@ -190,14 +201,15 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
               {companyName} · انتقال امن اطلاعات بین لپ‌تاپ مغازه و موبایل‌های احسان و مهران بدون وابستگی به سرور
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.92 } : undefined}
             onClick={onClose}
             aria-label="بستن پنجره پشتیبان‌گیری"
             className="p-1.5 rounded-lg hover:bg-light-surface-container cursor-pointer"
           >
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         {/* Live Data Summary */}
@@ -233,16 +245,32 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
           )}
         </div>
 
-        {errorMsg && (
-          <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-800 dark:text-rose-200 text-[11.5px] font-semibold">
-            {errorMsg}
-          </div>
-        )}
-        {statusMsg && (
-          <div className="px-3 py-2 rounded-xl bg-indigo-500/12 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[11.5px] font-semibold">
-            {statusMsg}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {errorMsg && (
+            <motion.div
+              key="enc-err"
+              initial={motionAllowed ? { opacity: 0, y: -6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-800 dark:text-rose-200 text-[11.5px] font-semibold"
+            >
+              {errorMsg}
+            </motion.div>
+          )}
+          {statusMsg && (
+            <motion.div
+              key="enc-status"
+              initial={motionAllowed ? { opacity: 0, y: -6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="px-3 py-2 rounded-xl bg-indigo-500/12 border border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-[11.5px] font-semibold"
+            >
+              {statusMsg}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Export Form */}
         <form
@@ -265,13 +293,16 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
               placeholder="رمز عبور فایل بکاپ (حداقل ۴ کاراکتر)"
               className="flex-1 min-w-[180px] min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[13px] md:text-[12px]"
             />
-            <button
+            <motion.button
               type="submit"
               disabled={busyExport}
+              whileHover={motionAllowed && !busyExport ? { scale: 1.015 } : undefined}
+              whileTap={motionAllowed && !busyExport ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               className="min-h-[42px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer disabled:opacity-60"
             >
               {busyExport ? 'در حال رمزگذاری...' : 'دانلود بکاپ امن'}
-            </button>
+            </motion.button>
           </div>
         </form>
 
@@ -303,28 +334,39 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
             </label>
           </div>
 
-          {pendingEncryptedRaw && (
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant/60">
-              <input
-                type="password"
-                dir="ltr"
-                value={restorePass}
-                onChange={(e) => setRestorePass(e.target.value)}
-                placeholder="رمز عبور فایل رمزگذاری‌شده..."
-                className="flex-1 min-w-[180px] min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[13px] md:text-[12px]"
-              />
-              <button
-                type="button"
-                disabled={busyRestore}
-                onClick={() => void handleConfirmEncryptedRestore()}
-                className="min-h-[42px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-60"
+          <AnimatePresence initial={false}>
+            {pendingEncryptedRaw && (
+              <motion.div
+                key="pending-enc-restore"
+                initial={motionAllowed ? { opacity: 0, height: 0 } : false}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={motionAllowed ? { opacity: 0, height: 0 } : undefined}
+                transition={BH_SPRING}
+                className="overflow-hidden flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant/60"
               >
-                {busyRestore ? 'در حال رمزگشایی...' : 'تایید و بازیابی'}
-              </button>
-            </div>
-          )}
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={restorePass}
+                  onChange={(e) => setRestorePass(e.target.value)}
+                  placeholder="رمز عبور فایل رمزگذاری‌شده..."
+                  className="flex-1 min-w-[180px] min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[13px] md:text-[12px]"
+                />
+                <motion.button
+                  type="button"
+                  disabled={busyRestore}
+                  whileTap={motionAllowed && !busyRestore ? { scale: 0.97 } : undefined}
+                  transition={BH_TRANSITION_FAST}
+                  onClick={() => void handleConfirmEncryptedRestore()}
+                  className="min-h-[42px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {busyRestore ? 'در حال رمزگشایی...' : 'تایید و بازیابی'}
+                </motion.button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

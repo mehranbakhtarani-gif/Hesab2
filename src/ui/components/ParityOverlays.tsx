@@ -7,7 +7,9 @@ import {
   STATIC_ACTION_PALETTE_ENTRIES,
 } from '../../core/services/parityEngines';
 import { CurrencyUnit, OfflineQueueItem } from '../../core/domain/types';
+import { AnimatePresence, motion } from 'motion/react';
 import { ViewportPopover } from './ViewportPopover';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 /* ============================================================================
  * 1. ACCOUNTING ACTION PALETTE MODAL (Alt+P / Ctrl+Shift+K)
@@ -20,6 +22,7 @@ export const AccountingActionPaletteModal: React.FC<{
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const motionAllowed = useMotionAllowed();
 
   const items = useMemo(
     () => filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, query),
@@ -37,15 +40,23 @@ export const AccountingActionPaletteModal: React.FC<{
   if (!open) return null;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[70] flex items-start justify-center pt-[8dvh] sm:pt-[10vh] p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="پالت دستورات حسابداری"
       onClick={onClose}
     >
-      <div
-        className="bh-dialog-pop w-full max-w-xl rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl glass-bento bh-dialog-shell text-[12px]"
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: -14, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: -8, scale: 0.96 } : undefined}
+        transition={BH_SPRING}
+        className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl glass-bento bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bh-dialog-header flex items-center gap-2 px-3 py-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -130,8 +141,8 @@ export const AccountingActionPaletteModal: React.FC<{
             })
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -157,6 +168,7 @@ export const OfflineSmartGuideDrawer: React.FC<{
   onOpenHealthMonitor,
   onClose,
 }) => {
+  const motionAllowed = useMotionAllowed();
   if (!open) return null;
 
   const layers = [
@@ -187,14 +199,22 @@ export const OfflineSmartGuideDrawer: React.FC<{
   ];
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="راهنمای هوشمند آفلاین"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { x: '-100%', opacity: 0.7 } : false}
+        animate={{ x: 0, opacity: 1 }}
+        exit={motionAllowed ? { x: '-100%', opacity: 0.6 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-[calc(100vw-1.5rem)] sm:w-full max-w-md h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -279,8 +299,8 @@ export const OfflineSmartGuideDrawer: React.FC<{
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -295,20 +315,29 @@ export const OfflineQueueMonitorDrawer: React.FC<{
   onResolveConflict: (item: OfflineQueueItem) => void;
   onClose: () => void;
 }> = ({ open, items, onRetryAll, onClearSynced, onResolveConflict, onClose }) => {
+  const motionAllowed = useMotionAllowed();
   if (!open) return null;
 
   const conflictCount = items.filter((i) => i.status === 'conflict').length;
   const pendingCount = items.filter((i) => i.status === 'pending').length;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="مانیتور صف آفلاین و همگام‌سازی"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -389,8 +418,8 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             ))
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -399,16 +428,25 @@ export const SyncConflictResolutionModal: React.FC<{
   onResolve: (id: string, resolution: 'keep_local' | 'keep_server') => void;
   onClose: () => void;
 }> = ({ item, onResolve, onClose }) => {
+  const motionAllowed = useMotionAllowed();
   if (!item) return null;
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="رفع تداخل همگام‌سازی"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
         className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -476,8 +514,8 @@ export const SyncConflictResolutionModal: React.FC<{
         <p className="text-[11px] text-light-on-surface-variant text-center">
           پس از انتخاب نسخه نهایی، رخداد رفع تداخل به‌صورت خودکار در گزارش ممیزی (Audit Log) ثبت می‌شود.
         </p>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -519,38 +557,40 @@ export const TableColumnCustomizer: React.FC<{
         <Icon name="view_column" className="w-[15px] h-[15px]" />
         <span>ستون‌ها</span>
       </button>
-      {open && (
-        <ViewportPopover
-          preferredAlign="end"
-          onClose={() => setOpen(false)}
-          ariaLabel="شخصی‌سازی ستون‌ها"
-          className="w-52 max-w-[calc(100vw-1rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
-        >
-          <div className="flex items-center justify-between border-b border-light-outline-variant pb-1 mb-1">
-            <span className="font-bold">شخصی‌سازی ستون‌ها</span>
-            <button
-              type="button"
-              onClick={onResetDefaults}
-              className="text-[11px] text-light-tertiary hover:underline cursor-pointer"
-            >
-              پیش‌فرض
-            </button>
-          </div>
-          {columns.map((c) => {
-            const checked = visibleMap[c.key] !== false;
-            return (
-              <label key={c.key} className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => onToggleColumn(c.key)}
-                />
-                <span>{c.label}</span>
-              </label>
-            );
-          })}
-        </ViewportPopover>
-      )}
+      <AnimatePresence>
+        {open && (
+          <ViewportPopover
+            preferredAlign="end"
+            onClose={() => setOpen(false)}
+            ariaLabel="شخصی‌سازی ستون‌ها"
+            className="w-52 max-w-[calc(100vw-1rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-1 mb-1">
+              <span className="font-bold">شخصی‌سازی ستون‌ها</span>
+              <button
+                type="button"
+                onClick={onResetDefaults}
+                className="text-[11px] text-light-tertiary hover:underline cursor-pointer"
+              >
+                پیش‌فرض
+              </button>
+            </div>
+            {columns.map((c) => {
+              const checked = visibleMap[c.key] !== false;
+              return (
+                <label key={c.key} className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => onToggleColumn(c.key)}
+                  />
+                  <span>{c.label}</span>
+                </label>
+              );
+            })}
+          </ViewportPopover>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

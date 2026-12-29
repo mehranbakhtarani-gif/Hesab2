@@ -19,7 +19,7 @@ import { parseHolooPartyRows } from '../../core/services/holooExcelImport';
 import { loadStored, saveStored } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
 import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
-import { CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../../core/domain/types';
+import { AutoAccountMapping, CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../../core/domain/types';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar } from '../components/ParityOverlays';
 import { QuickPeekCard } from '../components/QuickPeekCard';
@@ -38,6 +38,7 @@ interface PartiesWorkspaceProps {
   journals?: JournalEntry[];
   currencyUnit: CurrencyUnit;
   companyName?: string;
+  accountMapping?: AutoAccountMapping;
   onNotify?: (msg: string) => void;
   onAddParty: (party: PartyRecord) => void;
   onBulkImportParties?: (parties: PartyRecord[]) => void;
@@ -59,6 +60,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   journals = [],
   currencyUnit,
   companyName = 'بیلیون حساب',
+  accountMapping,
   onNotify = () => undefined,
   onAddParty,
   onBulkImportParties,
@@ -1404,6 +1406,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         journals={journals}
         currencyUnit={currencyUnit}
         companyName={companyName}
+        accountMapping={accountMapping}
         onClose={() => setStatementParty(null)}
         onNotify={onNotify}
       />

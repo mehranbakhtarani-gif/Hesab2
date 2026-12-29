@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { ThemeMode } from '../../core/domain/types';
 import {
   enrollDevicePasscode,
@@ -14,6 +15,7 @@ import {
   type DeviceCredentialMeta,
 } from '../../core/auth';
 import type { SyncDeviceId } from '../../core/sync/types';
+import { BH_EASE, BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST } from '../components/MotionPrimitives';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export interface LoginGateProps {
@@ -206,10 +208,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   });
   themeAccentRef.current = { theme: effectiveTheme, accent: activeAccent };
 
-  const prefersReducedMotion = useMemo(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }, []);
+  const osReducedMotion = useReducedMotion();
+  const prefersReducedMotion = Boolean(osReducedMotion);
 
   const playCrystalTone = useCallback(
     (notes: string[], durationSec = 0.14) => {
@@ -694,32 +694,51 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       <div className="lux-noise-overlay" aria-hidden="true" />
 
       {/* Closed Overlay State (zero leakage of dashboard) */}
-      {closedOverlayOpen && (
-        <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 px-4 text-center">
-          <p className="text-sm font-light" style={{ color: 'var(--text-secondary)' }}>
-            پنجره ورود بسته شد
-          </p>
-          <button
-            type="button"
-            onClick={handleReopenPanel}
-            className="lux-btn-secondary px-6 py-2.5 text-xs font-medium min-h-[44px]"
+      <AnimatePresence>
+        {closedOverlayOpen && (
+          <motion.div
+            key="login-closed-overlay"
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
+            transition={BH_SPRING_SOFT}
+            className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 px-4 text-center"
           >
-            باز کردن مجدد پنجره ورود
-          </button>
-        </div>
-      )}
+            <p className="text-sm font-light" style={{ color: 'var(--text-secondary)' }}>
+              پنجره ورود بسته شد
+            </p>
+            <motion.button
+              type="button"
+              onClick={handleReopenPanel}
+              whileHover={prefersReducedMotion ? undefined : { y: -1, scale: 1.02 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+              transition={BH_TRANSITION_FAST}
+              className="lux-btn-secondary px-6 py-2.5 text-xs font-medium min-h-[44px]"
+            >
+              باز کردن مجدد پنجره ورود
+            </motion.button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Floating Toast */}
-      <div
-        role="status"
-        aria-live="polite"
-        className={`lux-toast-box fixed bottom-6 left-1/2 z-40 flex items-center gap-2.5 px-4 py-3 rounded-full text-sm max-w-[90vw] sm:max-w-xs whitespace-nowrap ${
-          toastMsg ? 'show' : ''
-        }`}
-      >
-        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--gold-primary)' }} />
-        <span className="truncate">{toastMsg ?? ''}</span>
-      </div>
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            key={toastMsg}
+            role="status"
+            aria-live="polite"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.96 }}
+            transition={BH_SPRING}
+            className="lux-toast-box show fixed bottom-6 left-1/2 z-40 flex items-center gap-2.5 px-4 py-3 rounded-full text-sm max-w-[90vw] sm:max-w-xs whitespace-nowrap"
+          >
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--gold-primary)' }} />
+            <span className="truncate">{toastMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Hidden Avatar File Picker */}
       <input
@@ -951,7 +970,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         const isSelected = mgr.id === selectedDeviceId;
                         const photoUrl = avatars[mgr.id];
                         return (
-                          <div
+                          <motion.div
                             key={mgr.id}
                             role="radio"
                             tabIndex={0}
@@ -963,6 +982,10 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                                 handleSelectManager(mgr);
                               }
                             }}
+                            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                            whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                            animate={prefersReducedMotion ? undefined : { scale: isSelected ? 1.03 : 1 }}
+                            transition={BH_SPRING}
                             className={`lux-user-orbit-item ${isSelected ? 'active' : ''}`}
                           >
                             <div className="lux-user-avatar-shell">
@@ -1056,7 +1079,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                               </button>
                             </div>
                             <span className="lux-user-name-pill">{mgr.name}</span>
-                          </div>
+                          </motion.div>
                         );
                       })}
                     </div>
@@ -1124,62 +1147,80 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         </button>
                       </div>
 
-                      {!isEnrolled && (
-                        <div className="lux-input-wrap mt-2.5">
-                          <span
-                            className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
-                            style={{ color: 'var(--text-muted)' }}
+                      <AnimatePresence initial={false}>
+                        {!isEnrolled && (
+                          <motion.div
+                            key="confirm-passcode-field"
+                            initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+                            transition={BH_TRANSITION_FAST}
+                            className="lux-input-wrap mt-2.5"
                           >
-                            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                            </svg>
-                          </span>
-                          <input
-                            ref={confirmInputRef}
-                            type={showPassword ? 'text' : 'password'}
-                            autoComplete="new-password"
-                            value={confirmPasscode}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setConfirmPasscode(nextVal);
-                              setShaking(false);
-                              if (errorBanner) setErrorBanner(null);
-                              triggerPinFeedback(nextVal.length);
-                            }}
-                            disabled={isLoading || exiting}
-                            placeholder="تکرار رمز عبور جدید..."
-                            className="lux-input"
-                          />
-                        </div>
-                      )}
+                            <span
+                              className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                              </svg>
+                            </span>
+                            <input
+                              ref={confirmInputRef}
+                              type={showPassword ? 'text' : 'password'}
+                              autoComplete="new-password"
+                              value={confirmPasscode}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setConfirmPasscode(nextVal);
+                                setShaking(false);
+                                if (errorBanner) setErrorBanner(null);
+                                triggerPinFeedback(nextVal.length);
+                              }}
+                              disabled={isLoading || exiting}
+                              placeholder="تکرار رمز عبور جدید..."
+                              className="lux-input"
+                            />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
 
-                      {!isEnrolled && (needsExistingManagerAuth || forceManagerAuthField) && (
-                        <div className="lux-input-wrap mt-2.5">
-                          <span
-                            className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
-                            style={{ color: 'var(--gold-primary)' }}
+                      <AnimatePresence initial={false}>
+                        {!isEnrolled && (needsExistingManagerAuth || forceManagerAuthField) && (
+                          <motion.div
+                            key="manager-auth-field"
+                            initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+                            transition={BH_TRANSITION_FAST}
+                            className="lux-input-wrap mt-2.5"
                           >
-                            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z" />
-                            </svg>
-                          </span>
-                          <input
-                            type={showPassword ? 'text' : 'password'}
-                            autoComplete="off"
-                            value={authorizingPasscode}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setAuthorizingPasscode(nextVal);
-                              setShaking(false);
-                              if (errorBanner) setErrorBanner(null);
-                              triggerPinFeedback(nextVal.length);
-                            }}
-                            disabled={isLoading || exiting}
-                            placeholder={`رمز تایید مدیر فعلی (${otherEnrolledNames.join(' یا ') || 'مدیر ثبت‌شده'})...`}
-                            className="lux-input"
-                          />
-                        </div>
-                      )}
+                            <span
+                              className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
+                              style={{ color: 'var(--gold-primary)' }}
+                            >
+                              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z" />
+                              </svg>
+                            </span>
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              autoComplete="off"
+                              value={authorizingPasscode}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setAuthorizingPasscode(nextVal);
+                                setShaking(false);
+                                if (errorBanner) setErrorBanner(null);
+                                triggerPinFeedback(nextVal.length);
+                              }}
+                              disabled={isLoading || exiting}
+                              placeholder={`رمز تایید مدیر فعلی (${otherEnrolledNames.join(' یا ') || 'مدیر ثبت‌شده'})...`}
+                              className="lux-input"
+                            />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
 
                       {/* Animated Glowing Code Beads Track */}
                       <div className="lux-code-beads-track" aria-hidden="true">
@@ -1190,8 +1231,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         ) : (
                           <>
                             {Array.from({ length: Math.min(passLen, maxBeads) }).map((_, i) => (
-                              <span
+                              <motion.span
                                 key={`bead-${i}`}
+                                initial={prefersReducedMotion ? false : { scale: 0.4, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                transition={{ duration: 0.14, ease: BH_EASE }}
                                 className="lux-code-bead"
                                 style={i < Math.min(passLen, maxBeads) - 1 ? { animation: 'none' } : undefined}
                               />
@@ -1208,11 +1252,21 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         )}
                       </div>
 
-                      {errorBanner && (
-                        <p role="alert" className="text-[11.5px] font-semibold text-rose-400 text-center mt-1">
-                          {errorBanner}
-                        </p>
-                      )}
+                      <AnimatePresence>
+                        {errorBanner && (
+                          <motion.p
+                            key={errorBanner}
+                            role="alert"
+                            initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                            transition={BH_TRANSITION_FAST}
+                            className="text-[11.5px] font-semibold text-rose-400 text-center mt-1"
+                          >
+                            {errorBanner}
+                          </motion.p>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     {/* Save Session + Active Secure Connection Indicator */}
@@ -1237,9 +1291,12 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
                     {/* Primary Capsule CTA */}
                     <div className="pt-1.5 lux-reveal lux-reveal-5">
-                      <button
+                      <motion.button
                         type="submit"
                         disabled={isLoading || exiting || cooldownSec > 0}
+                        whileHover={prefersReducedMotion || isLoading || exiting || cooldownSec > 0 ? undefined : { y: -1, scale: 1.01 }}
+                        whileTap={prefersReducedMotion || isLoading || exiting || cooldownSec > 0 ? undefined : { scale: 0.98 }}
+                        transition={BH_TRANSITION_FAST}
                         className="lux-btn-primary w-full min-h-[48px] py-3.5 px-6 text-sm flex items-center justify-center gap-2.5"
                       >
                         {isLoading && (
@@ -1252,13 +1309,18 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                               ? `ورود به حساب ${selectedManager.name}`
                               : `ثبت رمز و ورود (${selectedManager.name})`}
                         </span>
-                      </button>
+                      </motion.button>
                     </div>
                   </form>
                 </div>
               ) : (
                 /* View 2: Celebratory Success View */
-                <div className="flex flex-col items-center text-center py-8">
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={BH_SPRING_SOFT}
+                  className="flex flex-col items-center text-center py-8"
+                >
                   <div className="w-24 h-24 mb-5 flex items-center justify-center relative">
                     <svg className="w-24 h-24" viewBox="0 0 52 52">
                       <circle
@@ -1287,14 +1349,17 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                   <p className="text-sm font-light mb-7 max-w-xs" style={{ color: 'var(--text-secondary)' }}>
                     احراز هویت مدیریتی با موفقیت انجام شد. در حال ورود به پنل...
                   </p>
-                  <button
+                  <motion.button
                     type="button"
                     onClick={handleResetToLogin}
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                    transition={BH_TRANSITION_FAST}
                     className="lux-btn-secondary px-7 py-2.5 text-xs font-medium min-h-[44px]"
                   >
                     تغییر مدیر و بازگشت
-                  </button>
-                </div>
+                  </motion.button>
+                </motion.div>
               )}
             </div>
           </div>

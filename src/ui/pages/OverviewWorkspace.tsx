@@ -1,5 +1,6 @@
 import { Icon } from '../components/Icon';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { computeOverviewMetrics, computeSmartRiskAlerts } from '../../core/domain/accountingCore';
 import {
   formatCompactRial,
@@ -34,10 +35,13 @@ import { ViewportPopover } from '../components/ViewportPopover';
 import { DailyQuickActionsBar } from '../components/DailyQuickActionsBar';
 import {
   AnimatedMoney,
+  BH_SPRING,
+  BH_TRANSITION_FAST,
   TactileCopyButton,
   triggerHaptic,
   useCardGlassTilt,
   useFlipListAnimation,
+  useMotionAllowed,
 } from '../components/MotionPrimitives';
 import {
   DEFAULT_OVERVIEW_CARD_ORDER,
@@ -279,6 +283,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth, accountMapping, accounts]
   );
 
+  const motionAllowed = useMotionAllowed();
   const animatedJournalsCount = useAnimatedNumber(metrics.totalJournalsCount);
   const animatedReconcilePct = useAnimatedNumber(metrics.bankReconcilePct);
 
@@ -402,7 +407,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         />
       )}
       {workspaceMode === 'uninitialized' && onOpenFreshStoreWizard && (
-        <div className="rounded-2xl p-3 sm:px-4 bg-amber-500/12 border border-amber-500/45 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
+        <motion.div
+          initial={motionAllowed ? { opacity: 0, y: -8 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={BH_SPRING}
+          className="rounded-2xl p-3 sm:px-4 bg-amber-500/12 border border-amber-500/45 flex flex-wrap items-center justify-between gap-2.5 glass-bento"
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
               <Icon name="lock_clock" className="w-[20px] h-[20px]" aria-hidden="true" />
@@ -418,27 +428,40 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             {onActivateDemoMode && (
-              <button
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onActivateDemoMode}
                 className="min-h-[38px] md:min-h-[34px] px-3 rounded-xl border border-amber-500/40 bg-white/80 dark:bg-dark-surface-container text-[11.5px] font-bold cursor-pointer whitespace-nowrap"
               >
                 ورود به حالت آزمایشی (نمونه)
-              </button>
+              </motion.button>
             )}
-            <button
+            <motion.button
               type="button"
+              whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+              whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={onOpenFreshStoreWizard}
               className="min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shadow-sm"
             >
               راه‌اندازی دفتر واقعی (تمیز)
-            </button>
+            </motion.button>
           </div>
-        </div>
+        </motion.div>
       )}
 
+      <AnimatePresence>
       {workspaceMode === 'demo' && showFreshStoreCard && onOpenFreshStoreWizard && (
-        <div className="rounded-2xl p-3 sm:px-4 bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2.5 glass-bento">
+        <motion.div
+          initial={motionAllowed ? { opacity: 0, y: -8 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          exit={motionAllowed ? { opacity: 0, y: -6, scale: 0.98 } : undefined}
+          transition={BH_SPRING}
+          className="rounded-2xl p-3 sm:px-4 bg-light-surface-container-lowest/42 dark:bg-dark-surface-container-lowest/42 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2.5 glass-bento"
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
               <Icon name="storefront" className="w-[20px] h-[20px]" aria-hidden="true" />
@@ -454,23 +477,32 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             {onOpenQuickCashflow && (
-              <button
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => onOpenQuickCashflow('receipt_from_party')}
                 className="min-h-[38px] md:min-h-[34px] px-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-[11.5px] font-bold cursor-pointer whitespace-nowrap"
               >
                 + دریافت / پرداخت و هزینه
-              </button>
+              </motion.button>
             )}
-            <button
+            <motion.button
               type="button"
+              whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+              whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={onOpenFreshStoreWizard}
               className="min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shadow-sm"
             >
               شروع تمیز دفتر واقعی
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               type="button"
+              whileHover={motionAllowed ? { scale: 1.05 } : undefined}
+              whileTap={motionAllowed ? { scale: 0.93 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={() => {
                 dismissFreshStoreOpeningCard();
                 setShowFreshStoreCard(false);
@@ -480,10 +512,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               className="min-h-[38px] min-w-[38px] md:min-h-[34px] md:min-w-[34px] rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer"
             >
               <Icon name="close" className="w-[16px] h-[16px]" aria-hidden="true" />
-            </button>
+            </motion.button>
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <div
         style={{ gap: 'var(--bh-section-gap, 14px)' }}
@@ -521,8 +554,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
             {/* Integrated Compact View Mode & Layout Customizer */}
             <div ref={layoutMenuRef} className="flex items-center gap-1 relative shrink-0">
-              <button
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.03 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={toggleExecutiveMode}
                 title={executiveMode ? 'بازگشت به نمای کامل داشبورد' : 'نمایش خلاصه مدیریتی (بدون شلوغی)'}
                 className={`inline-flex items-center gap-1 px-2.5 min-h-[36px] md:min-h-[32px] rounded-xl text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
@@ -533,9 +569,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               >
                 <Icon name={executiveMode ? 'visibility' : 'filter_center_focus'} className="w-[14px] h-[14px] md:w-[13px] md:h-[13px]" aria-hidden="true" />
                 <span>{executiveMode ? 'نمای خلاصه' : 'خلاصه'}</span>
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.03 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => {
                   setEditLayoutMode((v) => !v);
                   triggerHaptic('light');
@@ -550,9 +589,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               >
                 <Icon name={editLayoutMode ? 'check' : 'swap_vert'} className="w-[14px] h-[14px] md:w-[13px] md:h-[13px]" aria-hidden="true" />
                 <span>{editLayoutMode ? 'ذخیره چیدمان' : 'جابه‌جایی'}</span>
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.05 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.94 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => setLayoutMenuOpen((v) => !v)}
                 aria-expanded={layoutMenuOpen}
                 aria-label="تنظیم چیدمان داشبورد"
@@ -560,7 +602,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 className="bh-btn-secondary inline-flex items-center justify-center w-9 h-9 md:w-8 md:h-8 rounded-xl cursor-pointer"
               >
                 <Icon name="dashboard_customize" className="w-[16px] h-[16px] md:w-[15px] md:h-[15px]" aria-hidden="true" />
-              </button>
+              </motion.button>
               {layoutMenuOpen && (
                 <ViewportPopover
                   preferredAlign="end"
@@ -611,31 +653,40 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             {baseRoleFocus.summary}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <button
+            <motion.button
               type="button"
+              whileHover={motionAllowed ? { y: -1, scale: 1.02 } : undefined}
+              whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={() => onNavigateTab(baseRoleFocus.targetTab)}
               className="bh-btn-primary min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               {baseRoleFocus.ctaLabel}
-            </button>
+            </motion.button>
             {onOpenQuickCashflow && (
-              <button
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { y: -1, scale: 1.02 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => onOpenQuickCashflow('receipt_from_party')}
                 className="bh-btn-secondary min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Icon name="payments" className="w-[15px] h-[15px] text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <span>دریافت / هزینه ساده</span>
-              </button>
+              </motion.button>
             )}
-            <button
+            <motion.button
               type="button"
+              whileHover={motionAllowed ? { y: -1, scale: 1.02 } : undefined}
+              whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={onOpenNewJournal}
               className="bh-btn-secondary min-h-[38px] md:min-h-[34px] px-3.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Icon name="add" className="w-[15px] h-[15px]" aria-hidden="true" />
               <span>سند دستی</span>
-            </button>
+            </motion.button>
           </div>
         </article>
 
@@ -662,10 +713,17 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </button>
             </div>
             <div className="flex flex-col gap-1.5">
+              <AnimatePresence initial={false}>
               {(showAllAlerts ? riskAlerts.slice(0, 6) : riskAlerts.slice(0, 2)).map((al) => (
-                <button
+                <motion.button
                   key={al.id}
                   type="button"
+                  initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={motionAllowed ? { opacity: 0, height: 0, marginBottom: 0 } : undefined}
+                  whileHover={motionAllowed ? { x: -2 } : undefined}
+                  whileTap={motionAllowed ? { scale: 0.99 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={() => onNavigateTab(al.targetTab)}
                   className={`w-full text-right px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                     al.tone === 'danger'
@@ -683,8 +741,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     </div>
                   </div>
                   <Icon name="chevron_left" className="w-[15px] h-[15px] text-light-on-surface-variant shrink-0" />
-                </button>
+                </motion.button>
               ))}
+              </AnimatePresence>
               {riskAlerts.length > 2 && (
                 <button
                   type="button"
@@ -797,13 +856,16 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             {metrics.cashflowModes.map((mode) => {
               const selected = cashflowId === mode.id;
               return (
-                <button
+                <motion.button
                   key={mode.id}
                   type="button"
                   aria-pressed={selected}
+                  whileHover={motionAllowed ? { y: -1 } : undefined}
+                  whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={() => setCashflowId(mode.id)}
                   onMouseEnter={() => setCashflowId(mode.id)}
-                      className={`min-w-[68%] sm:min-w-0 snap-start bh-card-interactive text-right rounded-xl p-2 transition-all cursor-pointer flex flex-col gap-1 border ${
+                      className={`min-w-[68%] sm:min-w-0 snap-start bh-card-interactive text-right rounded-xl p-2 transition-colors cursor-pointer flex flex-col gap-1 border ${
                         selected
                           ? 'bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/60 border-light-outline-variant dark:border-dark-outline-variant shadow-sm'
                           : 'bg-light-surface-container-low/26 dark:bg-dark-surface-container-low/28 border-transparent hover:bg-light-surface-container-lowest/42'
@@ -824,14 +886,19 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                           <circle cx={mode.cx} cy={mode.cy} r="2.2" fill="currentColor" />
                         </svg>
                       </div>
-                    </button>
+                    </motion.button>
                   );
                 })}
               </div>
 
-              <div
+              <AnimatePresence mode="wait" initial={false}>
+              <motion.div
                 key={cashflowId}
-                className="animate-kpi-swap flex flex-wrap items-center justify-between gap-2 rounded-lg bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/35 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
+                initial={motionAllowed ? { opacity: 0, y: 4 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+                transition={BH_TRANSITION_FAST}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-light-surface-container-low/32 dark:bg-dark-surface-container-low/35 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
               >
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
                   <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
@@ -872,7 +939,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     {activeCashflow.delta}
                   </span>
                 </div>
-              </div>
+              </motion.div>
+              </AnimatePresence>
             </article>
             )}
 
@@ -900,53 +968,53 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
           {/* Filter Pills */}
           <div role="tablist" aria-label="فیلتر وضعیت دفاتر" className="flex items-center gap-1.5">
-            <button
-              role="tab"
-              type="button"
-              aria-selected={ledgerFilter === 'all'}
-              onClick={() => setLedgerFilter('all')}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                ledgerFilter === 'all'
-                  ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shadow-sm'
-                  : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
-              }`}
-            >
-              همه
-            </button>
-            <button
-              role="tab"
-              type="button"
-              aria-selected={ledgerFilter === 'active'}
-              onClick={() => setLedgerFilter('active')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                ledgerFilter === 'active'
-                  ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shadow-sm'
-                  : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
-              متوازن
-            </button>
-            <button
-              role="tab"
-              type="button"
-              aria-selected={ledgerFilter === 'full'}
-              onClick={() => setLedgerFilter('full')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                ledgerFilter === 'full'
-                  ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shadow-sm'
-                  : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true" />
-              نیازمند بررسی
-            </button>
+            {([
+              { id: 'all' as const, label: 'همه', dotClass: '' },
+              { id: 'active' as const, label: 'متوازن', dotClass: 'bg-success' },
+              { id: 'full' as const, label: 'نیازمند بررسی', dotClass: 'bg-light-primary' },
+            ]).map((pill) => {
+              const active = ledgerFilter === pill.id;
+              return (
+                <motion.button
+                  key={pill.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  whileTap={motionAllowed ? { scale: 0.95 } : undefined}
+                  onClick={() => setLedgerFilter(pill.id)}
+                  className={`relative inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                    active
+                      ? 'text-light-on-surface dark:text-dark-on-surface'
+                      : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="overview-ledger-filter-pill"
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    {pill.dotClass && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${pill.dotClass}`} aria-hidden="true" />
+                    )}
+                    {pill.label}
+                  </span>
+                </motion.button>
+              );
+            })}
           </div>
 
           <div className="flex flex-col gap-2">
+            <AnimatePresence initial={false}>
             {filteredLedgers.map((item) => (
-              <div
+              <motion.div
                 key={item.id}
+                initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={motionAllowed ? { opacity: 0, scale: 0.97 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 className="bg-light-surface-container-low/28 dark:bg-dark-surface-container-low/32 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-2.5 glass-bento-inner flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1023,8 +1091,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     </table>
                   </div>
                 )}
-              </div>
+              </motion.div>
             ))}
+            </AnimatePresence>
           </div>
         </article>
         )}
@@ -1075,8 +1144,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
 
           {/* Top-Right Callout */}
-          <button
+          <motion.button
             type="button"
+            whileHover={motionAllowed ? { y: -2, scale: 1.02 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={() => onNavigateTab('ledger')}
             className="hidden md:flex items-center gap-2.5 bh-glass-btn bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 border rounded-xl px-3 py-2 absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
           >
@@ -1089,11 +1161,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 {toPersianDigits(metrics.draftJournalsCount)} سند پیش‌نویس · {toPersianDigits(metrics.postedJournalsCount)} قطعی
               </span>
             </div>
-          </button>
+          </motion.button>
 
           {/* Bottom-Left Callout */}
-          <button
+          <motion.button
             type="button"
+            whileHover={motionAllowed ? { y: -2, scale: 1.02 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={onOpenReconcile}
             className="hidden md:flex items-center gap-2.5 bh-glass-btn bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 border rounded-xl px-3 py-2 absolute bottom-3 start-3 z-10 cursor-pointer hover:border-success"
           >
@@ -1106,7 +1181,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 {toPersianDigits(metrics.bankReconcilePct)}٪ تطبیق · {toPersianDigits(metrics.activeBankAccountsCount)} حساب فعال
               </span>
             </div>
-          </button>
+          </motion.button>
 
           {/* 3 Interactive Spatial Hotspots */}
           {hotspots.map((spot) => {
@@ -1119,8 +1194,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 }}
                 className={`hidden sm:block absolute ${isOpen ? 'z-40' : 'z-20'} ${spot.positionClass}`}
               >
-                <button
+                <motion.button
                   type="button"
+                  whileHover={motionAllowed ? { y: -1, scale: 1.03 } : undefined}
+                  whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={() => setActiveHotspotId(isOpen ? null : spot.id)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bh-glass-btn bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 border text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
                 >
@@ -1130,7 +1208,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   <span className="text-[11px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {spot.badge}
                   </span>
-                </button>
+                </motion.button>
                 {isOpen && (
                   <ViewportPopover
                     preferredAlign={spot.id === 'fifo' ? 'start' : 'end'}
@@ -1372,8 +1450,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </div>
             </header>
 
+            <AnimatePresence>
             {selectedTurnoverIdx !== null && metrics.sixMonthTurnover[selectedTurnoverIdx] && (
-              <div className="bh-scrub-pop flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 border border-light-outline-variant/70 text-[10.5px] tabular-nums">
+              <motion.div
+                initial={motionAllowed ? { opacity: 0, y: -4, scale: 0.97 } : false}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={motionAllowed ? { opacity: 0, y: -3, scale: 0.97 } : undefined}
+                transition={BH_TRANSITION_FAST}
+                className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-light-surface-container-low/90 dark:bg-dark-surface-container/90 border border-light-outline-variant/70 text-[10.5px] tabular-nums"
+              >
                 <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
                   {metrics.sixMonthTurnover[selectedTurnoverIdx].month}
                 </span>
@@ -1383,8 +1468,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <span className="text-warning font-semibold sensitive-money">
                   بستانکار: {toPersianDigits(metrics.sixMonthTurnover[selectedTurnoverIdx].creditM)}M
                 </span>
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
 
             <div
               className="grid grid-cols-6 gap-1.5 items-end h-24 pt-1 flex-1 touch-pan-y select-none"
@@ -1539,7 +1625,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               })}
             </div>
 
-            <div className="lg:col-span-5 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/34 border border-light-outline-variant p-2.5 flex flex-col gap-2 text-[11px]">
+            <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${defaultSelectedDayObj?.dateStr ?? 'none'}-${heatmapDirection}`}
+              initial={motionAllowed ? { opacity: 0, y: 4 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -3 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="lg:col-span-5 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/34 border border-light-outline-variant p-2.5 flex flex-col gap-2 text-[11px]"
+            >
               <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
                 <span className="font-bold">
                   {defaultSelectedDayObj
@@ -1566,9 +1660,12 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   {defaultSelectedDayObj.items
                     .filter((it) => heatmapDirection === 'all' || it.direction === heatmapDirection)
                     .map((it) => (
-                      <button
+                      <motion.button
                         key={it.id}
                         type="button"
+                        whileHover={motionAllowed ? { x: -2 } : undefined}
+                        whileTap={motionAllowed ? { scale: 0.99 } : undefined}
+                        transition={BH_TRANSITION_FAST}
                         onClick={() => onNavigateTab(it.targetTab)}
                         className="w-full text-right p-2 rounded-lg bh-glass-btn bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/85 border border-light-outline-variant/75 hover:border-light-primary cursor-pointer flex items-center justify-between gap-2"
                       >
@@ -1588,27 +1685,37 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                           {it.direction === 'receivable' ? '+' : '-'}
                           {formatCompactRial(it.amountIrr, currencyUnit)}
                         </span>
-                      </button>
+                      </motion.button>
                     ))}
                 </div>
               )}
-            </div>
+            </motion.div>
+            </AnimatePresence>
           </div>
         </article>
         )}
       </section>
       </div>
+      <AnimatePresence>
       {expandedCard && (
-        <div
+        <motion.div
           role="dialog"
           aria-modal="true"
           aria-label="نمای بزرگ‌نمایی شده نمودار"
+          initial={motionAllowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionAllowed ? { opacity: 0 } : undefined}
+          transition={BH_TRANSITION_FAST}
           onClick={() => setExpandedCard(null)}
           className="no-print fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
         >
-          <div
+          <motion.div
+            initial={motionAllowed ? { opacity: 0, scale: 0.94, y: 12 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+            transition={BH_SPRING}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-3xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-5 shadow-2xl bh-dialog-pop space-y-4"
+            className="w-full max-w-2xl rounded-3xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant/70 pb-2.5">
               <h3 className="font-title text-[16px] font-bold">
@@ -1616,20 +1723,23 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   ? 'تحلیل بزرگ‌نمایی گردش اسناد (۶ ماهه)'
                   : `نمای تفصیلی تقویم سررسیدها — ${metrics.dueDateHeatmap.monthTitle}`}
               </h3>
-              <button
+              <motion.button
                 type="button"
+                whileHover={motionAllowed ? { scale: 1.08 } : undefined}
+                whileTap={motionAllowed ? { scale: 0.92 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => setExpandedCard(null)}
                 aria-label="بستن نمای بزرگ‌نمایی"
                 className="w-9 h-9 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer"
               >
                 <Icon name="close_fullscreen" className="w-[18px] h-[18px]" aria-hidden="true" />
-              </button>
+              </motion.button>
             </div>
 
             {expandedCard === 'turnover' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-6 gap-3 items-end h-56 pt-2">
-                  {metrics.sixMonthTurnover.map((pt) => {
+                  {metrics.sixMonthTurnover.map((pt, barIdx) => {
                     const debPct = Math.max(8, Math.round((pt.debitM / maxTurnoverM) * 100));
                     const credPct = Math.max(8, Math.round((pt.creditM / maxTurnoverM) * 100));
                     return (
@@ -1638,12 +1748,18 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                           {toPersianDigits(pt.debitM)}M
                         </div>
                         <div className="flex items-end gap-1.5 flex-1 w-full justify-center min-h-0">
-                          <span
-                            className="w-5 rounded-t-md bg-light-tertiary dark:bg-dark-tertiary"
+                          <motion.span
+                            initial={motionAllowed ? { scaleY: 0 } : false}
+                            animate={{ scaleY: 1 }}
+                            transition={{ ...BH_SPRING, delay: motionAllowed ? barIdx * 0.04 : 0 }}
+                            className="w-5 rounded-t-md bg-light-tertiary dark:bg-dark-tertiary origin-bottom"
                             style={{ height: `${debPct}%` }}
                           />
-                          <span
-                            className="w-5 rounded-t-md bg-warning"
+                          <motion.span
+                            initial={motionAllowed ? { scaleY: 0 } : false}
+                            animate={{ scaleY: 1 }}
+                            transition={{ ...BH_SPRING, delay: motionAllowed ? barIdx * 0.04 + 0.03 : 0 }}
+                            className="w-5 rounded-t-md bg-warning origin-bottom"
                             style={{ height: `${credPct}%` }}
                           />
                         </div>
@@ -1664,9 +1780,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 </div>
               </div>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 };

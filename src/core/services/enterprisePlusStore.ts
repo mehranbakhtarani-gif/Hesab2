@@ -409,11 +409,45 @@ export interface PayrollTimesheetRow {
   loanDeductionIrr: number;
 }
 
-export function computeTimesheetNetPay(row: PayrollTimesheetRow) {
-  const hourly = row.baseSalaryIrr / 220;
-  const overtimePayIrr = Math.round(row.overtimeHours * hourly * 1.4);
-  const shiftPayIrr = Math.round(row.shiftHours * hourly * 0.225);
-  const missionPayIrr = Math.round(row.missionDays * (row.baseSalaryIrr / 30));
+export interface PayrollTimesheetPolicy {
+  monthlyStandardHours: number;
+  overtimeMultiplier: number;
+  shiftBonusMultiplier: number;
+  daysInMonth: number;
+}
+
+export const DEFAULT_TIMESHEET_POLICY_1404: PayrollTimesheetPolicy = {
+  monthlyStandardHours: 220,
+  overtimeMultiplier: 1.4,
+  shiftBonusMultiplier: 0.225,
+  daysInMonth: 30,
+};
+
+export function computeTimesheetNetPay(
+  row: PayrollTimesheetRow,
+  policy: Partial<PayrollTimesheetPolicy> = {}
+) {
+  const monthlyHours =
+    policy.monthlyStandardHours && policy.monthlyStandardHours > 0
+      ? policy.monthlyStandardHours
+      : DEFAULT_TIMESHEET_POLICY_1404.monthlyStandardHours;
+  const overtimeMult =
+    policy.overtimeMultiplier && policy.overtimeMultiplier >= 0
+      ? policy.overtimeMultiplier
+      : DEFAULT_TIMESHEET_POLICY_1404.overtimeMultiplier;
+  const shiftMult =
+    policy.shiftBonusMultiplier && policy.shiftBonusMultiplier >= 0
+      ? policy.shiftBonusMultiplier
+      : DEFAULT_TIMESHEET_POLICY_1404.shiftBonusMultiplier;
+  const daysInMonth =
+    policy.daysInMonth && policy.daysInMonth > 0
+      ? policy.daysInMonth
+      : DEFAULT_TIMESHEET_POLICY_1404.daysInMonth;
+
+  const hourly = row.baseSalaryIrr / monthlyHours;
+  const overtimePayIrr = Math.round(row.overtimeHours * hourly * overtimeMult);
+  const shiftPayIrr = Math.round(row.shiftHours * hourly * shiftMult);
+  const missionPayIrr = Math.round(row.missionDays * (row.baseSalaryIrr / daysInMonth));
   const grossIrr = row.baseSalaryIrr + overtimePayIrr + shiftPayIrr + missionPayIrr;
   const netPayableIrr = Math.max(0, grossIrr - row.loanDeductionIrr);
   return { overtimePayIrr, shiftPayIrr, missionPayIrr, grossIrr, netPayableIrr };

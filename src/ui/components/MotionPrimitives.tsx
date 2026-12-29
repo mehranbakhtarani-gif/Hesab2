@@ -1,10 +1,159 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type HTMLMotionProps,
+  type Transition,
+} from 'motion/react';
 import { Icon } from './Icon';
 
+/* ============================================================================
+ * Shared Motion Tokens & Presets (GPU-composited transform/opacity only)
+ * ============================================================================ */
+
+export const BH_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+export const BH_SPRING: Transition = {
+  type: 'spring',
+  stiffness: 420,
+  damping: 32,
+  mass: 0.85,
+};
+
+export const BH_SPRING_SOFT: Transition = {
+  type: 'spring',
+  stiffness: 310,
+  damping: 28,
+  mass: 0.9,
+};
+
+export const BH_TRANSITION_FAST: Transition = {
+  duration: 0.17,
+  ease: BH_EASE,
+};
+
+export const BH_TRANSITION_VIEW: Transition = {
+  duration: 0.22,
+  ease: BH_EASE,
+};
+
+export function useMotionAllowed(): boolean {
+  const osReduced = useReducedMotion();
+  if (osReduced) return false;
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.getAttribute('data-motion') !== 'off';
+}
+
+export function useMotionTapProps(disabled = false) {
+  const allowed = useMotionAllowed();
+  if (!allowed || disabled) return {};
+  return {
+    whileHover: { y: -1, scale: 1.015 },
+    whileTap: { scale: 0.97 },
+    transition: BH_TRANSITION_FAST,
+  } as const;
+}
+
+/* ============================================================================
+ * Reusable Motion Building Blocks
+ * ============================================================================ */
+
+interface MotionModalDialogProps {
+  open: boolean;
+  onClose: () => void;
+  ariaLabel?: string;
+  maxWidthClass?: string;
+  backdropClassName?: string;
+  panelClassName?: string;
+  children: React.ReactNode;
+}
+
 /**
- * Trigger a subtle native haptic cue on supported touch devices.
- * Safely no-ops on desktop browsers or devices without vibration support.
+ * Smooth, accessible modal backdrop + scale/fade dialog driven by Motion.
+ * Automatically honors prefers-reduced-motion and Escape key dismissal.
  */
+export const MotionModalDialog: React.FC<MotionModalDialogProps> = ({
+  open,
+  onClose,
+  ariaLabel,
+  maxWidthClass = 'max-w-lg',
+  backdropClassName = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print',
+  panelClassName = 'w-full rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 shadow-2xl max-h-[92dvh] overflow-y-auto',
+  children,
+}) => {
+  const allowed = useMotionAllowed();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="motion-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel}
+          onClick={onClose}
+          initial={allowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={allowed ? { opacity: 0 } : undefined}
+          transition={{ duration: 0.16, ease: BH_EASE }}
+          className={backdropClassName}
+        >
+          <motion.div
+            key="motion-modal-panel"
+            onClick={(e) => e.stopPropagation()}
+            initial={allowed ? { opacity: 0, scale: 0.96, y: 10 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={allowed ? { opacity: 0, scale: 0.97, y: 6 } : undefined}
+            transition={allowed ? BH_SPRING : { duration: 0 }}
+            className={`${maxWidthClass} ${panelClassName}`}
+          >
+            {children}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+interface MotionButtonProps extends HTMLMotionProps<'button'> {
+  disableMotionTap?: boolean;
+}
+
+export const MotionButton: React.FC<MotionButtonProps> = ({
+  disableMotionTap = false,
+  disabled,
+  children,
+  ...rest
+}) => {
+  const allowed = useMotionAllowed();
+  const interactive = allowed && !disableMotionTap && !disabled;
+  return (
+    <motion.button
+      disabled={disabled}
+      whileHover={interactive ? { y: -1 } : undefined}
+      whileTap={interactive ? { scale: 0.97 } : undefined}
+      transition={BH_TRANSITION_FAST}
+      {...rest}
+    >
+      {children}
+    </motion.button>
+  );
+};
+
+/* ============================================================================
+ * Trigger haptic cue on supported touch devices
+ * ============================================================================ */
+
 let lastScrollAt = 0;
 let lastHapticAt = 0;
 let scrollGuardBound = false;
@@ -80,7 +229,6 @@ export const AnimatedMoney: React.FC<AnimatedMoneyProps> = ({
     const tick = (now: number) => {
       const elapsed = now - startTime;
       const t = Math.min(1, elapsed / durationMs);
-      // easeOutCubic
       const eased = 1 - Math.pow(1 - t, 3);
       setDisplayValue(startVal + diff * eased);
       if (t < 1) {
@@ -125,6 +273,7 @@ export const SwipeableActionCard: React.FC<SwipeableActionCardProps> = ({
   const startXRef = useRef<number | null>(null);
   const startYRef = useRef<number | null>(null);
   const lockedHorizontalRef = useRef(false);
+  const allowed = useMotionAllowed();
 
   const maxReveal = Math.min(actions.length * 64, 152);
 
@@ -155,7 +304,6 @@ export const SwipeableActionCard: React.FC<SwipeableActionCardProps> = ({
         return;
       }
     }
-    // Allow swiping left OR right slightly to reveal trailing quick actions smoothly
     const clamped = Math.max(-maxReveal, Math.min(28, dx));
     setOffsetX(clamped);
   };
@@ -183,9 +331,10 @@ export const SwipeableActionCard: React.FC<SwipeableActionCardProps> = ({
           style={{ width: `${maxReveal}px` }}
         >
           {actions.map((act) => (
-            <button
+            <motion.button
               key={act.id}
               type="button"
+              whileTap={allowed ? { scale: 0.94 } : undefined}
               onClick={() => {
                 triggerHaptic('light');
                 setOffsetX(0);
@@ -201,24 +350,22 @@ export const SwipeableActionCard: React.FC<SwipeableActionCardProps> = ({
             >
               <Icon name={act.icon} className="w-4 h-4" />
               <span className="whitespace-nowrap">{act.label}</span>
-            </button>
+            </motion.button>
           ))}
         </div>
       )}
 
-      <div
+      <motion.div
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
-        style={{
-          transform: `translate3d(${offsetX}px, 0, 0)`,
-          transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
+        animate={{ x: offsetX }}
+        transition={dragging || !allowed ? { duration: 0 } : BH_SPRING}
         className="relative z-10 bg-light-surface-container-lowest dark:bg-dark-surface-container-low"
       >
         {children}
-      </div>
+      </motion.div>
     </div>
   );
 };
@@ -232,7 +379,8 @@ interface MobileBottomSheetProps {
 }
 
 /**
- * Native-feeling modal: swipe-to-dismiss bottom sheet on mobile, centered scale dialog on desktop.
+ * Native-feeling modal powered by Motion:
+ * swipe-to-dismiss bottom sheet on mobile, centered spring dialog on desktop.
  */
 export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
   open,
@@ -243,6 +391,7 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
 }) => {
   const [dragY, setDragY] = useState(0);
   const startYRef = useRef<number | null>(null);
+  const allowed = useMotionAllowed();
 
   useEffect(() => {
     if (!open) {
@@ -256,47 +405,61 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm animate-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={ariaLabel}
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        onTouchStart={(e) => {
-          const target = e.currentTarget;
-          if (target.scrollTop <= 0) {
-            startYRef.current = e.touches[0]?.clientY ?? null;
-          }
-        }}
-        onTouchMove={(e) => {
-          if (startYRef.current === null) return;
-          const dy = (e.touches[0]?.clientY ?? 0) - startYRef.current;
-          if (dy > 0) setDragY(Math.min(180, dy));
-        }}
-        onTouchEnd={() => {
-          if (dragY > 85) {
-            triggerHaptic('light');
-            onClose();
-          }
-          setDragY(0);
-          startYRef.current = null;
-        }}
-        style={{
-          transform: dragY > 0 ? `translate3d(0, ${dragY}px, 0)` : undefined,
-          transition: dragY > 0 ? 'none' : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-        className={`w-full ${maxWidthClass} rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] max-h-[92dvh] overflow-y-auto shadow-2xl bh-bottom-sheet md:bh-dialog-pop`}
-      >
-        <div className="md:hidden bh-sheet-handle" aria-hidden="true" />
-        {children}
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="mobile-sheet-backdrop"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel}
+          onClick={onClose}
+          initial={allowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={allowed ? { opacity: 0 } : undefined}
+          transition={{ duration: 0.17, ease: BH_EASE }}
+        >
+          <motion.div
+            key="mobile-sheet-panel"
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => {
+              const target = e.currentTarget;
+              if (target.scrollTop <= 0) {
+                startYRef.current = e.touches[0]?.clientY ?? null;
+              }
+            }}
+            onTouchMove={(e) => {
+              if (startYRef.current === null) return;
+              const dy = (e.touches[0]?.clientY ?? 0) - startYRef.current;
+              if (dy > 0) setDragY(Math.min(180, dy));
+            }}
+            onTouchEnd={() => {
+              if (dragY > 85) {
+                triggerHaptic('light');
+                onClose();
+              }
+              setDragY(0);
+              startYRef.current = null;
+            }}
+            initial={allowed ? { opacity: 0, y: 28, scale: 0.98 } : false}
+            animate={{ opacity: 1, y: dragY, scale: 1 }}
+            exit={allowed ? { opacity: 0, y: 22, scale: 0.98 } : undefined}
+            transition={
+              dragY > 0
+                ? { duration: 0 }
+                : allowed
+                ? BH_SPRING
+                : { duration: 0 }
+            }
+            className={`w-full ${maxWidthClass} rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] max-h-[92dvh] overflow-y-auto shadow-2xl`}
+          >
+            <div className="md:hidden bh-sheet-handle" aria-hidden="true" />
+            {children}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -429,7 +592,7 @@ interface TactileCopyButtonProps {
 }
 
 /**
- * Tactile click-to-copy pill that morphs cleanly into an emerald confirmation check badge.
+ * Tactile click-to-copy pill powered by Motion that morphs smoothly into an emerald check badge.
  */
 export const TactileCopyButton: React.FC<TactileCopyButtonProps> = ({
   value,
@@ -441,6 +604,7 @@ export const TactileCopyButton: React.FC<TactileCopyButtonProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const allowed = useMotionAllowed();
 
   useEffect(() => {
     return () => {
@@ -465,12 +629,15 @@ export const TactileCopyButton: React.FC<TactileCopyButtonProps> = ({
   };
 
   return (
-    <button
+    <motion.button
       type="button"
       onClick={handleCopy}
+      whileHover={allowed ? { scale: 1.03 } : undefined}
+      whileTap={allowed ? { scale: 0.94 } : undefined}
+      transition={BH_TRANSITION_FAST}
       title={copied ? 'کپی شد' : `${label}: ${value}`}
       aria-label={copied ? 'کپی شد' : `${label}: ${value}`}
-      className={`inline-flex items-center gap-1 rounded-lg border transition-all duration-200 cursor-pointer active:scale-95 ${
+      className={`inline-flex items-center gap-1 rounded-lg border transition-colors duration-200 cursor-pointer ${
         compact ? 'px-1.5 py-0.5 text-[10.5px]' : 'px-2 py-0.5 text-[11px]'
       } ${
         copied
@@ -483,14 +650,25 @@ export const TactileCopyButton: React.FC<TactileCopyButtonProps> = ({
           {displayText}
         </span>
       )}
-      <Icon
-        name={copied ? 'check' : 'content_copy'}
-        className={`w-3 h-3 shrink-0 transition-transform duration-200 ${
-          copied ? 'scale-110 text-emerald-600 dark:text-emerald-300' : 'opacity-75'
-        }`}
-        aria-hidden="true"
-      />
-      {copied && <span className="text-[10px] font-bold">کپی شد</span>}
-    </button>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={copied ? 'copied' : 'idle'}
+          initial={allowed ? { opacity: 0, scale: 0.7 } : false}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={allowed ? { opacity: 0, scale: 0.7 } : undefined}
+          transition={{ duration: 0.14 }}
+          className="inline-flex items-center gap-1"
+        >
+          <Icon
+            name={copied ? 'check' : 'content_copy'}
+            className={`w-3 h-3 shrink-0 ${
+              copied ? 'text-emerald-600 dark:text-emerald-300' : 'opacity-75'
+            }`}
+            aria-hidden="true"
+          />
+          {copied && <span className="text-[10px] font-bold">کپی شد</span>}
+        </motion.span>
+      </AnimatePresence>
+    </motion.button>
   );
 };

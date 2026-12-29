@@ -1644,7 +1644,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <div>موجودی: <strong>{toPersianDigits(kardexTarget.qtyOnHand)} {kardexTarget.unit}</strong></div>
                 <div>
                   بهای واحد {costingMethod === 'weighted_avg' ? 'میانگین موزون' : 'FIFO'}:{' '}
-                  <strong className="sensitive-money">{formatMoney(kardexTarget.fifoUnitCost, currencyUnit)}</strong>
+                  <strong className="sensitive-money">
+                    {costingMethod === 'weighted_avg' && !Number.isInteger(kardexTarget.fifoUnitCost)
+                      ? `${toPersianDigits(
+                          (currencyUnit === 'IRT' ? kardexTarget.fifoUnitCost / 10 : kardexTarget.fifoUnitCost).toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 4,
+                          })
+                        )} ${currencyUnit === 'IRT' ? 'تومان' : 'ریال'}`
+                      : formatMoney(kardexTarget.fifoUnitCost, currencyUnit)}
+                  </strong>
                 </div>
                 <div>ارزش کل: <strong className="sensitive-money">{formatMoney(kardexTarget.totalValue, currencyUnit)}</strong></div>
               </div>

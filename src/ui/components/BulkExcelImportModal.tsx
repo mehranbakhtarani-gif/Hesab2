@@ -8,8 +8,10 @@ import {
   parseSpreadsheetOrCsvRows,
 } from '../../core/services/exportUtils';
 import { ExcelImportParseResult } from '../../core/services/holooExcelImport';
+import { motion } from 'motion/react';
 import { Icon } from './Icon';
 import { BottomSheetGrabHandle } from './UiPrimitives';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 export interface BulkExcelPreviewColumn<T> {
   header: string;
@@ -48,6 +50,7 @@ export function BulkExcelImportModal<T>({
   const [uploadedRows, setUploadedRows] = useState<string[][] | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [loadingFile, setLoadingFile] = useState(false);
+  const motionAllowed = useMotionAllowed();
 
   const parsedResult = useMemo(() => {
     const rows = uploadedRows ?? parseDelimitedTextRows(pasteText);
@@ -62,13 +65,21 @@ export function BulkExcelImportModal<T>({
   };
 
   const dialog = (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[95] bh-dialog-child flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={handleClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.97 } : undefined}
+        transition={BH_SPRING_SOFT}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
       >
@@ -193,16 +204,21 @@ export function BulkExcelImportModal<T>({
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={handleClose}
             className="min-h-[44px] md:min-h-0 px-3.5 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container cursor-pointer font-semibold"
           >
             انصراف
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
             disabled={parsedResult.items.length === 0}
+            whileHover={motionAllowed && parsedResult.items.length > 0 ? { scale: 1.015 } : undefined}
+            whileTap={motionAllowed && parsedResult.items.length > 0 ? { scale: 0.97 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={() => {
               if (parsedResult.items.length === 0) return;
               onConfirm(parsedResult.items);
@@ -215,10 +231,10 @@ export function BulkExcelImportModal<T>({
             {confirmLabel
               ? confirmLabel(parsedResult.items.length)
               : `ثبت ${toPersianDigits(parsedResult.items.length)} ${entityUnitLabel}`}
-          </button>
+          </motion.button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 
   return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;

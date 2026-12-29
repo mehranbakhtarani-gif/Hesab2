@@ -1,6 +1,13 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
-import { useIcePointerProps } from './MotionPrimitives';
+import {
+  BH_SPRING,
+  BH_SPRING_SOFT,
+  BH_TRANSITION_FAST,
+  useIcePointerProps,
+  useMotionAllowed,
+} from './MotionPrimitives';
 import { authFetch } from '../../lib/firebase';
 import { computeLiveTrialBalance } from '../../core/domain/accountingCore';
 import {
@@ -248,6 +255,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [fxShockPct, setFxShockPct] = useState(12);
   const [salesDeltaPct, setSalesDeltaPct] = useState(15);
   const [arDelayDays, setArDelayDays] = useState(10);
+  const motionAllowed = useMotionAllowed();
 
   const parsedVoiceDraft: VoiceParsedDraft | null = useMemo(
     () => parseVoiceAccountingCommand(voiceText, parties, inventory),
@@ -1151,7 +1159,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   // Minimized sleek bar on desktop
   if (isMinimized) {
     return (
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 16, scale: 0.94 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 10, scale: 0.94 } : undefined}
+        transition={BH_SPRING}
         className="hidden md:flex fixed bottom-5 end-5 z-[90] no-print items-center gap-2.5 ps-3 pe-2 py-2 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border border-indigo-500/25 shadow-xl shadow-indigo-950/15"
         role="region"
         aria-label="دستیار هوشمند کوچک‌شده"
@@ -1176,33 +1188,42 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             <Icon name="expand_less" className="w-[16px] h-[16px]" />
           </span>
         </button>
-        <button
+        <motion.button
           type="button"
+          whileTap={motionAllowed ? { scale: 0.9 } : undefined}
           onClick={onClose}
           aria-label="بستن دستیار هوشمند"
           className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container hover:text-light-on-surface cursor-pointer"
         >
           <Icon name="close" className="w-[15px] h-[15px]" />
-        </button>
-      </div>
+        </motion.button>
+      </motion.div>
     );
   }
 
   return (
     <>
       {/* Mobile-only subtle dismiss backdrop */}
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        exit={motionAllowed ? { opacity: 0 } : undefined}
+        transition={BH_TRANSITION_FAST}
         className="md:hidden fixed inset-0 z-[88] bg-slate-950/35 backdrop-blur-[2px] no-print"
         aria-hidden="true"
         onClick={onClose}
       />
 
       {/* Sleek Gemini-inspired Floating Assistant Panel with Dynamic Aurora Stage */}
-      <aside
+      <motion.aside
         role="dialog"
         aria-modal="false"
         aria-label="دستیار هوش مصنوعی بیلیون حساب"
-        className={`bh-gemini-stage animate-modal-panel fixed z-[90] no-print flex flex-col bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-2xl border border-indigo-500/25 dark:border-indigo-400/25 shadow-2xl shadow-indigo-950/20 dark:shadow-slate-950/75 transition-[width,height] duration-200 ease-out
+        initial={motionAllowed ? { opacity: 0, y: 24, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : undefined}
+        transition={BH_SPRING_SOFT}
+        className={`bh-gemini-stage fixed z-[90] no-print flex flex-col bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-2xl border border-indigo-500/25 dark:border-indigo-400/25 shadow-2xl shadow-indigo-950/20 dark:shadow-slate-950/75 transition-[width,height] duration-200 ease-out
           inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] h-[min(86dvh,740px)] rounded-3xl
           md:inset-x-auto md:bottom-5 md:end-5
           ${
@@ -1312,17 +1333,24 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   key={tb.id}
                   type="button"
                   onClick={() => setActiveTab(tb.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 min-h-[33px] rounded-full text-[11.5px] whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                  className={`relative inline-flex items-center gap-1.5 px-3 min-h-[33px] rounded-full text-[11.5px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 text-white font-bold shadow-sm shadow-indigo-950/20'
+                      ? 'text-white font-bold'
                       : 'bh-glass-btn font-medium'
                   }`}
                 >
-                  <Icon name={tb.icon} className="w-[14px] h-[14px] shrink-0" />
-                  <span>{tb.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId={motionAllowed ? 'ai-assistant-tab-pill' : undefined}
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-full bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 shadow-sm shadow-indigo-950/20"
+                    />
+                  )}
+                  <Icon name={tb.icon} className="relative z-10 w-[14px] h-[14px] shrink-0" />
+                  <span className="relative z-10">{tb.label}</span>
                   {typeof tb.badge === 'number' && tb.badge > 0 && (
                     <span
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
+                      className={`relative z-10 px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
                         active
                           ? 'bg-white/25 text-white'
                           : 'bg-amber-500 text-white'
@@ -1337,9 +1365,17 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           </div>
         </nav>
 
+        <AnimatePresence mode="wait" initial={false}>
         {/* TAB 1: Gemini-Style Conversational Copilot */}
         {activeTab === 'chat' && (
-          <div className="relative z-10 flex-1 min-h-0 flex flex-col">
+          <motion.div
+            key="ai-tab-chat"
+            initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+            transition={BH_TRANSITION_FAST}
+            className="relative z-10 flex-1 min-h-0 flex flex-col"
+          >
             {/* Compact Engine & Voice Controls Bar */}
             <div className="px-3.5 py-1.5 flex items-center justify-between gap-2 border-b border-light-outline-variant/35 dark:border-dark-outline-variant/35 bg-light-surface-container-low/25 dark:bg-dark-surface-container/25 backdrop-blur-sm shrink-0 text-[11px]">
               <div className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/80 border border-light-outline-variant/75 dark:border-dark-outline-variant/75">
@@ -1948,12 +1984,19 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </form>
             </div>
             </div>
-          </div>
+            </motion.div>
         )}
 
         {/* SECONDARY TABS: Lazy-Loaded Split Module */}
         {activeTab !== 'chat' && (
-          <div className="relative z-10 flex-1 min-h-0 flex flex-col">
+          <motion.div
+            key={`ai-tab-${activeTab}`}
+            initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+            transition={BH_TRANSITION_FAST}
+            className="relative z-10 flex-1 min-h-0 flex flex-col"
+          >
             <Suspense
               fallback={
                 <div className="flex-1 flex items-center justify-center p-8 text-[12px] text-light-on-surface-variant gap-2">
@@ -2020,9 +2063,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 onToggleEnsemble={onToggleEnsemble}
               />
             </Suspense>
-          </div>
+          </motion.div>
         )}
-      </aside>
+        </AnimatePresence>
+      </motion.aside>
     </>
   );
 };

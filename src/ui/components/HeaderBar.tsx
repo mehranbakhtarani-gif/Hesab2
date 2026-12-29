@@ -1,5 +1,6 @@
 import { Icon } from './Icon';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { CurrencyUnit, NavTab, NotificationItem, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../../core/domain/types';
 import { toPersianDigits, USER_ROLE_LABELS } from '../../core/domain/accountingData';
 import { isTabAllowedForRole, PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../../core/services/enterpriseEngines';
@@ -9,6 +10,7 @@ import { getSyncDeviceInfo, SYNC_DEVICES } from '../../core/sync/types';
 import { EncryptedBackupMeta, getLastEncryptedBackupMeta } from '../../core/storage/localStorage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { HeaderMobileDock } from './header/HeaderMobileDock';
+import { BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { SmartHoverCoach } from './SmartHoverCoach';
 import {
   applyMotionLevelAttribute,
@@ -149,6 +151,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [moreModulesOpen, setMoreModulesOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [nowClock, setNowClock] = useState('');
+  const allowed = useMotionAllowed();
 
   const notifRef = useRef<HTMLDivElement>(null);
   const roleRef = useRef<HTMLDivElement>(null);
@@ -466,8 +469,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       {/* Brand Mark + Direct Sidebar Toggle (Desktop lg+) */}
       <div className="order-1 flex items-center gap-1.5 shrink-0 min-w-0">
         {onToggleNavLayoutMode && (
-          <button
+          <motion.button
             type="button"
+            whileHover={allowed ? { scale: 1.05 } : undefined}
+            whileTap={allowed ? { scale: 0.93 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={onToggleNavLayoutMode}
             title={
               navLayoutMode === 'rail'
@@ -487,10 +493,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             }`}
           >
             <Icon name={navLayoutMode === 'rail' ? 'menu_open' : 'view_sidebar'} className="w-[18px] h-[18px]" aria-hidden="true" />
-          </button>
+          </motion.button>
         )}
-        <button
+        <motion.button
           type="button"
+          whileHover={allowed ? { y: -1 } : undefined}
+          whileTap={allowed ? { scale: 0.97 } : undefined}
+          transition={BH_TRANSITION_FAST}
           onClick={() => onSelectTab('overview')}
           title={companyName}
           className="bh-header-pill-btn flex items-center gap-2 px-2 sm:px-2.5 py-1 min-w-0 max-w-[132px] sm:max-w-[205px] xl:max-w-none rounded-full border shadow-sm cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50"
@@ -533,7 +542,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               )}
             </div>
           )}
-        </button>
+        </motion.button>
         {uiLayout.showCompanyBadge && companyName && (
           <span
             title={companyName}
@@ -584,11 +593,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   const active = activeTab === tab.id;
                   const iconOnlyTabs = compactHeaderNav || uiLayout.compactHeaderTabs;
                   return (
-                    <button
+                    <motion.button
                       key={tab.id}
                       ref={(el) => {
                         desktopBtnRefs.current[tab.id] = el;
                       }}
+                      whileTap={allowed ? { scale: 0.95 } : undefined}
+                      transition={BH_TRANSITION_FAST}
                       role="tab"
                       type="button"
                       aria-selected={active}
@@ -602,7 +613,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     >
                       <Icon name={tab.icon} className="w-[13.5px] h-[13.5px] xl:w-[14.5px] xl:h-[14.5px]" aria-hidden="true" />
                       {(!iconOnlyTabs || active) && <span>{tab.label}</span>}
-                    </button>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -611,11 +622,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
           {/* Standalone Symmetric Secondary Modules Pill (never clips primary track or dropdown!) */}
           <div className="relative z-10 shrink-0" ref={desktopMoreRef}>
-            <button
+            <motion.button
               ref={(el) => {
                 desktopBtnRefs.current['__more__'] = el;
               }}
               type="button"
+              whileHover={allowed ? { y: -1 } : undefined}
+              whileTap={allowed ? { scale: 0.96 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={(e) => {
                 e.stopPropagation();
                 setNotifOpen(false);
@@ -624,7 +638,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 setMoreModulesOpen((v) => !v);
               }}
               aria-expanded={moreModulesOpen}
-              className={`inline-flex items-center gap-0.5 lg:gap-1 px-2.5 xl:px-3 min-h-[40px] rounded-full border backdrop-blur-md shadow-sm text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
+              className={`inline-flex items-center gap-0.5 lg:gap-1 px-2.5 xl:px-3 min-h-[40px] rounded-full border backdrop-blur-md shadow-sm text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                 isSecondaryActive
                   ? 'bh-btn-primary'
                   : 'bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border-slate-900/12 dark:border-slate-100/14 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:border-light-primary/40'
@@ -633,8 +647,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <Icon name="apps" className="w-[13.5px] h-[13.5px] lg:w-[14px] lg:h-[14px] xl:w-[15px] xl:h-[15px]" aria-hidden="true" />
               <span>سایر</span>
               <span className="hidden xl:inline"> ماژول‌ها</span>
-              <Icon name="expand_more" className="w-[13px] h-[13px] xl:w-[14px] xl:h-[14px]" aria-hidden="true" />
-            </button>
+              <motion.span
+                animate={{ rotate: moreModulesOpen ? 180 : 0 }}
+                transition={BH_TRANSITION_FAST}
+                className="inline-flex items-center"
+              >
+                <Icon name="expand_more" className="w-[13px] h-[13px] xl:w-[14px] xl:h-[14px]" aria-hidden="true" />
+              </motion.span>
+            </motion.button>
 
             {moreModulesOpen && (() => {
               const groups = [
@@ -730,8 +750,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             if (!showQuickSearch) return null;
             return (
               <SmartHoverCoach key="quick_search" hintId="quick_search" className="hidden sm:inline-flex shrink-0">
-                <button
+                <motion.button
                   type="button"
+                  whileHover={allowed ? { y: -1 } : undefined}
+                  whileTap={allowed ? { scale: 0.95 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={onOpenQuickSearch}
                   aria-label="جستجوی هوشمند"
                   className="bh-header-pill-btn inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full border text-[12px] cursor-pointer"
@@ -743,7 +766,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   >
                     Ctrl+K
                   </kbd>
-                </button>
+                </motion.button>
               </SmartHoverCoach>
             );
           }
@@ -751,24 +774,30 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           if (actionId === 'currency_toggle') {
             if (!showCurrencyToggle) return null;
             return (
-              <button
+              <motion.button
                 key="currency_toggle"
                 type="button"
+                whileHover={allowed ? { y: -1 } : undefined}
+                whileTap={allowed ? { scale: 0.95 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onToggleCurrencyUnit}
                 title="تغییر واحد نمایش پول (ریال / تومان)"
                 aria-label="تغییر واحد نمایش پول"
                 className="bh-header-pill-btn hidden md:inline-flex items-center justify-center px-2.5 h-9 rounded-full border text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
               >
                 {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}
-              </button>
+              </motion.button>
             );
           }
 
           if (actionId === 'privacy_blur') {
             return (
-              <button
+              <motion.button
                 key="privacy_blur"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onTogglePrivacyBlur}
                 aria-pressed={privacyBlur}
                 title={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Alt+H)'}
@@ -780,15 +809,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 }`}
               >
                 <Icon name={privacyBlur ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
           if (actionId === 'theme_cycle') {
             return (
               <SmartHoverCoach key="theme_cycle" hintId="theme_cycle" className="hidden sm:inline-flex shrink-0">
-                <button
+                <motion.button
                   type="button"
+                  whileHover={allowed ? { y: -1 } : undefined}
+                  whileTap={allowed ? { scale: 0.95 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={onCycleThemeMode}
                   aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
                   className="bh-header-pill-btn inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-2.5 sm:h-9 rounded-full border cursor-pointer text-[11px] font-bold shrink-0"
@@ -805,23 +837,26 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     aria-hidden="true"
                   />
                   <span className="hidden xl:inline">{THEME_LABELS[themeMode]}</span>
-                </button>
+                </motion.button>
               </SmartHoverCoach>
             );
           }
 
           if (actionId === 'calculator') {
             return (
-              <button
+              <motion.button
                 key="calculator"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onOpenCalculator}
                 title="ماشین‌حساب مالی"
                 aria-label="باز کردن ماشین‌حساب"
                 className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name="calculate" className="w-[17px] h-[17px] text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
@@ -829,15 +864,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             if (!onOpenAi) return null;
             return (
               <SmartHoverCoach key="ai_assistant" hintId="ai_assistant" className="inline-flex shrink-0">
-                <button
+                <motion.button
                   type="button"
+                  whileHover={allowed ? { scale: 1.05 } : undefined}
+                  whileTap={allowed ? { scale: 0.93 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={onOpenAi}
                   title="دستیار هوشمند حسابداری"
                   aria-label="باز کردن دستیار هوشمند"
                   className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
                 >
                   <Icon name="auto_awesome" className="w-[17px] h-[17px] text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
-                </button>
+                </motion.button>
               </SmartHoverCoach>
             );
           }
@@ -845,56 +883,68 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           if (actionId === 'zen_mode') {
             if (!onToggleZenMode) return null;
             return (
-              <button
+              <motion.button
                 key="zen_mode"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onToggleZenMode}
                 title="حالت تمرکز روی داده‌ها (Alt+F)"
                 aria-label="تغییر حالت تمرکز"
                 className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name="fullscreen" className="w-[17px] h-[17px] text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
           if (actionId === 'quick_entry') {
             return (
-              <button
+              <motion.button
                 key="quick_entry"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onOpenMobileQuickEntry}
                 title="ثبت سریع فاکتور و سند (۱-کلیک)"
                 aria-label="ثبت سریع"
                 className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name="bolt" className="w-[17px] h-[17px] text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
           if (actionId === 'action_palette') {
             if (!onOpenActionPalette) return null;
             return (
-              <button
+              <motion.button
                 key="action_palette"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onOpenActionPalette}
                 title="پالت دستورات سریع (Alt+P)"
                 aria-label="پالت دستورات سریع"
                 className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name="terminal" className="w-[17px] h-[17px] text-light-primary dark:text-dark-primary" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
           if (actionId === 'audio_toggle') {
             if (!showAudioToggle || !onToggleAudio) return null;
             return (
-              <button
+              <motion.button
                 key="audio_toggle"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={onToggleAudio}
                 aria-pressed={audioEnabled}
                 title={audioEnabled ? 'قطع صدای افکت عملیات' : 'فعال‌سازی صدای افکت عملیات'}
@@ -902,15 +952,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name={audioEnabled ? 'volume_up' : 'volume_off'} className="w-[17px] h-[17px]" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
           if (actionId === 'rates_ticker_toggle') {
             return (
-              <button
+              <motion.button
                 key="rates_ticker_toggle"
                 type="button"
+                whileHover={allowed ? { scale: 1.05 } : undefined}
+                whileTap={allowed ? { scale: 0.93 } : undefined}
+                transition={BH_TRANSITION_FAST}
                 onClick={() => {
                   const next = saveUiLayoutPrefs({
                     ...uiLayout,
@@ -928,7 +981,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 }`}
               >
                 <Icon name="currency_exchange" className="w-[17px] h-[17px]" aria-hidden="true" />
-              </button>
+              </motion.button>
             );
           }
 
@@ -936,9 +989,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             return (
         <div key="tools_menu" className="relative" ref={toolsRef}>
           <SmartHoverCoach hintId="tools_menu">
-            <button
+            <motion.button
               type="button"
               data-spotlight="tools-menu"
+              whileHover={allowed ? { scale: 1.05 } : undefined}
+              whileTap={allowed ? { scale: 0.93 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={(e) => {
                 e.stopPropagation();
                 setNotifOpen(false);
@@ -951,7 +1007,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
             >
               <Icon name="tune" className="w-[18px] h-[18px]" aria-hidden="true" />
-            </button>
+            </motion.button>
           </SmartHoverCoach>
 
           {toolsOpen && (
@@ -1300,15 +1356,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             if (!onOpenCustomizeStudio) return null;
             return (
               <SmartHoverCoach key="customize_studio" hintId="customize_studio" className="hidden sm:inline-flex shrink-0">
-                <button
+                <motion.button
                   type="button"
                   data-spotlight="customize-studio"
+                  whileHover={allowed ? { scale: 1.05 } : undefined}
+                  whileTap={allowed ? { scale: 0.93 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   onClick={onOpenCustomizeStudio}
                   aria-label="شخصی‌سازی زنده برنامه و نوار ناوبری"
                   className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary/50 dark:hover:border-dark-primary/50 cursor-pointer shrink-0 transition-colors"
                 >
                   <Icon name="dashboard_customize" className="w-[17px] h-[17px]" aria-hidden="true" />
-                </button>
+                </motion.button>
               </SmartHoverCoach>
             );
           }
@@ -1316,8 +1375,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           if (actionId === 'notifications') {
             return (
         <div key="notifications" className="relative" ref={notifRef}>
-          <button
+          <motion.button
             type="button"
+            whileHover={allowed ? { scale: 1.05 } : undefined}
+            whileTap={allowed ? { scale: 0.93 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={(e) => {
               e.stopPropagation();
               setToolsOpen(false);
@@ -1336,7 +1398,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 aria-hidden="true"
               />
             )}
-          </button>
+          </motion.button>
 
           {notifOpen && (
             <ViewportPopover
@@ -1399,9 +1461,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             return (
         <div key="cloud_sync" className="relative" ref={roleRef}>
           <SmartHoverCoach hintId="cloud_sync" className="inline-flex shrink-0">
-            <button
+            <motion.button
               type="button"
               data-spotlight="cloud-sync"
+              whileHover={allowed ? { y: -1 } : undefined}
+              whileTap={allowed ? { scale: 0.96 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={(e) => {
                 e.stopPropagation();
                 setToolsOpen(false);
@@ -1467,7 +1532,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               </span>
             )}
             <Icon name="expand_more" className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />
-          </button>
+          </motion.button>
           </SmartHoverCoach>
 
           {roleOpen && (
@@ -1773,16 +1838,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
           if (actionId === 'settings') {
             return (
-        <button
+        <motion.button
           key="settings"
           type="button"
+          whileHover={allowed ? { scale: 1.05, rotate: 22 } : undefined}
+          whileTap={allowed ? { scale: 0.93 } : undefined}
+          transition={BH_TRANSITION_FAST}
           onClick={onOpenSettings}
           aria-label="تنظیمات سیستم"
           title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
           className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border hover:border-light-primary/45 cursor-pointer shrink-0"
         >
           <Icon name="settings" className="w-[18px] h-[18px]" aria-hidden="true" />
-        </button>
+        </motion.button>
             );
           }
 

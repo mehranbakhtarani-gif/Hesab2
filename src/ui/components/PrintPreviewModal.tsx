@@ -17,8 +17,10 @@ import {
   InvoiceRecord,
   JournalEntry,
 } from '../../core/domain/types';
+import { motion } from 'motion/react';
 import { PrintableDocumentSheet } from './PrintableDocumentSheet';
 import { ThermalReceiptSheet } from './ThermalReceiptSheet';
+import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface PrintPreviewModalProps {
   invoice?: InvoiceRecord | null;
@@ -56,6 +58,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const [stampDataUrl, setStampDataUrl] = useState('');
   const [signatureDataUrl, setSignatureDataUrl] = useState('');
   const [busyMode, setBusyMode] = useState<'pdf' | 'png' | 'share_pdf' | 'share_png' | 'copy_png' | null>(null);
+  const motionAllowed = useMotionAllowed();
 
   useEffect(() => {
     setPaperSize(initialPaperSize ?? invoiceSettings.paperSize);
@@ -180,14 +183,23 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
       role="dialog"
       aria-modal="true"
       aria-label="پیش‌نمایش چاپ و خروجی PDF"
     >
       {/* Top Toolbar (Hidden when printing) */}
-      <div className="sticky top-0 z-30 bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: -12 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={BH_SPRING_SOFT}
+        className="sticky top-0 z-30 bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print"
+      >
         <div className="flex items-center gap-2">
           <Icon name="print" className="text-light-primary dark:text-dark-primary" />
           <h2 className="font-title text-[14px] font-bold">
@@ -290,15 +302,16 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             چاپ مستقیم
           </button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container text-[12px] font-semibold cursor-pointer"
           >
             بستن
-          </button>
+          </motion.button>
         </div>
-      </div>
+      </motion.div>
 
       {/* Controls Strip: Watermark + Stamp + Signature */}
       <div className="bg-light-surface-container-low/95 dark:bg-dark-surface-container/95 border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 text-[11px] no-print">
@@ -377,7 +390,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       </div>
 
       {/* Printable Sheet Stage */}
-      <div className="flex-1 p-3 sm:p-8 flex justify-center items-start overflow-x-auto">
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 12, scale: 0.985 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={BH_SPRING_SOFT}
+        className="flex-1 p-3 sm:p-8 flex justify-center items-start overflow-x-auto"
+      >
         {isThermal ? (
           <ThermalReceiptSheet
             sheetRef={sheetRef}
@@ -406,7 +424,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             signatureDataUrl={signatureDataUrl}
           />
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

@@ -956,7 +956,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
     });
   });
 
-  app.post('/api/sms/send', async (req: Request, res: Response) => {
+  app.post('/api/sms/send', requireAuth, aiRateLimit(20), async (req: AuthRequest, res: Response) => {
     const cfg = readSmsConfig();
     if (!cfg.configured || !cfg.provider) {
       res.status(503).json({

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { normalizeAndValidateSayadiId, SHOP_EXPENSE_CATEGORIES } from '../../core/domain/accountingCore';
 import {
   formatMoney,
@@ -16,6 +17,7 @@ import type {
 } from '../../core/domain/types';
 import { Icon } from './Icon';
 import { AmountInput, BottomSheetGrabHandle, handleFormEnterKeyDown } from './UiPrimitives';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface QuickCashflowModalProps {
   open: boolean;
@@ -38,6 +40,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
 }) => {
   const [kind, setKind] = useState<SimpleCashflowKind>(initialKind);
   const [channel, setChannel] = useState<SimpleCashflowChannel>('bank');
+  const motionAllowed = useMotionAllowed();
   const [partyName, setPartyName] = useState('');
   const [amountStr, setAmountStr] = useState('');
   const [date, setDate] = useState(() => getTodayShamsi());
@@ -158,14 +161,22 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ثبت سریع دریافت، پرداخت و هزینه مغازه"
       onClick={onClose}
     >
-      <form
+      <motion.form
+        initial={motionAllowed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.97 } : undefined}
+        transition={BH_SPRING_SOFT}
         data-enter-nav="true"
         onKeyDown={(e) => handleFormEnterKeyDown(e, () => handleSubmit())}
         onSubmit={handleSubmit}
@@ -183,14 +194,16 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
               بدون نیاز به کدینگ حسابداری — سند دوبل، مانده طرف‌حساب و چک به‌صورت خودکار ثبت می‌شود
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileHover={motionAllowed ? { scale: 1.08 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.92 } : undefined}
             onClick={onClose}
             aria-label="بستن پنجره ثبت سریع"
             className="min-h-[40px] min-w-[40px] md:min-h-[32px] md:min-w-[32px] flex items-center justify-center rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer"
           >
             <Icon name="close" className="w-[18px] h-[18px]" />
-          </button>
+          </motion.button>
         </div>
 
         {/* 3-Tab Operation Switcher */}
@@ -215,13 +228,20 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
                       setChannel('cash');
                     }
                   }}
-                  className={`min-h-[42px] md:min-h-[34px] px-2 rounded-lg text-[11.5px] font-bold transition-all duration-150 cursor-pointer whitespace-nowrap truncate ${
+                  className={`relative min-h-[42px] md:min-h-[34px] px-2 rounded-lg text-[11.5px] font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap truncate ${
                     active
-                      ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-primary dark:text-dark-primary shadow-sm ring-1 ring-slate-900/5 dark:ring-slate-100/10'
+                      ? 'text-light-primary dark:text-dark-primary'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  {kindMeta[itemKind].title}
+                  {active && (
+                    <motion.span
+                      layoutId="quick-cashflow-tab-pill"
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shadow-sm ring-1 ring-slate-900/5 dark:ring-slate-100/10"
+                    />
+                  )}
+                  <span className="relative z-10">{kindMeta[itemKind].title}</span>
                 </button>
               );
             }
@@ -366,8 +386,15 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
         </div>
 
         {/* Conditional Cheque Details */}
+        <AnimatePresence initial={false}>
         {channel === 'cheque' && kind !== 'shop_expense' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant">
+          <motion.div
+            initial={motionAllowed ? { opacity: 0, y: -6, scale: 0.98 } : false}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={motionAllowed ? { opacity: 0, y: -4, scale: 0.98 } : undefined}
+            transition={BH_TRANSITION_FAST}
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant"
+          >
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-semibold">شماره سریال چک</span>
               <input
@@ -414,8 +441,9 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
                 className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px] text-center"
               />
             </label>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
 
         {/* Note & Auto-settle Option */}
         <label className="flex flex-col gap-1">
@@ -452,21 +480,25 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
         )}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
             onClick={onClose}
             className="min-h-[44px] md:min-h-[36px] px-4 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant font-semibold cursor-pointer whitespace-nowrap"
           >
             انصراف
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="submit"
+            whileHover={motionAllowed ? { scale: 1.02 } : undefined}
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             className={`min-h-[44px] md:min-h-[36px] px-5 rounded-xl text-white font-bold cursor-pointer whitespace-nowrap shadow-sm ${kindMeta[kind].accent}`}
           >
             {kindMeta[kind].submitLabel}
-          </button>
+          </motion.button>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 };

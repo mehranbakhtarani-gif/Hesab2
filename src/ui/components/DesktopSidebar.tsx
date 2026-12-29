@@ -1,9 +1,11 @@
 import { Icon } from './Icon';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { toPersianDigits, USER_ROLE_LABELS } from '../../core/domain/accountingData';
 import { isTabAllowedForRole, PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../../core/services/enterpriseEngines';
 import { NavTab, UserRole } from '../../core/domain/types';
 import { loadUiLayoutPrefs, UI_LAYOUT_CHANGED_EVENT } from '../../core/storage/uiLayoutPrefs';
+import { BH_EASE, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 export interface SidebarGroupDef {
   id: string;
@@ -103,6 +105,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   }, []);
 
   const isExpanded = pinned || hovered;
+  const allowed = useMotionAllowed();
   const railTrackRef = useRef<HTMLDivElement>(null);
   const itemBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [pill, setPill] = useState<{ y: number; h: number; visible: boolean }>({
@@ -233,8 +236,11 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
               بخش‌های سامانه
             </span>
           )}
-          <button
+          <motion.button
             type="button"
+            whileHover={allowed ? { scale: 1.05 } : undefined}
+            whileTap={allowed ? { scale: 0.93 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={onTogglePinned}
             title={pinned ? 'آزادسازی نوار کناری (جمع‌شدن خودکار)' : 'سنجاق و باز نگه داشتن نوار کناری'}
             aria-label={pinned ? 'بستن نوار کناری' : 'سنجاق کردن نوار کناری'}
@@ -245,7 +251,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             }`}
           >
             <Icon name={pinned ? 'keep_off' : 'keep'} className="w-[17px] h-[17px]" aria-hidden="true" />
-          </button>
+          </motion.button>
         </div>
 
         {/* Inline Quick Module Search (when expanded) */}
@@ -370,86 +376,99 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                     )
                   )}
 
-                  {isOpen && (
-                    <div className={`flex flex-col gap-0.5 ${isExpanded ? 'animate-accordion' : ''}`}>
-                      {grpItems.map((id) => {
-                        const meta = allMeta.get(id);
-                        if (!meta) return null;
-                        const active = activeTab === id;
-                        const badge = badges[id] ?? 0;
-                        const isPinnedMod = pinnedModules.includes(id);
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        key={`grp-${grp.id}`}
+                        initial={isExpanded && allowed ? { height: 0, opacity: 0 } : false}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={isExpanded && allowed ? { height: 0, opacity: 0 } : undefined}
+                        transition={{ duration: 0.2, ease: BH_EASE }}
+                        onAnimationComplete={measurePill}
+                        className="flex flex-col gap-0.5 overflow-hidden"
+                      >
+                        {grpItems.map((id) => {
+                          const meta = allMeta.get(id);
+                          if (!meta) return null;
+                          const active = activeTab === id;
+                          const badge = badges[id] ?? 0;
+                          const isPinnedMod = pinnedModules.includes(id);
 
-                        return (
-                          <div key={id} className="group/nav relative flex items-center">
-                            <button
-                              ref={(el) => {
-                                itemBtnRefs.current[id] = el;
-                              }}
-                              type="button"
-                              title={isExpanded ? undefined : meta.label}
-                              aria-label={meta.label}
-                              aria-current={active ? 'page' : undefined}
-                              onClick={() => handleNavigate(id)}
-                              className={`relative z-10 flex items-center rounded-xl transition-colors duration-200 cursor-pointer ${
-                                isExpanded
-                                  ? 'w-full gap-2 px-2.5 h-9 text-[12px] font-semibold'
-                                  : 'justify-center w-10 h-10 mx-auto'
-                              } ${
-                                active
-                                  ? 'text-white'
-                                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                              }`}
-                            >
-                              <Icon name={layoutPrefs.navTabIcons?.[id] || meta.icon} className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-                              {isExpanded && (
-                                <>
-                                  <span className="truncate flex-1 text-right">{meta.label}</span>
-                                  {badge > 0 && (
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${
-                                        active
-                                          ? 'bg-white/25 text-white'
-                                          : 'bg-light-primary/12 text-light-primary dark:text-dark-primary'
-                                      }`}
-                                    >
-                                      {toPersianDigits(badge)}
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                              {!isExpanded && badge > 0 && (
-                                <span
-                                  className="w-2 h-2 rounded-full bg-amber-400 border border-white dark:border-slate-900 absolute top-1.5 end-1.5"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </button>
-
-                            {isExpanded && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onTogglePinModule(id);
+                          return (
+                            <div key={id} className="group/nav relative flex items-center">
+                              <motion.button
+                                ref={(el) => {
+                                  itemBtnRefs.current[id] = el;
                                 }}
-                                aria-label={isPinnedMod ? `برداشتن سنجاق ${meta.label}` : `سنجاق کردن ${meta.label}`}
-                                title={isPinnedMod ? 'حذف از سنجاق‌شده‌ها' : 'سنجاق به بالای منو'}
-                                className={`absolute end-1 z-20 p-1 rounded-md opacity-0 group-hover/nav:opacity-100 transition-opacity cursor-pointer ${
+                                type="button"
+                                whileHover={allowed ? { x: isExpanded ? -2 : 0, scale: isExpanded ? 1 : 1.05 } : undefined}
+                                whileTap={allowed ? { scale: 0.96 } : undefined}
+                                transition={BH_TRANSITION_FAST}
+                                title={isExpanded ? undefined : meta.label}
+                                aria-label={meta.label}
+                                aria-current={active ? 'page' : undefined}
+                                onClick={() => handleNavigate(id)}
+                                className={`relative z-10 flex items-center rounded-xl transition-colors duration-200 cursor-pointer ${
+                                  isExpanded
+                                    ? 'w-full gap-2 px-2.5 h-9 text-[12px] font-semibold'
+                                    : 'justify-center w-10 h-10 mx-auto'
+                                } ${
                                   active
-                                    ? 'text-white/90 hover:bg-white/15'
-                                    : isPinnedMod
-                                    ? 'text-amber-500 hover:bg-amber-500/10'
-                                    : 'text-light-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                                    ? 'text-white'
+                                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                                 }`}
                               >
-                                <Icon name={isPinnedMod ? 'star' : 'star_outline'} className="w-[13px] h-[13px]" />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                                <Icon name={layoutPrefs.navTabIcons?.[id] || meta.icon} className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                                {isExpanded && (
+                                  <>
+                                    <span className="truncate flex-1 text-right">{meta.label}</span>
+                                    {badge > 0 && (
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${
+                                          active
+                                            ? 'bg-white/25 text-white'
+                                            : 'bg-light-primary/12 text-light-primary dark:text-dark-primary'
+                                        }`}
+                                      >
+                                        {toPersianDigits(badge)}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                                {!isExpanded && badge > 0 && (
+                                  <span
+                                    className="w-2 h-2 rounded-full bg-amber-400 border border-white dark:border-slate-900 absolute top-1.5 end-1.5"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </motion.button>
+
+                              {isExpanded && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onTogglePinModule(id);
+                                  }}
+                                  aria-label={isPinnedMod ? `برداشتن سنجاق ${meta.label}` : `سنجاق کردن ${meta.label}`}
+                                  title={isPinnedMod ? 'حذف از سنجاق‌شده‌ها' : 'سنجاق به بالای منو'}
+                                  className={`absolute end-1 z-20 p-1 rounded-md opacity-0 group-hover/nav:opacity-100 transition-opacity cursor-pointer ${
+                                    active
+                                      ? 'text-white/90 hover:bg-white/15'
+                                      : isPinnedMod
+                                      ? 'text-amber-500 hover:bg-amber-500/10'
+                                      : 'text-light-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                                  }`}
+                                >
+                                  <Icon name={isPinnedMod ? 'star' : 'star_outline'} className="w-[13px] h-[13px]" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}

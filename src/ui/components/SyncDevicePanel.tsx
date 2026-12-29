@@ -124,6 +124,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
   const [cloudBackups, setCloudBackups] = useState<SupabaseBackupMeta[]>([]);
   const [cloudBackupBusy, setCloudBackupBusy] = useState(false);
   const [cloudBackupFeedback, setCloudBackupFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
 
   // Sync URL input once async IndexedDB bootstrap finishes
   useEffect(() => {
@@ -159,16 +160,23 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
   }, [snapshot.initialized, snapshot.supabase.configured, snapshot.isNavigatorOnline, snapshot.modes.supabaseEnabled]);
 
   const handleSaveCloudBackup = async () => {
+    const cleanPass = backupPassphrase.trim();
+    if (cleanPass.length < 4) {
+      const msg = 'برای رمزگذاری AES-256 بکاپ ابری، لطفاً یک رمز عبور حداقل ۴ کاراکتری وارد کنید.';
+      setCloudBackupFeedback({ ok: false, text: msg });
+      onNotify?.(msg);
+      return;
+    }
     setCloudBackupBusy(true);
     setCloudBackupFeedback(null);
     try {
       const devLabel = snapshot.deviceId ? getSyncDeviceInfo(snapshot.deviceId).labelFa : 'نامشخص';
-      const res = await saveCloudBackup(`بکاپ ${devLabel}`);
+      const res = await saveCloudBackup(`بکاپ ${devLabel}`, cleanPass);
       const items = await listCloudBackups();
       setCloudBackups(items);
       const prunedMsg =
         res.deletedCount > 0 ? ` (${res.deletedCount} بکاپ قدیمی‌تر برای جلوگیری از پرشدن حافظه حذف شد)` : '';
-      const msg = `بکاپ ابری ذخیره شد؛ ${res.remainingCount} نسخه از حداکثر ${MAX_SUPABASE_BACKUPS} نسخه نگهداری می‌شود${prunedMsg}.`;
+      const msg = `بکاپ ابری رمزگذاری‌شده (AES-256) ذخیره شد؛ ${res.remainingCount} نسخه از حداکثر ${MAX_SUPABASE_BACKUPS} نسخه نگهداری می‌شود${prunedMsg}.`;
       setCloudBackupFeedback({ ok: true, text: msg });
       onNotify?.(msg);
     } catch (err) {
@@ -184,7 +192,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
     setCloudBackupBusy(true);
     setCloudBackupFeedback(null);
     try {
-      const summary = await restoreCloudBackup(id);
+      const summary = await restoreCloudBackup(id, backupPassphrase.trim() || undefined);
       const msg = `بازیابی و ادغام بدون تعارض انجام شد: ${summary.addedOperations} عملیات جدید، ${summary.newerLocalKept} رکورد جدیدتر محلی حفظ شد.`;
       setCloudBackupFeedback({ ok: true, text: msg });
       onNotify?.(msg);
@@ -426,12 +434,12 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
         </label>
       </div>
 
-      {/* Mode B: Supabase Cloud Sync */}
+      {/* Mode B: Supabase Encrypted Backup ONLY */}
       <div className="p-4 rounded-xl bg-white/85 dark:bg-dark-surface-container-low/85 border border-light-outline-variant space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold">
             <Cloud className="w-4 h-4 text-sky-600" />
-            <span>حالت B: همگام‌سازی ابری Supabase</span>
+            <span>حالت B: بکاپ ابری رمزگذاری‌شده Supabase (فقط پشتیبان‌گیری، حداکثر {MAX_SUPABASE_BACKUPS} نسخه)</span>
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge
@@ -448,6 +456,10 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
               فعال
             </label>
           </div>
+        </div>
+
+        <div className="text-[11px] rounded-lg border border-sky-500/20 bg-sky-500/6 px-3 py-1.5 text-sky-900 dark:text-sky-200 leading-relaxed">
+          معماری ذخیره‌سازی: داده‌ها آفلاین-اول روی دستگاه نگهداری می‌شوند و Supabase صرفاً برای نگهداری {MAX_SUPABASE_BACKUPS} نسخه آخر بکاپ رمزگذاری‌شده AES-256-GCM استفاده می‌شود (نه همگام‌سازی زنده عملیات).
         </div>
 
         {!snapshot.supabase.configured && (
@@ -568,12 +580,12 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
           />
         )}
 
-        {/* Rolling 3-Backup Storage in Supabase */}
+        {/* Rolling 3-Backup Encrypted Storage in Supabase */}
         <div className="pt-2.5 border-t border-light-outline-variant/70 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[11.5px] font-bold">
               <Database className="w-3.5 h-3.5 text-sky-600" />
-              <span>بکاپ‌های ابری Supabase (نگهداری خودکار {MAX_SUPABASE_BACKUPS} تای آخر)</span>
+              <span>بکاپ‌های ابری رمزگذاری‌شده Supabase (نگهداری خودکار {MAX_SUPABASE_BACKUPS} تای آخر)</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -592,10 +604,24 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 text-white text-[11px] font-semibold hover:bg-sky-800 disabled:opacity-50 cursor-pointer"
               >
                 <HardDriveDownload className="w-3 h-3" />
-                ذخیره بکاپ ابری الان
+                ذخیره بکاپ رمزگذاری‌شده الان
               </button>
             </div>
           </div>
+
+          <label className="flex flex-col gap-1 max-w-sm">
+            <span className="text-[11px] font-semibold text-light-on-surface-variant">
+              رمز عبور رمزگذاری AES-256-GCM (حداقل ۴ کاراکتر — هنگام بازیابی لازم است)
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={backupPassphrase}
+              onChange={(e) => setBackupPassphrase(e.target.value)}
+              placeholder="رمز عبور امن بکاپ ابری"
+              className="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2.5 py-1.5 text-[12px] font-mono"
+            />
+          </label>
 
           {cloudBackupFeedback && (
             <div

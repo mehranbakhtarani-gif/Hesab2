@@ -2,8 +2,10 @@ import { Icon } from './Icon';
 import { DiagnosticsPanel, SettingsStatusBar } from './DiagnosticsPanel';
 import { OpeningBalanceWizardModal } from './HolooCorporatePanels';
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { SettingsBackupTab } from './settings/SettingsBackupTab';
 import { SettingsP2PTab } from './settings/SettingsP2PTab';
+import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import {
   CURRENCY_META,
   RBAC_PERMISSION_LABELS,
@@ -163,6 +165,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [pinEditOpId, setPinEditOpId] = useState<string | null>(null);
   const [opCurrentPinDraft, setOpCurrentPinDraft] = useState('');
   const [opPinDraft, setOpPinDraft] = useState('');
+  const motionAllowed = useMotionAllowed();
 
   if (!open) return null;
 
@@ -240,14 +243,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="تنظیمات کاربری، شرکت و فاکتور"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, scale: 0.95, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
         className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell"
         onClick={(e) => e.stopPropagation()}
       >
@@ -332,26 +343,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               { id: 'backup' as const, label: 'پشتیبان و اسنپ‌شات', icon: 'backup' },
               { id: 'p2p' as const, label: 'همگام‌سازی و سیستم', icon: 'hub' },
               { id: 'diagnostics' as const, label: 'تست و عیب‌یابی', icon: 'monitor_heart' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`bh-tab-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                  activeTab === tab.id
-                    ? 'bg-light-primary dark:bg-dark-primary-container text-white shadow-sm'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container'
-                }`}
-              >
-                <Icon name={tab.icon} className="w-[14px] h-[14px]" />
-                <span>{tab.label}</span>
-              </button>
-            ))}
+            ].map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative bh-tab-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-white'
+                      : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="settings-modal-tab-pill"
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-full bg-light-primary dark:bg-dark-primary-container shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Icon name={tab.icon} className="w-[14px] h-[14px]" />
+                    <span>{tab.label}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {/* Independent Scrollable Tab Body */}
-        <div className="bh-dialog-body p-4 sm:p-5 flex flex-col gap-4">
+        <div className="bh-dialog-body p-4 sm:p-5">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeTab}
+              initial={motionAllowed ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -4 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="flex flex-col gap-4"
+            >
 
         {/* TAB 1: Profile, Theme/Aura, Accent Swatches, Audio Cues & Multi-Operator RBAC */}
         {activeTab === 'profile' && (
@@ -1416,8 +1448,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* TAB 6: Built-in Diagnostics & Self-Test Panel */}
         {activeTab === 'diagnostics' && <DiagnosticsPanel onNotify={onNotify} />}
+            </motion.div>
+          </AnimatePresence>
         </div>
-      </div>
+      </motion.div>
       {onEmitOpeningJournal && (
         <OpeningBalanceWizardModal
           open={openingWizardOpen}
@@ -1434,6 +1468,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           onClose={() => setOpeningWizardOpen(false)}
         />
       )}
-    </div>
+    </motion.div>
   );
 };

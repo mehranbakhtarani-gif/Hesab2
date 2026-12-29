@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import React, { useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { formatMoney, getTodayShamsi, toPersianDigits } from "../../../core/domain/accountingData";
 import {
   computeBankReconciliationSummary,
@@ -9,6 +10,7 @@ import { exportBulkImportTemplateXlsx, parseSpreadsheetOrCsvRows } from "../../.
 import { parseHolooBankTxRows } from "../../../core/services/holooExcelImport";
 import { BankTransaction, ChequeItem, CurrencyUnit, JournalEntry } from "../../../core/domain/types";
 import { AmountInput, handleFormEnterKeyDown } from "../UiPrimitives";
+import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
 
 /* 4. Bank Reconciliation Modal */
 export const BankReconcileModal: React.FC<{
@@ -17,6 +19,7 @@ export const BankReconcileModal: React.FC<{
   journals?: JournalEntry[];
   cheques?: ChequeItem[];
   currencyUnit: CurrencyUnit;
+  defaultBankAccountCode?: string;
   onReconcile: (
     id: string,
     matchedDocNumber?: string,
@@ -33,6 +36,7 @@ export const BankReconcileModal: React.FC<{
   journals = [],
   cheques = [],
   currencyUnit,
+  defaultBankAccountCode = '10201',
   onReconcile,
   onBatchReconcile,
   onAddBankTx,
@@ -46,8 +50,9 @@ export const BankReconcileModal: React.FC<{
   const [selectedRefByTx, setSelectedRefByTx] = useState<Record<string, string>>({});
   const [importMsg, setImportMsg] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const motionAllowed = useMotionAllowed();
 
-  const [bankAccountCode, setBankAccountCode] = useState('10201');
+  const [bankAccountCode, setBankAccountCode] = useState(defaultBankAccountCode);
   const [statementBalanceInput, setStatementBalanceInput] = useState('');
   const [amountTolerancePct, setAmountTolerancePct] = useState<number>(() => {
     try {
@@ -91,12 +96,13 @@ export const BankReconcileModal: React.FC<{
     const stmtBal = Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0;
     return computeBankReconciliationSummary({
       bankAccountCode,
+      bankNameFilter: txBank.trim() || undefined,
       statementEndingBalanceIrr: stmtBal,
       bankTxs: transactions,
       journals,
       cheques,
     });
-  }, [bankAccountCode, statementBalanceInput, transactions, journals, cheques]);
+  }, [bankAccountCode, txBank, statementBalanceInput, transactions, journals, cheques]);
 
   const manualEligibleJournals = useMemo(() => {
     const settledDocs = new Set(
@@ -152,14 +158,22 @@ export const BankReconcileModal: React.FC<{
   const unmatchedCount = transactions.filter((t) => !t.reconciled).length;
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, scale: 0.95, y: 12 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
+        transition={BH_SPRING}
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
@@ -423,8 +437,8 @@ export const BankReconcileModal: React.FC<{
             );
           })}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 

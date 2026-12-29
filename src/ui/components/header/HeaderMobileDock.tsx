@@ -1,5 +1,7 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { Icon } from '../Icon';
+import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from '../MotionPrimitives';
 import { ViewportPopover } from '../ViewportPopover';
 import { NavTab } from '../../../core/domain/types';
 
@@ -51,9 +53,14 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
   mobileBtnRefs,
   mobilePill,
 }) => {
+  const allowed = useMotionAllowed();
+
   return (
-    <nav
+    <motion.nav
       aria-label="منوی موبایل و تبلت بیلیون حساب"
+      initial={allowed ? { opacity: 0, y: 16 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={allowed ? BH_SPRING : { duration: 0 }}
       style={{
         bottom: 'calc(var(--bh-dock-bottom-gap, 10px) + env(safe-area-inset-bottom, 0px))',
         maxWidth: 'min(calc(var(--bh-dock-width, 92) * 1vw), 760px)',
@@ -80,11 +87,13 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
             {visibleMobileDockNav.map((tab) => {
               const active = activeTab === tab.id;
               return (
-                <button
+                <motion.button
                   key={tab.id}
                   ref={(el) => {
                     mobileBtnRefs.current[tab.id] = el;
                   }}
+                  whileTap={allowed ? { scale: 0.93 } : undefined}
+                  transition={BH_TRANSITION_FAST}
                   role="tab"
                   type="button"
                   aria-selected={active}
@@ -104,7 +113,7 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
                   >
                     {tab.label}
                   </span>
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -114,11 +123,13 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
 
         {/* Secondary Modules Dropdown for Mobile & Tablet */}
         <div className="relative z-10 shrink-0" ref={mobileMoreRef}>
-          <button
+          <motion.button
             ref={(el) => {
               mobileBtnRefs.current['__more__'] = el;
             }}
             type="button"
+            whileTap={allowed ? { scale: 0.93 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={(e) => {
               e.stopPropagation();
               onPrepareMoreToggle();
@@ -140,7 +151,7 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
             >
               سایر
             </span>
-          </button>
+          </motion.button>
 
           {moreModulesOpen && (
             <ViewportPopover
@@ -171,9 +182,10 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
                   {overflowMobilePrimaryNav.map((item) => {
                     const active = activeTab === item.id;
                     return (
-                      <button
+                      <motion.button
                         key={item.id}
                         type="button"
+                        whileTap={allowed ? { scale: 0.97 } : undefined}
                         onClick={() => {
                           setMoreModulesOpen(false);
                           onSelectTab(item.id);
@@ -186,7 +198,7 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
                       >
                         <Icon name={item.icon} className="w-[18px] h-[18px] text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
                         <span className="text-[12px] font-semibold leading-5">{item.label}</span>
-                      </button>
+                      </motion.button>
                     );
                   })}
                 </div>
@@ -194,9 +206,10 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
               {visibleSecondaryNav.map((item) => {
                 const active = activeTab === item.id;
                 return (
-                  <button
+                  <motion.button
                     key={item.id}
                     type="button"
+                    whileTap={allowed ? { scale: 0.97 } : undefined}
                     onClick={() => {
                       setMoreModulesOpen(false);
                       if (item.id === 'settings') {
@@ -220,7 +233,7 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
                         {item.desc}
                       </span>
                     </div>
-                  </button>
+                  </motion.button>
                 );
               })}
             </ViewportPopover>
@@ -228,21 +241,24 @@ export const HeaderMobileDock: React.FC<HeaderMobileDockProps> = ({
         </div>
 
         {onOpenAi && (
-          <button
+          <motion.button
             type="button"
             data-spotlight="ai-fab-mobile"
+            whileHover={allowed ? { scale: 1.06 } : undefined}
+            whileTap={allowed ? { scale: 0.91 } : undefined}
+            transition={BH_SPRING}
             onClick={() => {
               closeAllMenus();
               onOpenAi();
             }}
             aria-label="دستیار هوشمند"
             title="دستیار هوشمند"
-            className="relative z-10 flex items-center justify-center w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-full shrink-0 bg-gradient-to-br from-indigo-600 via-sky-600 to-teal-500 hover:brightness-110 text-white shadow-sm ring-1 ring-white/25 transition-transform active:scale-95 cursor-pointer"
+            className="relative z-10 flex items-center justify-center w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-full shrink-0 bg-gradient-to-br from-indigo-600 via-sky-600 to-teal-500 hover:brightness-110 text-white shadow-sm ring-1 ring-white/25 cursor-pointer"
           >
             <Icon name="auto_awesome" className="w-[16px] h-[16px]" aria-hidden="true" />
-          </button>
+          </motion.button>
         )}
       </div>
-    </nav>
+    </motion.nav>
   );
 };

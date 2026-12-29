@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import { AmountInput } from './UiPrimitives';
+import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import {
   CURRENCY_META,
   formatMoney,
@@ -62,6 +64,7 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
   const [fetchingLive, setFetchingLive] = useState(false);
   const [voucherDate, setVoucherDate] = useState(() => getTodayShamsi());
   const [errorMsg, setErrorMsg] = useState('');
+  const motionAllowed = useMotionAllowed();
 
   const closingRates = useMemo(
     () => buildClosingRateMap(currencies, rateOverrides),
@@ -166,14 +169,22 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
   ) as Exclude<ForeignCurrencyCode, 'IRR'>[];
 
   return (
-    <div
+    <motion.div
+      initial={motionAllowed ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={motionAllowed ? { opacity: 0 } : undefined}
+      transition={BH_TRANSITION_FAST}
       className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ویزارد تسعیر ارز پایان دوره"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={motionAllowed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.97 } : undefined}
+        transition={BH_SPRING_SOFT}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl max-h-[90dvh] rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl flex flex-col overflow-hidden bh-dialog-shell"
       >
@@ -188,14 +199,15 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
               سال مالی {toPersianDigits(fiscalYear)} · محاسبه سود و زیان تسعیر دارایی‌ها و بدهی‌های ارزی
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.9 } : undefined}
             onClick={onClose}
             aria-label="بستن ویزارد تسعیر ارز"
             className="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
           >
             <Icon name="close" className="w-4 h-4" />
-          </button>
+          </motion.button>
         </header>
 
         {/* Stepper */}
@@ -205,20 +217,30 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
               { id: 1 as const, label: '۱. مانده‌های ارزی باز' },
               { id: 2 as const, label: '۲. نرخ پایان دوره و سود/زیان' },
               { id: 3 as const, label: '۳. پیش‌نمایش و ثبت سند' },
-            ].map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setStep(s.id)}
-                className={`min-h-[34px] rounded-xl font-bold px-2 border transition-all cursor-pointer truncate ${
-                  step === s.id
-                    ? 'bg-light-primary text-white border-light-primary shadow-sm'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+            ].map((s) => {
+              const active = step === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStep(s.id)}
+                  className={`relative min-h-[34px] rounded-xl font-bold px-2 border transition-colors cursor-pointer truncate ${
+                    active
+                      ? 'text-white border-transparent'
+                      : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId={motionAllowed ? 'fx-reval-step-pill' : undefined}
+                      transition={BH_SPRING}
+                      className="absolute inset-0 rounded-xl bg-light-primary shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{s.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -252,9 +274,18 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
             </div>
           )}
 
+          <AnimatePresence mode="wait" initial={false}>
+
           {/* STEP 1: Review Open Foreign Balances */}
           {step === 1 && (
-            <div className="space-y-3">
+            <motion.div
+              key="fx-step-1"
+              initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="space-y-3"
+            >
               {preview.positions.length === 0 ? (
                 <div className="p-8 text-center rounded-2xl border border-dashed border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant space-y-2">
                   <Icon name="currency_exchange" className="w-8 h-8 mx-auto opacity-50" />
@@ -331,12 +362,19 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
                   </div>
                 </>
               )}
-            </div>
+            </motion.div>
           )}
 
           {/* STEP 2: Closing Rates & Impact */}
           {step === 2 && (
-            <div className="space-y-4">
+            <motion.div
+              key="fx-step-2"
+              initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[12px] font-bold">نرخ تسعیر پایان دوره (ریال)</div>
                 <button
@@ -412,12 +450,19 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
                   </div>
                 </div>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* STEP 3: Balanced Double-Entry Voucher Preview */}
           {step === 3 && (
-            <div className="space-y-3">
+            <motion.div
+              key="fx-step-3"
+              initial={motionAllowed ? { opacity: 0, y: 8 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionAllowed ? { opacity: 0, y: -6 } : undefined}
+              transition={BH_TRANSITION_FAST}
+              className="space-y-3"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold">تاریخ سند تسعیر</span>
@@ -487,41 +532,50 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
                   </table>
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
         </div>
 
         {/* Footer */}
         <footer className="px-4 sm:px-5 py-3 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 shrink-0">
-          <button
+          <motion.button
             type="button"
+            whileTap={motionAllowed ? { scale: 0.96 } : undefined}
+            transition={BH_TRANSITION_FAST}
             onClick={() => (step === 1 ? onClose() : setStep((s) => (s === 3 ? 2 : 1)))}
             className="min-h-[38px] px-3.5 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant font-semibold text-[12px] cursor-pointer"
           >
             {step === 1 ? 'بستن' : 'مرحله قبل'}
-          </button>
+          </motion.button>
 
           {step < 3 ? (
-            <button
+            <motion.button
               type="button"
+              whileHover={motionAllowed ? { scale: 1.015 } : undefined}
+              whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
               className="min-h-[38px] px-4 rounded-xl bg-light-primary text-white font-bold text-[12px] cursor-pointer"
             >
               مرحله بعد
-            </button>
+            </motion.button>
           ) : (
-            <button
+            <motion.button
               type="button"
               disabled={!draftVoucher || preview.alreadyRevalued || isEffectiveDateLocked}
+              whileHover={motionAllowed && Boolean(draftVoucher) && !preview.alreadyRevalued && !isEffectiveDateLocked ? { scale: 1.015 } : undefined}
+              whileTap={motionAllowed && Boolean(draftVoucher) && !preview.alreadyRevalued && !isEffectiveDateLocked ? { scale: 0.97 } : undefined}
+              transition={BH_TRANSITION_FAST}
               onClick={handlePost}
               className="min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[12px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
             >
               <Icon name="check" className="w-4 h-4" />
               <span>صدور و ثبت قطعی سند تسعیر ارز</span>
-            </button>
+            </motion.button>
           )}
         </footer>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

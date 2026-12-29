@@ -14,6 +14,10 @@ import {
   FinancialHeatmapCalendar,
   FinancialRatioBadge,
 } from '../PartiesAndReportsExtras';
+import type {
+  ConsolidatedTrialBalanceResult,
+  IndirectCashFlowStatement,
+} from '../../../core/services/enterpriseParityChecks';
 
 interface TrialRowLike {
   code: string;
@@ -378,58 +382,327 @@ export const ReportsCashflowTab: React.FC<{
     reconciliationDiffIrr?: number;
     isReconciled?: boolean;
   };
+  indirectCashflow?: IndirectCashFlowStatement;
   currencyUnit: CurrencyUnit;
-}> = ({ cashflow, currencyUnit }) => (
-  <div className="space-y-3 text-[12px]">
-    <div className="bh-surface-inset grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
-      <div className="p-4 space-y-1">
-        <div className="text-[11px] text-light-on-surface-variant">خالص جریان نقد عملیاتی</div>
-        <div className={`text-[16px] font-bold bh-money sensitive-money ${cashflow.netOperatingCash >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-          {formatMoney(cashflow.netOperatingCash, currencyUnit)}
+}> = ({ cashflow, indirectCashflow, currencyUnit }) => {
+  const [method, setMethod] = React.useState<'direct' | 'indirect'>('direct');
+
+  return (
+    <div className="space-y-3 text-[12px]">
+      {indirectCashflow && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl border border-light-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 p-0.5">
+            <button
+              type="button"
+              onClick={() => setMethod('direct')}
+              className={`px-3 py-1 rounded-lg text-[11.5px] font-semibold cursor-pointer transition ${
+                method === 'direct'
+                  ? 'bg-light-primary text-white shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              روش مستقیم
+            </button>
+            <button
+              type="button"
+              onClick={() => setMethod('indirect')}
+              className={`px-3 py-1 rounded-lg text-[11.5px] font-semibold cursor-pointer transition ${
+                method === 'indirect'
+                  ? 'bg-light-primary text-white shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              روش غیرمستقیم (تطبیق سود تا نقد)
+            </button>
+          </div>
+          <span className="text-[11px] text-light-on-surface-variant">
+            مبتنی بر گردش واقعی دفتر کل (GL)
+          </span>
         </div>
-        {(cashflow.operatingCashIn !== undefined || cashflow.operatingCashOut !== undefined) && (
-          <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
-            ورود: {formatMoney(cashflow.operatingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.operatingCashOut ?? 0, currencyUnit, false)}
+      )}
+
+      {method === 'direct' || !indirectCashflow ? (
+        <div className="bh-surface-inset grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+          <div className="p-4 space-y-1">
+            <div className="text-[11px] text-light-on-surface-variant">خالص جریان نقد عملیاتی</div>
+            <div className={`text-[16px] font-bold bh-money sensitive-money ${cashflow.netOperatingCash >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+              {formatMoney(cashflow.netOperatingCash, currencyUnit)}
+            </div>
+            {(cashflow.operatingCashIn !== undefined || cashflow.operatingCashOut !== undefined) && (
+              <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+                ورود: {formatMoney(cashflow.operatingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.operatingCashOut ?? 0, currencyUnit, false)}
+              </div>
+            )}
+          </div>
+          <div className="p-4 space-y-1">
+            <div className="text-[11px] text-light-on-surface-variant">خالص جریان سرمایه‌گذاری</div>
+            <div className="text-[16px] font-bold text-light-primary bh-money sensitive-money">
+              {formatMoney(cashflow.netInvestingCash ?? -cashflow.investingCashOut, currencyUnit)}
+            </div>
+            <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+              ورود: {formatMoney(cashflow.investingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.investingCashOut, currencyUnit, false)}
+            </div>
+          </div>
+          <div className="p-4 space-y-1">
+            <div className="text-[11px] text-light-on-surface-variant">خالص جریان تامین مالی</div>
+            <div className="text-[16px] font-bold bh-money sensitive-money">
+              {formatMoney(cashflow.netFinancingCash ?? cashflow.financingCashIn ?? 0, currencyUnit)}
+            </div>
+            <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+              ورود: {formatMoney(cashflow.financingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.financingCashOut ?? 0, currencyUnit, false)}
+            </div>
+          </div>
+          <div className="p-4 space-y-1 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/40">
+            <div className="text-[11px] text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
+            <div className="text-[16px] font-bold bh-money sensitive-money">
+              {formatMoney(cashflow.endingCashBalance, currencyUnit)}
+            </div>
+            <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
+              ابتدای دوره: {formatMoney(cashflow.openingCashBalance ?? 0, currencyUnit, false)} · تغییر خالص: {formatMoney(cashflow.netCashChange ?? 0, currencyUnit, false)}
+            </div>
+            {cashflow.isReconciled !== undefined && (
+              <div className={`text-[10.5px] font-semibold ${cashflow.isReconciled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                {cashflow.isReconciled
+                  ? 'اول دوره + تغییرات = پایان دوره (منطبق)'
+                  : `اختلاف تطبیق: ${formatMoney(cashflow.reconciliationDiffIrr ?? 0, currencyUnit)}`}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="bh-surface-inset p-4 space-y-3">
+            <div>
+              <div className="text-[12px] font-bold mb-1.5 text-light-primary">
+                ۱. فعالیت‌های عملیاتی (تعدیل سود خالص به جریان نقد)
+              </div>
+              <div className="divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40">
+                {indirectCashflow.operatingItems.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="text-light-on-surface-variant">{item.label}</span>
+                    <span className={`font-semibold bh-money sensitive-money ${item.amountIrr < 0 ? 'text-rose-700 dark:text-rose-400' : ''}`}>
+                      {formatMoney(item.amountIrr, currencyUnit)}
+                    </span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between gap-2 pt-2 font-bold">
+                  <span>خالص جریان نقد عملیاتی</span>
+                  <span className={`bh-money sensitive-money ${indirectCashflow.netOperatingCashIrr >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                    {formatMoney(indirectCashflow.netOperatingCashIrr, currencyUnit)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-light-outline-variant/60 pt-2.5">
+              <div className="text-[12px] font-bold mb-1.5 text-light-primary">
+                ۲. فعالیت‌های سرمایه‌گذاری
+              </div>
+              {indirectCashflow.investingItems.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-2 py-1">
+                  <span className="text-light-on-surface-variant">{item.label}</span>
+                  <span className="font-semibold bh-money sensitive-money">
+                    {formatMoney(item.amountIrr, currencyUnit)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-light-outline-variant/60 pt-2.5">
+              <div className="text-[12px] font-bold mb-1.5 text-light-primary">
+                ۳. فعالیت‌های تامین مالی
+              </div>
+              <div className="divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40">
+                {indirectCashflow.financingItems.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="text-light-on-surface-variant">{item.label}</span>
+                    <span className="font-semibold bh-money sensitive-money">
+                      {formatMoney(item.amountIrr, currencyUnit)}
+                    </span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between gap-2 pt-2 font-bold">
+                  <span>خالص جریان نقد تامین مالی</span>
+                  <span className="bh-money sensitive-money">
+                    {formatMoney(indirectCashflow.netFinancingCashIrr, currencyUnit)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t-2 border-light-outline-variant/80 pt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="rounded-lg bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 p-2.5">
+                <div className="text-[10.5px] text-light-on-surface-variant">خالص تغییر وجه نقد (روش غیرمستقیم)</div>
+                <div className="text-[14px] font-bold bh-money sensitive-money">
+                  {formatMoney(indirectCashflow.netCashChangeIrr, currencyUnit)}
+                </div>
+              </div>
+              <div className="rounded-lg bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 p-2.5">
+                <div className="text-[10.5px] text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
+                <div className="text-[14px] font-bold bh-money sensitive-money">
+                  {formatMoney(indirectCashflow.closingCashAndBankIrr, currencyUnit)}
+                </div>
+              </div>
+              <div className={`rounded-lg p-2.5 border ${indirectCashflow.isReconciled ? 'bg-emerald-500/8 border-emerald-500/30 text-emerald-800 dark:text-emerald-200' : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'}`}>
+                <div className="text-[10.5px]">وضعیت تطبیق با دفتر کل</div>
+                <div className="text-[12.5px] font-bold">
+                  {indirectCashflow.isReconciled
+                    ? 'منطبق (اختلاف صفر)'
+                    : `اختلاف: ${formatMoney(indirectCashflow.reconciliationDiffIrr, currencyUnit)}`}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ReportsConsolidatedTab: React.FC<{
+  activeCompanyName: string;
+  subsidiaries: Array<{ id: string; label: string; rowCount: number }>;
+  intercompanyPrefixes: string;
+  onChangeIntercompanyPrefixes: (val: string) => void;
+  onImportSubsidiaryFile: (file: File) => void;
+  onRemoveSubsidiary: (id: string) => void;
+  result: ConsolidatedTrialBalanceResult;
+  currencyUnit: CurrencyUnit;
+}> = ({
+  activeCompanyName,
+  subsidiaries,
+  intercompanyPrefixes,
+  onChangeIntercompanyPrefixes,
+  onImportSubsidiaryFile,
+  onRemoveSubsidiary,
+  result,
+  currencyUnit,
+}) => {
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  return (
+    <div className="space-y-3 text-[12px]">
+      <div className="bh-surface-inset p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[13px] font-bold">تراز آزمایشی تلفیقی چندشرکتی (۶ ستونی)</div>
+            <div className="text-[11px] text-light-on-surface-variant">
+              شرکت اصلی: {activeCompanyName} · می‌توانید فایل پشتیبان JSON شرکت‌های زیرمجموعه را اضافه و حساب‌های بین‌شرکتی را حذف (Eliminate) کنید.
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onImportSubsidiaryFile(file);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="px-3 py-1.5 rounded-xl bg-light-primary text-white text-[11.5px] font-semibold cursor-pointer hover:opacity-90"
+            >
+              افزودن فایل JSON زیرمجموعه
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-light-on-surface-variant">
+              پیشوند کد حساب‌های بین‌شرکتی برای حذف در تلفیق (با کاما جدا کنید)
+            </span>
+            <input
+              type="text"
+              dir="ltr"
+              value={intercompanyPrefixes}
+              onChange={(e) => onChangeIntercompanyPrefixes(e.target.value)}
+              placeholder="مثال: 10409, 30109"
+              className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-1.5 text-[12px] font-mono"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2 pt-4">
+            <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${result.isBalanced ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200' : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'}`}>
+              {result.isBalanced ? 'تراز تلفیقی متوازن است' : 'تراز تلفیقی نامتوازن است'}
+            </span>
+            <span className="text-[11px] text-light-on-surface-variant">
+              تعداد شرکت‌ها: {toPersianDigits(result.companyIds.length)}
+            </span>
+            {result.eliminatedAccountCodes.length > 0 && (
+              <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                حساب‌های حذف‌شده: {result.eliminatedAccountCodes.join('، ')}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {subsidiaries.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {subsidiaries.map((sub) => (
+              <div
+                key={sub.id}
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-light-outline-variant bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 text-[11px]"
+              >
+                <span className="font-semibold">{sub.label}</span>
+                <span className="text-light-on-surface-variant">({toPersianDigits(sub.rowCount)} سرفصل)</span>
+                <button
+                  type="button"
+                  onClick={() => onRemoveSubsidiary(sub.id)}
+                  className="text-rose-600 hover:underline font-bold cursor-pointer"
+                >
+                  حذف
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
-      <div className="p-4 space-y-1">
-        <div className="text-[11px] text-light-on-surface-variant">خالص جریان سرمایه‌گذاری</div>
-        <div className="text-[16px] font-bold text-light-primary bh-money sensitive-money">
-          {formatMoney(cashflow.netInvestingCash ?? -cashflow.investingCashOut, currencyUnit)}
-        </div>
-        <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
-          ورود: {formatMoney(cashflow.investingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.investingCashOut, currencyUnit, false)}
-        </div>
-      </div>
-      <div className="p-4 space-y-1">
-        <div className="text-[11px] text-light-on-surface-variant">خالص جریان تامین مالی</div>
-        <div className="text-[16px] font-bold bh-money sensitive-money">
-          {formatMoney(cashflow.netFinancingCash ?? cashflow.financingCashIn ?? 0, currencyUnit)}
-        </div>
-        <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
-          ورود: {formatMoney(cashflow.financingCashIn ?? 0, currencyUnit, false)} · خروج: {formatMoney(cashflow.financingCashOut ?? 0, currencyUnit, false)}
-        </div>
-      </div>
-      <div className="p-4 space-y-1 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/40">
-        <div className="text-[11px] text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
-        <div className="text-[16px] font-bold bh-money sensitive-money">
-          {formatMoney(cashflow.endingCashBalance, currencyUnit)}
-        </div>
-        <div className="text-[10.5px] text-light-on-surface-variant sensitive-money">
-          ابتدای دوره: {formatMoney(cashflow.openingCashBalance ?? 0, currencyUnit, false)} · تغییر خالص: {formatMoney(cashflow.netCashChange ?? 0, currencyUnit, false)}
-        </div>
-        {cashflow.isReconciled !== undefined && (
-          <div className={`text-[10.5px] font-semibold ${cashflow.isReconciled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-            {cashflow.isReconciled
-              ? 'اول دوره + تغییرات = پایان دوره (منطبق)'
-              : `اختلاف تطبیق: ${formatMoney(cashflow.reconciliationDiffIrr ?? 0, currencyUnit)}`}
-          </div>
-        )}
+
+      <div className="bh-surface-inset overflow-x-auto">
+        <table className="w-full min-w-[680px] text-right border-collapse">
+          <thead>
+            <tr className="bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border-b border-light-outline-variant text-[11px]">
+              <th className="p-2.5">کد حساب</th>
+              <th className="p-2.5">نام سرفصل</th>
+              <th className="p-2.5">اول دوره بد</th>
+              <th className="p-2.5">اول دوره بس</th>
+              <th className="p-2.5">گردش بد</th>
+              <th className="p-2.5">گردش بس</th>
+              <th className="p-2.5">مانده بد</th>
+              <th className="p-2.5">مانده بس</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40">
+            {result.rows.map((r) => (
+              <tr key={r.code}>
+                <td className="p-2 font-mono">{toPersianDigits(r.code)}</td>
+                <td className="p-2 font-medium">{r.title}</td>
+                <td className="p-2 bh-money sensitive-money">{r.openingDebit > 0 ? formatMoney(r.openingDebit, currencyUnit, false) : '—'}</td>
+                <td className="p-2 bh-money sensitive-money">{r.openingCredit > 0 ? formatMoney(r.openingCredit, currencyUnit, false) : '—'}</td>
+                <td className="p-2 bh-money sensitive-money">{r.turnoverDebit > 0 ? formatMoney(r.turnoverDebit, currencyUnit, false) : '—'}</td>
+                <td className="p-2 bh-money sensitive-money">{r.turnoverCredit > 0 ? formatMoney(r.turnoverCredit, currencyUnit, false) : '—'}</td>
+                <td className="p-2 bh-money sensitive-money font-semibold">{r.closingDebit > 0 ? formatMoney(r.closingDebit, currencyUnit, false) : '—'}</td>
+                <td className="p-2 bh-money sensitive-money font-semibold">{r.closingCredit > 0 ? formatMoney(r.closingCredit, currencyUnit, false) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border-t-2 border-light-outline-variant font-bold">
+              <td colSpan={6} className="p-2.5">جمع کل مانده‌های تلفیقی</td>
+              <td className="p-2.5 bh-money sensitive-money">{formatMoney(result.totalClosingDebitIrr, currencyUnit)}</td>
+              <td className="p-2.5 bh-money sensitive-money">{formatMoney(result.totalClosingCreditIrr, currencyUnit)}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 export const ReportsPartyLedgerTab: React.FC<{
   includePartyCheques: boolean;

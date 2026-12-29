@@ -120,7 +120,7 @@ test('R4-1: buildProgressStatementJournal respects mapping, chart titles, date v
   const defaults = buildProgressStatementJournal({ contract, statement, docNumber: 'DOC-R4-1D' });
   assertBalanced(defaults);
   const defCodes = (defaults.lineItems ?? []).map((l) => l.accountCode);
-  assert.deepEqual(defCodes, ['10401', '10405', '10406', '30501', '60103']);
+  assert.deepEqual(defCodes, ['10401', '10407', '10406', '30601', '60103']);
 
   // Locked period throws
   assert.throws(() =>
@@ -197,7 +197,7 @@ test('R4-2: buildConsignmentSettlementJournal respects mapping and lock for outg
     date: '1404/10/20',
     docNumber: 'DOC-R4-2DO',
   });
-  assert.deepEqual((defOut.lineItems ?? []).map((l) => l.accountCode), ['10401', '70204', '60101']);
+  assert.deepEqual((defOut.lineItems ?? []).map((l) => l.accountCode), ['10401', '70206', '60101']);
 
   const defInc = buildConsignmentSettlementJournal({
     rec: { ...base, direction: 'incoming' },
@@ -205,7 +205,7 @@ test('R4-2: buildConsignmentSettlementJournal respects mapping and lock for outg
     date: '1404/10/20',
     docNumber: 'DOC-R4-2DI',
   });
-  assert.deepEqual((defInc.lineItems ?? []).map((l) => l.accountCode), ['50102', '60204', '30101']);
+  assert.deepEqual((defInc.lineItems ?? []).map((l) => l.accountCode), ['70102', '60204', '30101']);
 
   // Locked period throws
   assert.throws(() =>
@@ -254,7 +254,7 @@ test('R4-3: stocktaking, production completion, and promissory note enforce mapp
   const stkDef = buildStocktakingAdjustmentJournal({ session, docNumber: 'DOC-R4-3D' });
   assertBalanced(stkDef);
   const stkDefCodes = new Set((stkDef.lineItems ?? []).map((l) => l.accountCode));
-  assert.deepEqual([...stkDefCodes].sort(), ['10501', '60301', '70301']);
+  assert.deepEqual([...stkDefCodes].sort(), ['10501', '60209', '70204']);
 
   // Locked session date without override throws
   assert.throws(() =>
