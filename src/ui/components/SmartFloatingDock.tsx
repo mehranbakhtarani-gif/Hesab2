@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import { BH_SPRING, BH_TRANSITION_FAST, triggerHaptic, useMotionAllowed } from './MotionPrimitives';
+import { warmAiChunks, warmQuickModalChunk, warmTabChunk } from '../prefetchRegistry';
 
 interface SmartFloatingDockProps {
   onQuickInvoice: () => void;
@@ -86,22 +87,25 @@ export const SmartFloatingDock: React.FC<SmartFloatingDockProps> = ({
 
   return (
     <div
-      className="hidden lg:flex fixed bottom-5 end-5 z-40 no-print items-center gap-1.5"
+      className="hidden lg:flex fixed bottom-5 end-[5.25rem] min-h-[48px] z-40 no-print items-center gap-1.5"
       role="region"
       aria-label="داک ابزار سریع دسکتاپ"
     >
       <motion.div
         layout={allowed}
         transition={allowed ? BH_SPRING : { duration: 0 }}
-        className={`flex items-center gap-1 p-1.5 rounded-[22px] border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-xl shadow-xl ${
+        className={`flex items-center gap-1 h-12 px-1.5 rounded-[24px] border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-xl shadow-xl ${
           expanded ? 'bh-floating-dock-open' : ''
         }`}
       >
         <motion.button
           type="button"
+          data-spotlight="quick-dock"
           whileHover={allowed ? { y: -1 } : undefined}
           whileTap={allowed ? { scale: 0.95 } : undefined}
           transition={BH_TRANSITION_FAST}
+          onPointerEnter={warmAiChunks}
+          onFocus={warmAiChunks}
           onClick={() => {
             triggerHaptic('light');
             setExpanded((v) => !v);
@@ -152,6 +156,13 @@ export const SmartFloatingDock: React.FC<SmartFloatingDockProps> = ({
                   }
                   whileHover={allowed ? { y: -1.5, scale: 1.03 } : undefined}
                   whileTap={allowed ? { scale: 0.94 } : undefined}
+                  onPointerEnter={() => {
+                    if (act.id === 'ai') warmAiChunks();
+                    else if (act.id === 'invoice') warmTabChunk('invoices');
+                    else if (act.id === 'cashflow') warmQuickModalChunk('cashflow');
+                    else if (act.id === 'studio') warmQuickModalChunk('studio');
+                    else warmQuickModalChunk('global');
+                  }}
                   onClick={() => {
                     triggerHaptic('light');
                     act.onClick();

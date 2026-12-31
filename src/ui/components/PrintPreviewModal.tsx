@@ -188,7 +188,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
+      className="fixed inset-0 z-[95] flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
       role="dialog"
       aria-modal="true"
       aria-label="پیش‌نمایش چاپ و خروجی PDF"
@@ -322,10 +322,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               key={wm || 'none'}
               type="button"
               onClick={() => setWatermarkText(wm)}
-              className={`px-2 py-0.5 rounded border cursor-pointer ${
+              className={`min-h-[28px] px-2 py-0.5 rounded border cursor-pointer ${
                 watermarkText === wm
                   ? 'bg-light-primary text-white border-light-primary'
-                  : 'bg-white dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant'
+                  : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant'
               }`}
             >
               {wm || 'بدون واترمارک'}
@@ -336,7 +336,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             value={watermarkText}
             onChange={(e) => setWatermarkText(e.target.value)}
             placeholder="متن دلخواه..."
-            className="w-28 px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+            className="min-h-[28px] w-28 px-2 py-0.5 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
           />
           {watermarkText && (
             <label className="inline-flex items-center gap-1">
@@ -362,7 +362,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               />
               <span>مهر سیستمی</span>
             </label>
-            <label className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
+            <label className="min-h-[28px] inline-flex items-center px-2 py-0.5 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
               آپلود تصویر مهر
               <input
                 type="file"
@@ -371,7 +371,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 onChange={(e) => handleImageUpload(e, setStampDataUrl)}
               />
             </label>
-            <label className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
+            <label className="min-h-[28px] inline-flex items-center px-2 py-0.5 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer">
               آپلود امضا
               <input
                 type="file"

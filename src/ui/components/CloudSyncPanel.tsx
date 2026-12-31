@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, logOut, signInWithGoogle } from '../../lib/firebase';
+import type { User } from 'firebase/auth';
+import { logOut, signInWithGoogle, subscribeFirebaseAuth } from '../../lib/firebase';
 import {
   createCloudWorkspace,
   fetchCloudActivity,
@@ -125,7 +125,10 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
   }, [selectedWsId, loadWorkspaceDetails, onNotify]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
+    let active = true;
+    let unsub: (() => void) | undefined;
+    void subscribeFirebaseAuth((u) => {
+      if (!active) return;
       setFbUser(u);
       setAuthReady(true);
       if (u) {
@@ -139,8 +142,20 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
         setBackups([]);
         setConflicts([]);
       }
-    });
-    return () => unsub();
+    })
+      .then((fn) => {
+        if (active) unsub = fn;
+        else fn();
+      })
+      .catch(() => {
+        if (active) {
+          setAuthReady(true);
+        }
+      });
+    return () => {
+      active = false;
+      unsub?.();
+    };
   }, [refreshProfile]);
 
   const handleSignIn = async () => {
@@ -608,7 +623,7 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
                             onClick={() => void handleRemoveMember(m.id, m.email)}
                             aria-label={`حذف عضو ${m.email}`}
                             title="حذف دسترسی عضو"
-                            className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg hover:bg-rose-500/15 text-rose-600 cursor-pointer disabled:opacity-50"
+                            className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 cursor-pointer disabled:opacity-50"
                           >
                             <Icon name="delete" className="w-4 h-4" />
                           </button>
@@ -645,7 +660,7 @@ export const CloudSyncPanel: React.FC<CloudSyncPanelProps> = ({
                             disabled={busy !== null}
                             onClick={() => void handleRevokeInvitation(inv.id)}
                             aria-label={`لغو دعوت ${inv.email}`}
-                            className="p-1 rounded hover:bg-rose-500/15 text-rose-600 cursor-pointer disabled:opacity-50"
+                            className="min-w-[30px] min-h-[30px] inline-flex items-center justify-center rounded-lg hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 cursor-pointer disabled:opacity-50"
                           >
                             <Icon name="delete" className="w-3.5 h-3.5" />
                           </button>

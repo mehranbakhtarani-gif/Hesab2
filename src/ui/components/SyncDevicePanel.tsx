@@ -468,9 +468,13 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
           </div>
         )}
 
+        <p className="text-[11px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/50 rounded-lg px-2.5 py-2 border border-light-outline-variant/60">
+          راهنما: همگام‌سازی ابری Supabase کاملاً اختیاری است. بدون اتصال ابری هم می‌توانید از فایل بکاپ رمزگذاری‌شده یا همگام‌سازی مستقیم P2P بین دو دستگاه استفاده کنید.
+        </p>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-light-on-surface-variant">
+            <span className="text-[11.5px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Project URL (با https:// — نه postgresql://)
             </span>
             <input
@@ -683,7 +687,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
                         aria-label="حذف بکاپ"
                         disabled={cloudBackupBusy}
                         onClick={() => void handleDeleteCloudBackup(bk.id)}
-                        className="p-1 rounded-md border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
+                        className="min-w-[30px] min-h-[30px] inline-flex items-center justify-center rounded-md border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -697,7 +701,7 @@ export const SyncDevicePanel: React.FC<SyncDevicePanelProps> = ({ onNotify }) =>
       </div>
 
       {/* Mode C: P2P Local Sync */}
-      <div className="p-4 rounded-xl bg-white/85 dark:bg-dark-surface-container-low/85 border border-light-outline-variant space-y-2.5">
+      <div className="p-4 rounded-xl bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/85 border border-light-outline-variant space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold">
             <Wifi className="w-4 h-4 text-emerald-600" />

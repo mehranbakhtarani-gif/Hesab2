@@ -69,14 +69,11 @@ export default defineConfig({
           'fonts/*.woff2',
           'assets/*.{js,css}',
           'assets/aistudio/*.webp',
+          'assets/cards/*.webp',
         ],
-        // Exclude heavy optional export libraries (cached on demand) from blocking initial SW install
+        // Exclude only online-only Firebase cloud sync chunk (lazy-loaded on demand) from offline precache
         globIgnores: [
-          '**/vendor-pdf-*',
-          '**/vendor-xlsx-*',
           '**/vendor-firebase-*',
-          '**/purify.es-*',
-          '**/index.es-*',
         ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
@@ -97,12 +94,14 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/assets/aistudio/'),
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/assets/aistudio/') ||
+              url.pathname.startsWith('/assets/cards/'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'bh-backgrounds-v1',
               expiration: {
-                maxEntries: 8,
+                maxEntries: 24,
                 maxAgeSeconds: 60 * 60 * 24 * 90,
               },
               cacheableResponse: {
@@ -132,6 +131,9 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
             return 'vendor-react';
+          }
+          if (id.includes('node_modules/motion') || id.includes('node_modules/framer-motion')) {
+            return 'vendor-motion';
           }
           if (id.includes('node_modules/jspdf') || id.includes('node_modules/html2canvas')) {
             return 'vendor-pdf';

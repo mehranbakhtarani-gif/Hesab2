@@ -49,6 +49,8 @@ export const BankReconcileModal: React.FC<{
   const [txType, setTxType] = useState<'واریز' | 'برداشت'>('واریز');
   const [selectedRefByTx, setSelectedRefByTx] = useState<Record<string, string>>({});
   const [importMsg, setImportMsg] = useState('');
+  const [txFilter, setTxFilter] = useState<'all' | 'open' | 'suggested' | 'matched'>('all');
+  const [txQuery, setTxQuery] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const motionAllowed = useMotionAllowed();
 
@@ -127,6 +129,24 @@ export const BankReconcileModal: React.FC<{
     return pairs;
   }, [transactions, matchMap]);
 
+  const filteredTransactions = useMemo(() => {
+    const q = txQuery.trim().toLowerCase();
+    return transactions.filter((bt) => {
+      if (txFilter === 'open' && bt.reconciled) return false;
+      if (txFilter === 'matched' && !bt.reconciled) return false;
+      if (txFilter === 'suggested') {
+        if (bt.reconciled) return false;
+        const best = matchMap[bt.id]?.bestMatch;
+        if (!best || best.score < 65) return false;
+      }
+      if (!q) return true;
+      const bestRef = matchMap[bt.id]?.bestMatch?.refCode ?? '';
+      return `${bt.description} ${bt.bankName} ${bt.date} ${bt.matchedDocNumber ?? ''} ${bestRef} ${bt.amount}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [transactions, txFilter, txQuery, matchMap]);
+
   if (!open) return null;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -163,7 +183,7 @@ export const BankReconcileModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
@@ -173,7 +193,7 @@ export const BankReconcileModal: React.FC<{
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
         transition={BH_SPRING}
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
+        className="w-full max-w-4xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
@@ -189,19 +209,24 @@ export const BankReconcileModal: React.FC<{
                 <input
                   value={bankAccountCode}
                   onChange={(e) => setBankAccountCode(e.target.value)}
-                  className="w-20 px-2 py-1 rounded border border-light-outline-variant bg-transparent font-mono text-[11px]"
+                  className="w-20 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
                   aria-label="کد حساب بانک"
                 />
               </label>
               <label className="inline-flex items-center gap-1">
-                <span className="text-light-on-surface-variant">مانده صورتحساب:</span>
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده صورتحساب:</span>
                 <input
                   value={statementBalanceInput}
                   onChange={(e) => setStatementBalanceInput(e.target.value)}
                   placeholder="ریال"
-                  className="w-28 px-2 py-1 rounded border border-light-outline-variant bg-transparent font-mono text-[11px]"
+                  className="w-28 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
                   aria-label="مانده پایان دوره صورتحساب"
                 />
+                {currencyUnit === 'IRT' && (Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0) !== 0 && (
+                  <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    ({formatMoney(Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0, 'IRT')})
+                  </span>
+                )}
               </label>
               <label className="inline-flex items-center gap-1">
                 <span className="text-light-on-surface-variant">تلرانس مبلغ (٪):</span>
@@ -212,7 +237,7 @@ export const BankReconcileModal: React.FC<{
                   step={0.5}
                   value={amountTolerancePct}
                   onChange={(e) => updateTolerancePct(Number(e.target.value) || 0)}
-                  className="w-16 px-2 py-1 rounded border border-light-outline-variant bg-transparent font-mono text-[11px]"
+                  className="w-16 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
                   aria-label="درصد تلرانس مبلغ تطبیق بانکی"
                 />
               </label>
@@ -319,16 +344,23 @@ export const BankReconcileModal: React.FC<{
             }}
             className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap gap-2 text-[11px]"
           >
-            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
-            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
-            <AmountInput
-              value={txAmount}
-              onValueChange={setTxAmount}
-              placeholder="مبلغ (ریال)"
-              ariaLabel="مبلغ تراکنش بانکی به ریال"
-              className="w-full sm:w-32 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant"
-            />
-            <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
+            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
+            <div className="flex flex-col gap-0.5 w-full sm:w-32">
+              <AmountInput
+                value={txAmount}
+                onValueChange={setTxAmount}
+                placeholder="مبلغ (ریال)"
+                ariaLabel="مبلغ تراکنش بانکی به ریال"
+                className="w-full px-2 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant"
+              />
+              {currencyUnit === 'IRT' && (Number(txAmount) || 0) > 0 && (
+                <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums px-0.5">
+                  معادل {formatMoney(Number(txAmount) || 0, 'IRT')}
+                </span>
+              )}
+            </div>
+            <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
               <option value="واریز">واریز</option>
               <option value="برداشت">برداشت</option>
             </select>
@@ -338,8 +370,59 @@ export const BankReconcileModal: React.FC<{
           </form>
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                { id: 'all', label: `همه (${toPersianDigits(transactions.length)})` },
+                { id: 'open', label: `باز (${toPersianDigits(unmatchedCount)})` },
+                { id: 'suggested', label: `پیشنهاد آماده (${toPersianDigits(highConfidenceMatches.length)})` },
+                { id: 'matched', label: `تطبیق‌شده (${toPersianDigits(transactions.length - unmatchedCount)})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTxFilter(opt.id)}
+                className={`min-h-[32px] px-2.5 py-1 rounded-full border font-semibold cursor-pointer transition-colors whitespace-nowrap tabular-nums ${
+                  txFilter === opt.id
+                    ? 'bg-light-primary text-white border-light-primary'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:border-light-primary/60'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <Icon name="search" className="w-3.5 h-3.5 text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
+            <input
+              type="text"
+              value={txQuery}
+              onChange={(e) => setTxQuery(e.target.value)}
+              placeholder="جستجوی شرح، بانک، سند یا مبلغ..."
+              className="w-full min-h-[34px] ps-8 pe-7 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[11px] outline-none focus:border-light-primary"
+            />
+            {txQuery && (
+              <button
+                type="button"
+                onClick={() => setTxQuery('')}
+                aria-label="پاک کردن جستجو"
+                className="absolute top-1/2 -translate-y-1/2 end-2 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+              >
+                <Icon name="close" className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="space-y-2 text-[12px]">
-          {transactions.map((bt) => {
+          {filteredTransactions.length === 0 ? (
+            <div className="py-6 text-center rounded-xl border border-dashed border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant text-[12px]">
+              تراکنشی مطابق با فیلتر فعلی یافت نشد.
+            </div>
+          ) : (
+          filteredTransactions.map((bt) => {
             const matchInfo = matchMap[bt.id];
             const best = matchInfo?.bestMatch;
             const chosenRef = selectedRefByTx[bt.id] ?? best?.refCode ?? '';
@@ -385,14 +468,14 @@ export const BankReconcileModal: React.FC<{
                 </div>
 
                 {!bt.reconciled && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                     <select
                       aria-label={`انتخاب سند یا چک متناظر برای ${bt.description}`}
                       value={chosenRef}
                       onChange={(e) =>
                         setSelectedRefByTx((prev) => ({ ...prev, [bt.id]: e.target.value }))
                       }
-                      className="flex-1 min-w-[200px] px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
+                      className="flex-1 min-w-[200px] min-h-[34px] px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
                     >
                       <option value="">انتخاب دستی سند یا چک متناظر...</option>
                       {(matchInfo?.candidates ?? []).map((c) => (
@@ -411,7 +494,7 @@ export const BankReconcileModal: React.FC<{
                     <button
                       type="button"
                       onClick={() => onReconcile(bt.id, chosenRef || undefined)}
-                      className="px-2.5 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[34px] px-3 py-1.5 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                     >
                       تایید تطبیق
                     </button>
@@ -419,7 +502,7 @@ export const BankReconcileModal: React.FC<{
                       <button
                         type="button"
                         onClick={() => onReconcile(bt.id, undefined, 'bank_fee', bankAccountCode)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-600/15 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-amber-600/15 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                       >
                         ثبت سند کارمزد
                       </button>
@@ -427,7 +510,7 @@ export const BankReconcileModal: React.FC<{
                     <button
                       type="button"
                       onClick={() => onReconcile(bt.id, undefined, 'unmatched_clearing', bankAccountCode)}
-                      className="px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[34px] px-3 py-1.5 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                     >
                       سند تسویه مغایرت
                     </button>
@@ -435,7 +518,8 @@ export const BankReconcileModal: React.FC<{
                 )}
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </motion.div>
     </motion.div>

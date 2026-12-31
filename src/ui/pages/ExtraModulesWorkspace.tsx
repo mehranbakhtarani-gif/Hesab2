@@ -1,8 +1,9 @@
 import { Icon } from '../components/Icon';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_PAYROLL_STATUTORY_1404,
   computeLiveCostCenterActuals,
+  normalizeFiscalYearCode,
   runAccountingIntegrityAudit,
   type PayrollStatutoryTable,
 } from '../../core/domain/accountingCore';
@@ -36,7 +37,14 @@ import {
 } from '../../core/services/holooExcelImport';
 import { BulkExcelImportModal } from '../components/BulkExcelImportModal';
 import { PayrollStatutoryExportModal } from '../components/PayrollStatutoryExportModal';
-import { AmountInput, handleFormEnterKeyDown } from '../components/UiPrimitives';
+import { AmountInput, BottomSheetGrabHandle, handleFormEnterKeyDown } from '../components/UiPrimitives';
+import {
+  loadProcurementState,
+  saveProcurementState,
+  type ProcurementStoreState,
+} from '../../core/services/crmAndProcurementEngine';
+import { ProcurementRfqPanel } from '../components/commercial/ProcurementRfqPanel';
+import { PurchaseOrdersAndSuppliersPanel } from '../components/commercial/PurchaseOrdersAndSuppliersPanel';
 
 interface ExtraModulesWorkspaceProps {
   mode: 'accounts' | 'audit' | 'commercial' | 'corporate';
@@ -92,6 +100,7 @@ interface ExtraModulesWorkspaceProps {
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
   onNotify?: (msg: string) => void;
+  fiscalYear?: string;
 }
 
 export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
@@ -136,9 +145,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   onNavigateTab,
   onSelectAccount,
   onNotify,
+  fiscalYear = '1404',
 }) => {
+  const normalizedFy = normalizeFiscalYearCode(fiscalYear);
   const [payrollTableEditorOpen, setPayrollTableEditorOpen] = useState(false);
   const [selectedStatutoryYear, setSelectedStatutoryYear] = useState<number>(payrollStatutoryYear);
+  useEffect(() => {
+    setSelectedStatutoryYear(payrollStatutoryYear);
+  }, [payrollStatutoryYear]);
   const activePayrollTable: PayrollStatutoryTable = useMemo(
     () =>
       resolvePayrollStatutoryTable(
@@ -158,6 +172,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [newAccGroup, setNewAccGroup] = useState<AccountNode['group']>('دارایی');
 
   // Commercial modal/form state
+  const [commercialTab, setCommercialTab] = useState<'customs' | 'rfq' | 'po_suppliers'>('customs');
+  const [procurementState, setProcurementState] = useState<ProcurementStoreState>(() =>
+    loadProcurementState()
+  );
+  const updateProcurementState = (next: ProcurementStoreState) => {
+    setProcurementState(next);
+    saveProcurementState(next);
+  };
   const [cotageNumber, setCotageNumber] = useState('');
   const [supplierName, setSupplierName] = useState('');
   const [goodsDesc, setGoodsDesc] = useState('');
@@ -232,7 +254,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
 
   if (mode === 'accounts') {
     return (
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3">
         <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -327,7 +349,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
         </article>
 
-        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento">
           {/* Mobile Card View (<md) */}
           <div className="md:hidden space-y-2">
             {filteredAccounts.map((acc) => (
@@ -425,7 +447,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         ? 'text-amber-700 dark:text-amber-300 bg-amber-500/15 border-amber-500/30'
         : 'text-rose-700 dark:text-rose-300 bg-rose-500/15 border-rose-500/30';
     return (
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3">
         <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className={`w-14 h-14 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${scoreTone}`}>
@@ -556,10 +578,78 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
 
   if (mode === 'commercial') {
     return (
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-title text-[16px] font-bold">بازرگانی خارجی، خرید و تدارکات</h1>
+            <p className="text-[11.5px] text-light-on-surface-variant">
+              مدیریت کوتاژ گمرکی، درخواست و استعلام خرید (RFQ)، سفارش خرید (PO) و ارزیابی تامین‌کنندگان
+            </p>
+          </div>
+          <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setCommercialTab('customs')}
+              className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                commercialTab === 'customs'
+                  ? 'bg-light-primary text-white shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              کوتاژ و کارمزدی
+            </button>
+            <button
+              type="button"
+              onClick={() => setCommercialTab('rfq')}
+              className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                commercialTab === 'rfq'
+                  ? 'bg-light-primary text-white shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              درخواست و استعلام خرید (PR / RFQ)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCommercialTab('po_suppliers')}
+              className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                commercialTab === 'po_suppliers'
+                  ? 'bg-light-primary text-white shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              سفارش خرید و ارزیابی تامین‌کنندگان
+            </button>
+          </div>
+        </article>
+
+        {commercialTab === 'rfq' && (
+          <ProcurementRfqPanel
+            state={procurementState}
+            onUpdateState={updateProcurementState}
+            inventory={inventory}
+            parties={parties}
+            currencyUnit={currencyUnit}
+            onNotify={(msg) => onNotify?.(msg)}
+            onAwardedPo={() => setCommercialTab('po_suppliers')}
+          />
+        )}
+
+        {commercialTab === 'po_suppliers' && (
+          <PurchaseOrdersAndSuppliersPanel
+            state={procurementState}
+            onUpdateState={updateProcurementState}
+            invoices={invoices}
+            currencyUnit={currencyUnit}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
+        )}
+
+        {commercialTab === 'customs' && (
+        <>
         <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="font-title text-[16px] font-bold">بازرگانی خارجی، پرونده کوتاژ گمرکی و برون‌سپاری کارمزدی</h1>
+            <h2 className="font-title text-[14px] font-bold">پرونده کوتاژ گمرکی و برون‌سپاری کارمزدی</h2>
             <div className="flex flex-wrap items-center gap-1.5">
               {onBulkImportDossiers && (
                 <button
@@ -621,7 +711,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (!cotageNumber.trim() || !supplierName.trim()) return;
+                const fxTotal = Number(foreignTotal);
+                if (!cotageNumber.trim() || !supplierName.trim() || !Number.isFinite(fxTotal) || fxTotal <= 0) {
+                  onNotify?.('شماره کوتاژ، نام تامین‌کننده و ارزش ارزی مثبت الزامی است.');
+                  return;
+                }
                 onAddImportDossier({
                   id: `imp-${Date.now()}`,
                   cotageNumber: cotageNumber.trim(),
@@ -629,9 +723,9 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   customsOffice: 'گمرک شهید رجایی بندرعباس',
                   goodsDescription: goodsDesc.trim() || 'محموله وارداتی تجاری',
                   currencyCode: 'USD',
-                  foreignTotal: Number(foreignTotal) || 0,
-                  customsDutyIrr: Math.round((Number(foreignTotal) || 0) * 22_000),
-                  etaDate: '۱۴۰۴/۱۰/۲۵',
+                  foreignTotal: fxTotal,
+                  customsDutyIrr: Math.round(fxTotal * 22_000),
+                  etaDate: `${toPersianDigits(normalizedFy)}/10/25`,
                   status: 'در گمرک',
                 });
                 setCotageNumber('');
@@ -645,8 +739,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
         </article>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento">
             <h2 className="font-title text-[14px] font-bold mb-2">پرونده‌های کوتاژ و ترخیص گمرک</h2>
             {/* Mobile Card View with Step Progress (<md) */}
             <div className="md:hidden space-y-2.5">
@@ -785,7 +879,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               const unitCost = Math.round(totalLanded / qty);
               return (
                 <div
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+                  className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
                   role="dialog"
                   aria-modal="true"
                   onClick={() => setClearanceTarget(null)}
@@ -808,13 +902,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       setClearanceTarget(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px]"
+                    className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
                   >
+                    <BottomSheetGrabHandle />
                     <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
                       <h3 className="font-title text-[14.5px] font-bold">
                         محاسبه بهای تمام‌شده و ترخیص کوتاژ {clearanceTarget.cotageNumber}
                       </h3>
-                      <button type="button" onClick={() => setClearanceTarget(null)} className="cursor-pointer">
+                      <button type="button" onClick={() => setClearanceTarget(null)} aria-label="بستن فرم ترخیص" className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer shrink-0">
                         <Icon name="close" className="" />
                       </button>
                     </div>
@@ -880,7 +975,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             })()}
           </article>
 
-          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
+          <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
             <h2 className="font-title text-[14px] font-bold">سفارش‌های تولید کارمزدی (رنگرزی / بافندگی)</h2>
             {onAddSubcontractJob && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low/32 dark:bg-dark-surface-container/32 border border-light-outline-variant text-[11.5px]">
@@ -939,7 +1034,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (!subOrderNo.trim() || !subContractor.trim()) return;
+                      const wage = Number(subWageKg);
+                      if (!subOrderNo.trim() || !subContractor.trim() || !Number.isFinite(wage) || wage <= 0) {
+                        onNotify?.('شماره سفارش، نام پیمانکار و دستمزد معتبر الزامی است.');
+                        return;
+                      }
                       onAddSubcontractJob({
                         id: `sub-${Date.now()}`,
                         orderNumber: subOrderNo.trim(),
@@ -947,7 +1046,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                         processType: subProcess,
                         inputWeightKg: Math.max(1, Number(subInKg) || 1),
                         outputWeightKg: Math.max(1, Number(subOutKg) || 1),
-                        wagePerKgIrr: Math.max(1, Number(subWageKg) || 0),
+                        wagePerKgIrr: Math.round(wage),
                         dueDate: getTodayShamsi(),
                         status: 'در حال تولید',
                       });
@@ -1100,13 +1199,15 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             onConfirm={(items) => onBulkImportDossiers(items)}
           />
         )}
+        </>
+        )}
       </div>
     );
   }
 
   // Corporate: Payroll & Cost Centers
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-title text-[16px] font-bold">حقوق و دستمزد (تامین اجتماعی)، مراکز هزینه و بودجه</h1>
@@ -1137,7 +1238,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       </article>
 
       {corpTab === 'payroll' ? (
-        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
+        <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12px] font-bold">محاسبه لیست حقوق و صدور فیش رسمی پرسنل</span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1337,7 +1438,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (!empName.trim()) return;
+                const sal = Number(empSalary);
+                if (!empName.trim() || !Number.isFinite(sal) || sal <= 0) {
+                  onNotify?.('نام پرسنل و حقوق پایه معتبر الزامی است.');
+                  return;
+                }
                 onAddEmployee({
                   id: `emp-${Date.now()}`,
                   personnelCode: `P-${101 + employees.length}`,
@@ -1345,7 +1450,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   nationalId: `008100${1000 + employees.length}`,
                   department: 'عملیات مالی و انبار',
                   roleTitle: 'کارشناس مالی',
-                  baseMonthlySalaryIrr: Math.max(100_000_000, Number(empSalary) || 200_000_000),
+                  baseMonthlySalaryIrr: Math.round(sal),
                   housingAllowanceIrr: 22_000_000,
                   groceryBonusIrr: 18_000_000,
                   childrenCount: 0,
@@ -1429,7 +1534,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 <th className="py-2 px-2 text-end">بیمه {emplyrInsPctLabel} کارفرما</th>
                 <th className="py-2 px-2 text-end">مالیات حقوق</th>
                 <th className="py-2 px-2 text-end">خالص پرداختی</th>
-                <th className="py-2 px-2 text-center">فیش حقوقی</th>
+                <th className="py-2 px-2 text-center bh-sticky-col-end">فیش حقوقی</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
@@ -1460,7 +1565,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     <td className="py-2.5 px-2 text-end font-bold text-success tabular-nums sensitive-money">
                       {formatMoney(calc.netPayIrr, currencyUnit)}
                     </td>
-                    <td className="py-2.5 px-2 text-center">
+                    <td className="py-2.5 px-2 text-center bh-sticky-col-end">
                       <button
                         type="button"
                         onClick={() => setPayslipEmp(emp)}
@@ -1485,65 +1590,65 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             const totalDeductions = calc.employeeInsuranceIrr + calc.incomeTaxIrr;
             return (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+                className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
                 role="dialog"
                 aria-modal="true"
                 onClick={() => setPayslipEmp(null)}
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="print-sheet w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white dark:bg-dark-surface-container-low text-slate-900 dark:text-dark-on-surface border border-light-outline-variant p-5 sm:p-6 shadow-2xl space-y-4 text-[12px]"
+                  className="print-sheet w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white dark:bg-dark-surface-container-low text-slate-900 dark:text-dark-on-surface border border-light-outline-variant p-5 sm:p-6 shadow-2xl space-y-4 text-[12px] print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:p-2 print:rounded-none"
                 >
                   <div className="flex items-start justify-between border-b-2 border-slate-800 dark:border-dark-outline-variant pb-3">
                     <div>
                       <h2 className="font-title text-[16px] font-bold">فیش حقوق و دستمزد پرسنل</h2>
                       <p className="text-[11.5px] text-slate-600 dark:text-dark-on-surface-variant">{companyName}</p>
                     </div>
-                    <div className="text-end font-mono text-[11px]">
-                      <div>کد پرسنلی: <strong>{payslipEmp.personnelCode}</strong></div>
+                    <div className="text-end tabular-nums text-[11px] space-y-0.5">
+                      <div>کد پرسنلی: <strong className="font-mono">{payslipEmp.personnelCode}</strong></div>
                       <div>کد ملی: {toPersianDigits(payslipEmp.nationalId)}</div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 dark:bg-dark-surface-container border border-slate-200 dark:border-dark-outline-variant text-[11.5px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 dark:bg-dark-surface-container border border-slate-200 dark:border-dark-outline-variant text-[11.5px] break-inside-avoid">
                     <div><span className="text-slate-500">نام و نام خانوادگی:</span><div className="font-bold">{payslipEmp.fullName}</div></div>
                     <div><span className="text-slate-500">واحد سازمانی:</span><div className="font-bold">{payslipEmp.department}</div></div>
                     <div><span className="text-slate-500">سمت شغلی:</span><div className="font-bold">{payslipEmp.roleTitle}</div></div>
                     <div><span className="text-slate-500">تعداد اولاد:</span><div className="font-bold">{toPersianDigits(payslipEmp.childrenCount)} نفر</div></div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 break-inside-avoid">
                     <div className="rounded-xl border border-slate-200 dark:border-dark-outline-variant overflow-hidden">
                       <div className="bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 font-bold text-emerald-800 dark:text-emerald-300 border-b border-slate-200 dark:border-dark-outline-variant">مزایا و پرداخت‌ها</div>
                       <div className="p-3 space-y-1.5 text-[11.5px]">
-                        <div className="flex justify-between"><span>حقوق پایه ماهانه:</span><span className="tabular-nums font-mono">{formatMoney(payslipEmp.baseMonthlySalaryIrr, currencyUnit, false)}</span></div>
-                        <div className="flex justify-between"><span>حق مسکن:</span><span className="tabular-nums font-mono">{formatMoney(payslipEmp.housingAllowanceIrr, currencyUnit, false)}</span></div>
-                        <div className="flex justify-between"><span>بن خواروبار:</span><span className="tabular-nums font-mono">{formatMoney(payslipEmp.groceryBonusIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between"><span>حقوق پایه ماهانه:</span><span className="tabular-nums">{formatMoney(payslipEmp.baseMonthlySalaryIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between"><span>حق مسکن:</span><span className="tabular-nums">{formatMoney(payslipEmp.housingAllowanceIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between"><span>بن خواروبار:</span><span className="tabular-nums">{formatMoney(payslipEmp.groceryBonusIrr, currencyUnit, false)}</span></div>
                         <div className="flex justify-between pt-1.5 border-t border-slate-200 dark:border-dark-outline-variant font-bold">
-                          <span>جمع ناخالص:</span><span className="tabular-nums font-mono">{formatMoney(calc.grossPayIrr, currencyUnit, false)}</span>
+                          <span>جمع ناخالص:</span><span className="tabular-nums">{formatMoney(calc.grossPayIrr, currencyUnit, false)}</span>
                         </div>
                       </div>
                     </div>
                     <div className="rounded-xl border border-slate-200 dark:border-dark-outline-variant overflow-hidden">
                       <div className="bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 font-bold text-rose-800 dark:text-rose-300 border-b border-slate-200 dark:border-dark-outline-variant">کسورات قانونی</div>
                       <div className="p-3 space-y-1.5 text-[11.5px]">
-                        <div className="flex justify-between"><span>حق بیمه سهم کارمند ({empInsPctLabel}):</span><span className="tabular-nums font-mono">{formatMoney(calc.employeeInsuranceIrr, currencyUnit, false)}</span></div>
-                        <div className="flex justify-between"><span>مالیات حقوق:</span><span className="tabular-nums font-mono">{formatMoney(calc.incomeTaxIrr, currencyUnit, false)}</span></div>
-                        <div className="flex justify-between text-slate-500"><span>بیمه سهم کارفرما (اطلاعاتی {emplyrInsPctLabel}):</span><span className="tabular-nums font-mono">{formatMoney(calc.employerInsuranceIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between"><span>حق بیمه سهم کارمند ({empInsPctLabel}):</span><span className="tabular-nums">{formatMoney(calc.employeeInsuranceIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between"><span>مالیات حقوق:</span><span className="tabular-nums">{formatMoney(calc.incomeTaxIrr, currencyUnit, false)}</span></div>
+                        <div className="flex justify-between text-slate-500"><span>بیمه سهم کارفرما (اطلاعاتی {emplyrInsPctLabel}):</span><span className="tabular-nums">{formatMoney(calc.employerInsuranceIrr, currencyUnit, false)}</span></div>
                         <div className="flex justify-between pt-1.5 border-t border-slate-200 dark:border-dark-outline-variant font-bold">
-                          <span>جمع کسورات:</span><span className="tabular-nums font-mono">{formatMoney(totalDeductions, currencyUnit, false)}</span>
+                          <span>جمع کسورات:</span><span className="tabular-nums">{formatMoney(totalDeductions, currencyUnit, false)}</span>
                         </div>
                       </div>
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 space-y-1">
+                  <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 space-y-1 break-inside-avoid">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[14px] font-bold text-emerald-900 dark:text-emerald-200">
                       <span>خالص قابل پرداخت به پرسنل:</span>
-                      <span className="tabular-nums font-mono">{formatMoney(calc.netPayIrr, currencyUnit)}</span>
+                      <span className="tabular-nums">{formatMoney(calc.netPayIrr, currencyUnit)}</span>
                     </div>
                     <div className="text-[11px] text-emerald-800 dark:text-emerald-300">
-                      به حروف: {numberToPersianWords(calc.netPayIrr, 'IRR')}
+                      به حروف: {numberToPersianWords(calc.netPayIrr, currencyUnit)}
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-6 pt-4 text-center text-[11px] text-slate-600 dark:text-dark-on-surface-variant">
+                  <div className="grid grid-cols-2 gap-6 pt-4 text-center text-[11px] text-slate-600 dark:text-dark-on-surface-variant break-inside-avoid print:break-inside-avoid">
                     <div className="border-t border-dashed border-slate-400 pt-2">امضاء و تایید واحد مالی / منابع انسانی</div>
                     <div className="border-t border-dashed border-slate-400 pt-2">امضاء دریافت‌کننده: {payslipEmp.fullName}</div>
                   </div>
@@ -1598,7 +1703,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           />
         </article>
       ) : (
-        <div className="flex flex-col gap-4 text-[12px]">
+        <div className="flex flex-col gap-3 text-[12px]">
           {/* Add / Edit Cost Center Form */}
           {(onAddCostCenter || onUpdateCostCenter) && (
             <form
@@ -1743,7 +1848,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           )}
 
           {/* Live Cost Center Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {costCenters.map((cc) => {
               const live = liveCostActuals[cc.id] ?? {
                 liveExpenseIrr: cc.actualExpenseIrr,

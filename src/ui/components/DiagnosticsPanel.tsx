@@ -88,7 +88,7 @@ export const SettingsStatusBar: React.FC<{ onOpenDiagnostics?: () => void }> = (
           <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
             صف Outbox:
           </span>
-          <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
+          <span className="font-bold tabular-nums text-light-on-surface dark:text-dark-on-surface">
             {snapshot.pendingSupabaseOps.toLocaleString('fa-IR')} مورد
           </span>
         </div>
@@ -220,7 +220,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({ onNotify }) 
                 : `نتیجه تست: ${report.passedCount.toLocaleString('fa-IR')} موفق ✅ / ${report.failedCount.toLocaleString('fa-IR')} خطا ❌`}
             </span>
           </div>
-          <div className="text-[11px] opacity-85">
+          <div className="text-[11px] opacity-85 tabular-nums">
             زمان کل: {report.totalDurationMs.toLocaleString('fa-IR')} میلی‌ثانیه • ساعت{' '}
             {formatTimeFa(report.completedAtIso)}
           </div>
@@ -237,7 +237,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({ onNotify }) 
               ? 'border-emerald-500/35 bg-emerald-500/[0.04]'
               : result?.status === 'fail'
                 ? 'border-red-500/35 bg-red-500/[0.04]'
-                : 'border-light-outline-variant dark:border-dark-outline-variant bg-white/70 dark:bg-dark-surface-container-low/60';
+                : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low/60';
 
           return (
             <div

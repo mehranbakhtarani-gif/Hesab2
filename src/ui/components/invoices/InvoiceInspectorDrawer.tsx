@@ -206,7 +206,7 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
             </button>
           </>
         )}
-        {invoice.invoiceType === 'sale' && permissions.canIssueInvoice && (
+        {invoice.invoiceType === 'sale' && invoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && (
           <button
             type="button"
             onClick={() => onCreateCorrectiveInvoice(invoice)}
@@ -215,7 +215,10 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
             صدور فاکتور اصلاحی
           </button>
         )}
-        {invoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+        {invoice.status !== 'تسویه شده' &&
+          invoice.status !== 'ابطال‌شده' &&
+          invoice.invoiceType !== 'proforma' &&
+          permissions.canIssueInvoice && (
           <button
             type="button"
             onClick={() => onUpdateInvoiceStatus(invoice.id, 'تسویه شده')}
@@ -274,7 +277,7 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
                   type="button"
                   onClick={() => handleDeleteNote(n.id)}
                   aria-label="حذف یادداشت"
-                  className="text-light-on-surface-variant hover:text-rose-600 cursor-pointer shrink-0"
+                  className="text-light-on-surface-variant hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer shrink-0"
                 >
                   <Icon name="close" className="w-[13px] h-[13px]" aria-hidden="true" />
                 </button>

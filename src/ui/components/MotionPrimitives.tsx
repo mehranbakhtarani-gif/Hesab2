@@ -7,6 +7,7 @@ import {
   type Transition,
 } from 'motion/react';
 import { Icon } from './Icon';
+import { ModalPortal } from './ModalPortal';
 
 /* ============================================================================
  * Shared Motion Tokens & Presets (GPU-composited transform/opacity only)
@@ -78,8 +79,8 @@ export const MotionModalDialog: React.FC<MotionModalDialogProps> = ({
   onClose,
   ariaLabel,
   maxWidthClass = 'max-w-lg',
-  backdropClassName = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print',
-  panelClassName = 'w-full rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 shadow-2xl max-h-[92dvh] overflow-y-auto',
+  backdropClassName = 'fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print',
+  panelClassName = 'w-full rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-2xl max-h-[92dvh] overflow-y-auto',
   children,
 }) => {
   const allowed = useMotionAllowed();
@@ -94,34 +95,36 @@ export const MotionModalDialog: React.FC<MotionModalDialogProps> = ({
   }, [open, onClose]);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          key="motion-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={ariaLabel}
-          onClick={onClose}
-          initial={allowed ? { opacity: 0 } : false}
-          animate={{ opacity: 1 }}
-          exit={allowed ? { opacity: 0 } : undefined}
-          transition={{ duration: 0.16, ease: BH_EASE }}
-          className={backdropClassName}
-        >
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
           <motion.div
-            key="motion-modal-panel"
-            onClick={(e) => e.stopPropagation()}
-            initial={allowed ? { opacity: 0, scale: 0.96, y: 10 } : false}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={allowed ? { opacity: 0, scale: 0.97, y: 6 } : undefined}
-            transition={allowed ? BH_SPRING : { duration: 0 }}
-            className={`${maxWidthClass} ${panelClassName}`}
+            key="motion-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            onClick={onClose}
+            initial={allowed ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={allowed ? { opacity: 0 } : undefined}
+            transition={{ duration: 0.16, ease: BH_EASE }}
+            className={backdropClassName}
           >
-            {children}
+            <motion.div
+              key="motion-modal-panel"
+              onClick={(e) => e.stopPropagation()}
+              initial={allowed ? { opacity: 0, scale: 0.96, y: 10 } : false}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={allowed ? { opacity: 0, scale: 0.97, y: 6 } : undefined}
+              transition={allowed ? BH_SPRING : { duration: 0 }}
+              className={`${maxWidthClass} ${panelClassName}`}
+            >
+              {children}
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </ModalPortal>
   );
 };
 
@@ -406,11 +409,12 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
   }, [open, onClose]);
 
   return (
-    <AnimatePresence>
-      {open && (
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
         <motion.div
           key="mobile-sheet-backdrop"
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label={ariaLabel}
@@ -459,7 +463,8 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 };
 
@@ -549,20 +554,27 @@ export function useFlipListAnimation(
 }
 
 /**
- * Gentle pointer-tracked 3D glass tilt + Cursor Spotlight perimeter coordinates for desktop bento cards.
+ * Gentle pointer-tracked 3D glass tilt + Cursor Spotlight perimeter coordinates for desktop cards.
  */
-export function useCardGlassTilt(disabled = false) {
+export function useCardGlassTilt(disabled = false, maxDeg = 4.2) {
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (disabled || e.pointerType !== 'mouse' || !isFullMotionActive()) return;
+    if (
+      disabled ||
+      e.pointerType !== 'mouse' ||
+      !isMotionEnabled() ||
+      document.documentElement.getAttribute('data-interactive-tilt') === 'false'
+    ) {
+      return;
+    }
     const el = e.currentTarget;
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const relX = e.clientX - rect.left;
     const relY = e.clientY - rect.top;
-    const px = relX / rect.width;
-    const py = relY / rect.height;
-    const rx = (0.5 - py) * 2.6;
-    const ry = (px - 0.5) * 2.6;
+    const px = Math.max(0, Math.min(1, relX / rect.width));
+    const py = Math.max(0, Math.min(1, relY / rect.height));
+    const rx = (0.5 - py) * maxDeg;
+    const ry = (px - 0.5) * maxDeg;
     el.style.setProperty('--bh-rx', `${rx.toFixed(2)}deg`);
     el.style.setProperty('--bh-ry', `${ry.toFixed(2)}deg`);
     el.style.setProperty('--bh-gx', `${(px * 100).toFixed(1)}%`);

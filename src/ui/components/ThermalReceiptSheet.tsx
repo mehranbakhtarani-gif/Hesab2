@@ -103,7 +103,7 @@ export const ThermalReceiptSheet: React.FC<ThermalReceiptSheetProps> = ({
         fontFamily: 'Vazirmatn, Tahoma, sans-serif',
         fontSize: baseFontSize,
       }}
-      className="print-sheet bh-thermal-sheet relative bg-white text-black rounded-lg shadow-xl border border-slate-300 mx-auto leading-snug"
+      className="print-sheet bh-thermal-sheet relative bg-white text-black rounded-lg shadow-xl border border-slate-300 mx-auto leading-snug print:shadow-none print:border-0 print:rounded-none"
     >
       {watermarkText.trim() && (
         <div className="text-center font-extrabold border border-dashed border-black py-0.5 mb-2 text-[10px]">
@@ -279,7 +279,7 @@ export const ThermalReceiptSheet: React.FC<ThermalReceiptSheetProps> = ({
             <strong>به حروف:</strong> {numberToPersianWords(Math.max(journal.debit, journal.credit), currencyUnit)}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-center text-[8.5px] pt-2 pb-1">
+          <div className="grid grid-cols-2 gap-3 text-center text-[8.5px] pt-2 pb-1 break-inside-avoid">
             <div className="border-t border-dotted border-black pt-1">
               {receiptMeta?.kind === 'receipt_in' ? 'امضای دریافت‌کننده' : 'امضای صندوق‌دار'}
             </div>

@@ -1,15 +1,17 @@
 import { Icon } from './Icon';
 import { DiagnosticsPanel, SettingsStatusBar } from './DiagnosticsPanel';
 import { OpeningBalanceWizardModal } from './HolooCorporatePanels';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { SettingsBackupTab } from './settings/SettingsBackupTab';
 import { SettingsP2PTab } from './settings/SettingsP2PTab';
+import { NoCodeSchemaRbacPanel } from './settings/NoCodeSchemaRbacPanel';
 import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import {
   CURRENCY_META,
   RBAC_PERMISSION_LABELS,
   RBAC_ROLE_PRESETS,
+  toPersianDigits,
   USER_ROLE_LABELS,
 } from '../../core/domain/accountingData';
 import { hashOperatorPin } from '../../core/domain/accountingCore';
@@ -24,6 +26,7 @@ import { getSyncDeviceInfo } from '../../core/sync/types';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../../core/services/enterpriseEngines';
 import {
   AccountNode,
+  CompanyRegistryEntry,
   CompanySettings,
   CustomThemeColors,
   ForeignCurrencyCode,
@@ -45,7 +48,7 @@ import {
   UserRole,
 } from '../../core/domain/types';
 
-export type SettingsTabKey = 'profile' | 'company' | 'invoice' | 'backup' | 'p2p' | 'diagnostics';
+export type SettingsTabKey = 'profile' | 'company' | 'invoice' | 'schema' | 'backup' | 'p2p' | 'diagnostics';
 
 interface SettingsModalProps {
   open: boolean;
@@ -63,6 +66,9 @@ interface SettingsModalProps {
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
   onUpdateCompany: (next: CompanySettings) => void;
+  companies?: CompanyRegistryEntry[];
+  activeCompanyId?: string;
+  onSwitchOrCreateCompany?: (input: { companyId?: string; companyName: string; fiscalYear: string }) => Promise<void> | void;
   invoiceSettings: InvoicePrintSettings;
   onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
   snapshots: LocalSnapshotRecord[];
@@ -131,6 +137,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateUserPrefs,
   company,
   onUpdateCompany,
+  companies = [],
+  activeCompanyId,
+  onSwitchOrCreateCompany,
   invoiceSettings,
   onUpdateInvoiceSettings,
   snapshots,
@@ -165,7 +174,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [pinEditOpId, setPinEditOpId] = useState<string | null>(null);
   const [opCurrentPinDraft, setOpCurrentPinDraft] = useState('');
   const [opPinDraft, setOpPinDraft] = useState('');
+  const [newCompanyDraftName, setNewCompanyDraftName] = useState('');
+  const [newCompanyDraftFy, setNewCompanyDraftFy] = useState('1405');
   const motionAllowed = useMotionAllowed();
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(initialTab);
+    }
+  }, [open, initialTab]);
 
   if (!open) return null;
 
@@ -187,18 +204,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const SEARCH_HINTS: { kw: string; label: string; tab: SettingsTabKey }[] = [
-    { kw: 'pin رمز قفل امنیتی گاوصندوق', label: 'رمز PIN، گاوصندوق آفلاین و قفل خودکار', tab: 'profile' },
+    { kw: 'pin رمز قفل امنیتی گاوصندوق', label: 'رمز PIN، قفل دستگاه و گاوصندوق', tab: 'profile' },
     { kw: 'تم اورا رنگ صوتی rbac اپراتور ساعت نوار', label: 'پوسته، ۴ رنگ سفارشی، نوار بالا و RBAC', tab: 'profile' },
-    { kw: 'شرکت مالی شبا شناسه', label: 'اطلاعات شرکت و مالی', tab: 'company' },
+    { kw: 'شرکت مالی شبا شناسه سال مالی قفل دوره', label: 'دفاتر چندشرکتی، سال مالی و اطلاعات حقوقی', tab: 'company' },
     { kw: 'لوگو فونت فاکتور چاپ واحد', label: 'طراحی فاکتور و فونت چاپ', tab: 'invoice' },
+    { kw: 'فیلد سفارشی nocode rbac دسترسی ستون ماتریس', label: 'فیلدهای سفارشی و دسترسی فیلدی (No-Code)', tab: 'schema' },
     { kw: 'اسنپ شات بکاپ json رمزگذاری پوشه بازنشانی', label: 'اسنپ‌شات، بکاپ رمزگذاری‌شده و پوشه محلی', tab: 'backup' },
     { kw: 'p2p مش همگام سازی آفلاین کیفیت رندر pwa اعلان', label: 'شبکه P2P، نرخ رندر، اسکرول مجازی و نصب PWA', tab: 'p2p' },
     { kw: 'تست عیب یابی سلامت دیاگنوستیک supabase webrtc outbox صف', label: 'پنل تست و عیب‌یابی سیستم', tab: 'diagnostics' },
   ];
   const matchedHints = settingsSearch.trim()
-    ? SEARCH_HINTS.filter(
-        (h) => h.kw.includes(settingsSearch.trim().toLowerCase()) || h.label.includes(settingsSearch.trim())
-      )
+    ? SEARCH_HINTS.filter((h) => {
+        const q = settingsSearch.trim().toLowerCase();
+        return h.kw.toLowerCase().includes(q) || h.label.toLowerCase().includes(q);
+      })
     : [];
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
@@ -248,7 +267,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="تنظیمات کاربری، شرکت و فاکتور"
@@ -259,7 +278,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
         transition={BH_SPRING}
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell"
+        className="w-full max-w-4xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Pinned Header: Title + Compact Search + Status Bar + Tabs (never overlaps scrolled cards) */}
@@ -340,6 +359,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               { id: 'profile' as const, label: 'کاربر و تم', icon: 'person' },
               { id: 'company' as const, label: 'اطلاعات شرکت', icon: 'business' },
               { id: 'invoice' as const, label: 'فاکتور و چاپ', icon: 'receipt_long' },
+              { id: 'schema' as const, label: 'فیلدها و دسترسی (No-Code)', icon: 'settings_suggest' },
               { id: 'backup' as const, label: 'پشتیبان و اسنپ‌شات', icon: 'backup' },
               { id: 'p2p' as const, label: 'همگام‌سازی و سیستم', icon: 'hub' },
               { id: 'diagnostics' as const, label: 'تست و عیب‌یابی', icon: 'monitor_heart' },
@@ -527,7 +547,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onNotify(`رنگ تاکیدی به «${preset.label}» تغییر یافت.`);
                       }}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] cursor-pointer ${
-                        (userPrefs.uiAccentPreset ?? 'billion-crimson') === preset.id
+                        (userPrefs.uiAccentPreset ?? 'aura-luminous') === preset.id
                           ? 'border-light-primary font-bold bg-white dark:bg-dark-surface-container-low'
                           : 'border-transparent'
                       }`}
@@ -548,15 +568,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => {
                       onUpdateUserPrefs({
                         ...userPrefs,
-                        uiAccentPreset: 'billion-crimson',
+                        uiAccentPreset: 'aura-luminous',
                         customThemeColors: {
-                          primaryHex: '#B50C08',
-                          accentHex: '#0369A1',
+                          primaryHex: '#3525CD',
+                          accentHex: '#4CB8DA',
                           warningHex: '#EA580C',
-                          dangerHex: '#BA1A1A',
+                          dangerHex: '#DC2626',
                         },
                       });
-                      onNotify('رنگ‌های استاندارد بیلیون حساب بازنشانی شد.');
+                      onNotify('رنگ‌های استاندارد اورا لومینوس بازنشانی شد.');
                     }}
                     className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[11px] font-semibold cursor-pointer"
                   >
@@ -870,7 +890,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {op.active ? 'فعال' : 'تعلیق شده'}
                         </span>
                       </div>
-                      <div className="text-[11px] text-light-on-surface-variant font-mono">{op.email}</div>
+                      <div className="text-[11px] text-light-on-surface-variant font-mono truncate">{op.email}</div>
                       <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-light-tertiary dark:text-dark-tertiary">
                         <span>نقش: {USER_ROLE_LABELS[op.role]}</span>
                         <span
@@ -888,6 +908,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <input
                             type="password"
                             dir="ltr"
+                            autoComplete="current-password"
                             value={opCurrentPinDraft}
                             onChange={(e) => setOpCurrentPinDraft(e.target.value)}
                             placeholder="رمز فعلی اپراتور یا مدیر *"
@@ -898,6 +919,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               type="password"
                               inputMode="numeric"
                               dir="ltr"
+                              autoComplete="new-password"
                               maxLength={8}
                               value={opPinDraft}
                               onChange={(e) => setOpPinDraft(e.target.value)}
@@ -1011,7 +1033,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={newOpName}
                     onChange={(e) => setNewOpName(e.target.value)}
                     placeholder="نام کامل اپراتور..."
-                    className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] disabled:opacity-50"
+                    className="flex-1 min-w-[130px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] disabled:opacity-50"
                   />
                   <input
                     type="email"
@@ -1020,7 +1042,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={newOpEmail}
                     onChange={(e) => setNewOpEmail(e.target.value)}
                     placeholder="operator@company.ir"
-                    className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px] disabled:opacity-50"
+                    className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px] disabled:opacity-50"
                   />
                   <input
                     type="password"
@@ -1031,7 +1053,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={newOpPin}
                     onChange={(e) => setNewOpPin(e.target.value)}
                     placeholder="PIN (۴ تا ۸ رقم) *"
-                    className="w-36 px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px] disabled:opacity-50"
+                    className="w-32 px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px] disabled:opacity-50"
                   />
                   <select
                     aria-label="انتخاب نقش اپراتور جدید"
@@ -1058,11 +1080,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onNotify('برای ثبت اپراتور جدید، وارد کردن رمز PIN حداقل ۴ رقمی الزامی است.');
                         return;
                       }
+                      const opId = `op-${Date.now()}`;
                       const pinHash = await hashOperatorPin(cleanPin);
                       onAddOperator({
-                        id: `op-${Date.now()}`,
+                        id: opId,
                         fullName: newOpName.trim(),
-                        email: newOpEmail.trim() || 'operator@billionhesab.ir',
+                        email: newOpEmail.trim() || `${opId}@billionhesab.ir`,
                         role: newOpRole,
                         active: true,
                         pinHash,
@@ -1071,7 +1094,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       setNewOpName('');
                       setNewOpEmail('');
                       setNewOpPin('');
-                      onNotify('اپراتور جدید با رمز PIN اختصاصی افزوده شد.');
+                      onNotify(`اپراتور جدید «${newOpName.trim()}» با رمز PIN اختصاصی افزوده شد.`);
                     }}
                     className="px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11.5px] cursor-pointer shadow hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed"
                   >
@@ -1174,8 +1197,89 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         )}
 
-        {/* TAB 2: Company & Legal Info */}
+        {/* TAB 2: Company, Multi-Company Switcher & Legal Info */}
         {activeTab === 'company' && (
+          <div className="flex flex-col gap-4 text-[12px]">
+            {onSwitchOrCreateCompany && (
+              <div className="p-3.5 rounded-2xl bg-indigo-500/8 border border-indigo-500/25 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[12.5px]">مدیریت دفاتر چندشرکتی و سال مالی</div>
+                    <div className="text-[11px] text-light-on-surface-variant">
+                      هر شرکت دارای دیتابیس و گاوصندوق کاملاً ایزوله است؛ تغییر سال مالی روی همان شرکت، فیلترهای کل سامانه را یکپارچه تنظیم می‌کند.
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">
+                    شرکت فعال: {company.companyName} ({toPersianDigits(company.fiscalYear)})
+                  </span>
+                </div>
+                {companies.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {companies.map((c) => {
+                      const isCur = c.id === activeCompanyId;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            void onSwitchOrCreateCompany({
+                              companyId: c.id,
+                              companyName: c.companyName,
+                              fiscalYear: c.fiscalYear,
+                            });
+                          }}
+                          className={`p-2.5 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isCur
+                              ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-800 dark:text-emerald-200 font-bold'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant hover:bg-light-surface-container'
+                          }`}
+                        >
+                          <span className="truncate">{c.companyName}</span>
+                          <span className="text-[10.5px] font-mono shrink-0">سال {toPersianDigits(c.fiscalYear)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-indigo-500/20">
+                  <input
+                    type="text"
+                    value={newCompanyDraftName}
+                    onChange={(e) => setNewCompanyDraftName(e.target.value)}
+                    placeholder="نام دفتر شرکت جدید (مثلاً بازرگانی بهار)..."
+                    className="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                  />
+                  <select
+                    value={newCompanyDraftFy}
+                    onChange={(e) => setNewCompanyDraftFy(e.target.value)}
+                    aria-label="سال مالی اولیه شرکت جدید"
+                    className="px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                  >
+                    <option value="1403">سال مالی ۱۴۰۳</option>
+                    <option value="1404">سال مالی ۱۴۰۴</option>
+                    <option value="1405">سال مالی ۱۴۰۵</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newCompanyDraftName.trim()) {
+                        onNotify('لطفاً نام شرکت جدید را وارد کنید.');
+                        return;
+                      }
+                      const createdName = newCompanyDraftName.trim();
+                      setNewCompanyDraftName('');
+                      void onSwitchOrCreateCompany({
+                        companyName: createdName,
+                        fiscalYear: newCompanyDraftFy,
+                      });
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11.5px] cursor-pointer"
+                  >
+                    + ایجاد دفتر شرکت جدید
+                  </button>
+                </div>
+              </div>
+            )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
             <label className="flex flex-col gap-1">
               <span className="font-semibold">نام حقوقی شرکت / فروشگاه</span>
@@ -1187,15 +1291,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
             <label className="flex flex-col gap-1">
               <span className="font-semibold">شناسه ملی</span>
-              <input type="text" dir="ltr" value={company.nationalId} onChange={(e) => onUpdateCompany({ ...company, nationalId: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="text" dir="ltr" inputMode="numeric" value={company.nationalId} onChange={(e) => onUpdateCompany({ ...company, nationalId: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
               <span className="font-semibold">کد اقتصادی</span>
-              <input type="text" dir="ltr" value={company.economicCode} onChange={(e) => onUpdateCompany({ ...company, economicCode: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="text" dir="ltr" inputMode="numeric" value={company.economicCode} onChange={(e) => onUpdateCompany({ ...company, economicCode: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
               <span className="font-semibold">تلفن فروشنده</span>
-              <input type="text" dir="ltr" value={company.phone} onChange={(e) => onUpdateCompany({ ...company, phone: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="tel" dir="ltr" inputMode="tel" value={company.phone} onChange={(e) => onUpdateCompany({ ...company, phone: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="sm:col-span-2 flex flex-col gap-1">
               <span className="font-semibold">نشانی قانونی فروشنده</span>
@@ -1263,6 +1367,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="sm:col-span-2 p-2.5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant/60 text-[11px] text-light-on-surface-variant">
               برای جلوگیری از تداخل شماره فاکتور و سند هنگام کار آفلاین روی ۳ دستگاه، کد دستگاه (لپ‌تاپ مغازه: <strong className="font-mono">LP</strong> · موبایل احسان: <strong className="font-mono">EH</strong> · موبایل مهران: <strong className="font-mono">MH</strong>) به‌صورت خودکار در شماره اسناد درج می‌شود. واحد پول (ریال/تومان) از نوار بالایی یا ابزارهای سریع قابل تغییر است و لوگو از تب «فاکتور و چاپ» بارگذاری می‌شود.
             </div>
+          </div>
           </div>
         )}
 
@@ -1446,7 +1551,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           />
         )}
 
-        {/* TAB 6: Built-in Diagnostics & Self-Test Panel */}
+        {/* TAB 6: No-Code Custom Fields & Field-Level RBAC */}
+        {activeTab === 'schema' && <NoCodeSchemaRbacPanel onNotify={onNotify} />}
+
+        {/* TAB 7: Built-in Diagnostics & Self-Test Panel */}
         {activeTab === 'diagnostics' && <DiagnosticsPanel onNotify={onNotify} />}
             </motion.div>
           </AnimatePresence>
@@ -1458,6 +1566,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           parties={parties}
           inventory={inventory}
           currencyUnit={userPrefs.currencyUnit}
+          fiscalYear={company.fiscalYear}
           accountMapping={company.autoAccountMapping}
           lockedPeriodUntilShamsi={company.lockedPeriodUntilShamsi}
           accounts={accounts}

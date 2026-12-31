@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
+import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
+import { isValidShamsiDate } from '../../core/domain/accountingPrimitives';
 import type { CurrencyUnit, FixedAsset, InventoryItem, JournalEntry } from '../../core/domain/types';
 import {
   buildAssetLifecycleJournal,
@@ -37,6 +39,7 @@ interface SharedProps {
   onAdjustInventory?: (deltas: Array<{ sku: string; deltaQty: number; reason: string; refDoc: string }>) => void;
   onUpdateAsset?: (assetCode: string, patch: Partial<FixedAsset>) => void;
   getNextDocNumber?: () => string;
+  fiscalYear?: string;
 }
 
 const inputCls =
@@ -57,7 +60,9 @@ export const CatalogDepthPanel: React.FC<SharedProps> = ({
   currencyUnit,
   inventory,
   onNotify,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [catName, setCatName] = useState('');
   const [catLevel, setCatLevel] = useState<1 | 2 | 3>(1);
   const [catParentId, setCatParentId] = useState('');
@@ -94,7 +99,7 @@ export const CatalogDepthPanel: React.FC<SharedProps> = ({
       targetType: 'tier',
       targetValue: plTarget,
       validFrom: getTodayShamsi(),
-      validTo: '۱۴۰۴/۱۲/۲۹',
+      validTo: `${toPersianDigits(fy)}/12/29`,
       active: true,
       overrides: [
         {
@@ -244,12 +249,14 @@ export const CatalogDepthPanel: React.FC<SharedProps> = ({
             <div key={pl.id} className="p-3 rounded-xl bg-light-surface-container-low/40 dark:bg-dark-surface-container/40 border border-light-outline-variant/60 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-[13px]">{pl.title}</strong>
-                <span className="text-[11px] text-light-on-surface-variant">{pl.validFrom} تا {pl.validTo}</span>
+                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  {toPersianDigits(pl.validFrom)} تا {toPersianDigits(pl.validTo)}
+                </span>
               </div>
               {pl.overrides.map((ov, i) => (
                 <div key={i} className="flex items-center justify-between text-[11.5px] pt-1 border-t border-light-outline-variant/40">
                   <span>{ov.productName}</span>
-                  <span className="font-mono font-semibold tabular-nums sensitive-money">
+                  <span className="font-semibold tabular-nums sensitive-money">
                     {formatMoney(ov.specialUnitPriceIrr, currencyUnit)}
                   </span>
                 </div>
@@ -308,16 +315,18 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
   onPostJournal,
   onAdjustInventory,
   getNextDocNumber,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [newSerialSku, setNewSerialSku] = useState(inventory[0]?.sku ?? '');
   const [newSerialCode, setNewSerialCode] = useState('');
   const [newBatch, setNewBatch] = useState('');
-  const [newExpiry, setNewExpiry] = useState('۱۴۰۶/۰۹/۳۰');
+  const [newExpiry, setNewExpiry] = useState(() => `${toPersianDigits(String(Number(fy) + 2))}/09/30`);
 
   const handleStartSession = () => {
     const session: StocktakingSessionRecord = {
       id: `stk-${Date.now()}`,
-      sessionCode: `INV-CNT-1404-${String(state.stocktakings.length + 1).padStart(2, '0')}`,
+      sessionCode: `INV-CNT-${fy}-${String(state.stocktakings.length + 1).padStart(2, '0')}`,
       warehouse: inventory[0]?.warehouse ?? 'انبار مرکزی FIFO',
       date: getTodayShamsi(),
       frozen: true,
@@ -406,6 +415,10 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
   const handleAddSerial = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSerialCode.trim()) return;
+    if (newExpiry.trim() && !isValidShamsiDate(newExpiry.trim())) {
+      onNotify('تاریخ انقضا معتبر نیست (فرمت صحیح: ۱۴۰۶/۰۹/۳۰).');
+      return;
+    }
     const item = inventory.find((i) => i.sku === newSerialSku);
     const rec: SerialLotRecord = {
       id: `ser-${Date.now()}`,
@@ -439,13 +452,13 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <strong className="font-mono text-[13px]">{stk.sessionCode}</strong>
-                  <span className="text-light-on-surface-variant ms-2">
-                    {stk.warehouse} · {stk.date} · {stk.status} {stk.frozen ? '(قفل انبار فعال)' : ''}
+                  <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant ms-2 tabular-nums">
+                    {stk.warehouse} · {toPersianDigits(stk.date)} · {stk.status} {stk.frozen ? '(قفل انبار فعال)' : ''}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11.5px] tabular-nums">
-                    کسری: <strong className="text-rose-600 sensitive-money">{formatMoney(v.shortageValueIrr, currencyUnit)}</strong> ·
+                    کسری: <strong className="text-rose-600 dark:text-rose-400 sensitive-money">{formatMoney(v.shortageValueIrr, currencyUnit)}</strong> ·
                     اضافی: <strong className="text-emerald-700 dark:text-emerald-400 sensitive-money">{formatMoney(v.surplusValueIrr, currencyUnit)}</strong>
                   </span>
                   {stk.status !== 'نهایی شده' && (
@@ -483,11 +496,11 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
                                 disabled={stk.status === 'نهایی شده'}
                                 value={l[f] ?? ''}
                                 onChange={(e) => updateCount(stk.id, l.sku, f, e.target.value)}
-                                className="w-20 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-light-outline-variant text-center tabular-nums text-[11.5px]"
+                                className="w-20 px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-center tabular-nums text-[11.5px]"
                               />
                             </td>
                           ))}
-                          <td className={`py-2 px-2 text-center font-bold tabular-nums ${diff === null ? '' : diff < 0 ? 'text-rose-600' : diff > 0 ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>
+                          <td className={`py-2 px-2 text-center font-bold tabular-nums ${diff === null ? '' : diff < 0 ? 'text-rose-600 dark:text-rose-400' : diff > 0 ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>
                             {diff === null ? '—' : toPersianDigits(diff)}
                           </td>
                         </tr>
@@ -513,7 +526,7 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold">شماره سریال / IMEI</span>
-            <input value={newSerialCode} onChange={(e) => setNewSerialCode(e.target.value)} placeholder="SN-1404-..." className={`${inputCls} font-mono`} dir="ltr" />
+            <input value={newSerialCode} onChange={(e) => setNewSerialCode(e.target.value)} placeholder={`SN-${fy}-...`} className={`${inputCls} font-mono`} dir="ltr" />
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold">کد بچ</span>
@@ -570,7 +583,9 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
   onPostJournal,
   onAdjustInventory,
   getNextDocNumber,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [sku, setSku] = useState(inventory[0]?.sku ?? '');
   const [plannedQty, setPlannedQty] = useState('500');
   const [stdCost, setStdCost] = useState('150000000');
@@ -583,7 +598,7 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
     const pQty = Math.max(1, Number(plannedQty) || 1);
     const order: ProductionOrderRecord = {
       id: `po-${Date.now()}`,
-      orderNumber: `PRD-1404-${String(41 + state.productionOrders.length).padStart(3, '0')}`,
+      orderNumber: `PRD-${fy}-${String(41 + state.productionOrders.length).padStart(3, '0')}`,
       productSku: sku,
       productName: item?.name ?? sku,
       date: getTodayShamsi(),
@@ -725,7 +740,7 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
                   <td className="py-2.5 px-2 text-center tabular-nums">
                     {toPersianDigits(o.completedQty)} / {toPersianDigits(o.wipQty)}
                   </td>
-                  <td className={`py-2.5 px-2 text-end tabular-nums font-semibold sensitive-money ${v.varianceIrr > 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                  <td className={`py-2.5 px-2 text-end tabular-nums font-semibold sensitive-money ${v.varianceIrr > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                     {formatMoney(v.varianceIrr, currencyUnit, false)} ({toPersianDigits(v.variancePct)}٪)
                   </td>
                   <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
@@ -1000,7 +1015,7 @@ export const AssetLifecyclePanel: React.FC<SharedProps> = ({
               <div>
                 <span className="font-mono font-semibold me-2">{ev.assetCode}</span>
                 <strong>{ev.assetName}</strong>
-                <span className="text-light-on-surface-variant ms-2">· {ev.kind} · {ev.date}</span>
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant ms-2 tabular-nums">· {ev.kind} · {toPersianDigits(ev.date)}</span>
               </div>
               <div className="tabular-nums sensitive-money">
                 {ev.custodian ? `تحویل: ${ev.custodian}` : ''}

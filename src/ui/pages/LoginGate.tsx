@@ -18,12 +18,16 @@ import type { SyncDeviceId } from '../../core/sync/types';
 import { BH_EASE, BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST } from '../components/MotionPrimitives';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
+export interface LoginSuccessOptions {
+  firstTimeEnrolled: boolean;
+}
+
 export interface LoginGateProps {
   companyName: string;
   themeMode: ThemeMode;
   onCycleThemeMode: () => void;
   exiting: boolean;
-  onAuthenticated: (deviceId: SyncDeviceId, options: { firstTimeEnrolled: boolean }) => void;
+  onAuthenticated: (deviceId: SyncDeviceId, options: LoginSuccessOptions) => void;
 }
 
 type AccentKey = 'gold' | 'emerald' | 'sapphire';
@@ -141,7 +145,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   exiting,
   onAuthenticated,
 }) => {
-  const effectiveTheme: 'light' | 'dark' = themeMode === 'light' ? 'light' : 'dark';
+  const effectiveTheme: 'light' | 'dark' | 'midnight' =
+    themeMode === 'light' ? 'light' : themeMode === 'aura' ? 'midnight' : 'dark';
 
   const [selectedDeviceId, setSelectedDeviceId] = useState<SyncDeviceId>(() => getLastAuthDeviceId());
   const [credentialMeta, setCredentialMeta] = useState<Record<SyncDeviceId, DeviceCredentialMeta>>(() =>
@@ -202,7 +207,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   const authProceedTimerRef = useRef<number | null>(null);
   const closeOverlayTimerRef = useRef<number | null>(null);
 
-  const themeAccentRef = useRef<{ theme: 'light' | 'dark'; accent: AccentKey }>({
+  const themeAccentRef = useRef<{ theme: 'light' | 'dark' | 'midnight'; accent: AccentKey }>({
     theme: effectiveTheme,
     accent: activeAccent,
   });
@@ -418,24 +423,18 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   const handleCardMouseMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' || prefersReducedMotion || exiting) return;
     const shell = cardShellRef.current;
-    const stage = cardStageRef.current;
-    if (!shell || !stage) return;
+    if (!shell) return;
     const rect = shell.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     shell.style.setProperty('--mouse-x', `${x}px`);
     shell.style.setProperty('--mouse-y', `${y}px`);
     shell.style.setProperty('--spotlight-opacity', '1');
-    const rotateY = (x / rect.width - 0.5) * 7;
-    const rotateX = (y / rect.height - 0.5) * -7;
-    stage.style.transform = `rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg)`;
   };
 
   const handleCardMouseLeave = () => {
     const shell = cardShellRef.current;
-    const stage = cardStageRef.current;
     if (shell) shell.style.setProperty('--spotlight-opacity', '0');
-    if (stage) stage.style.transform = 'rotateX(0deg) rotateY(0deg)';
   };
 
   const triggerShakeFeedback = (msg: string) => {
@@ -449,7 +448,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   };
 
   const handleSelectManager = (mgr: ManagerConfig) => {
-    if (isLoading || viewMode !== 'login' || exiting) return;
+    if (mgr.id === selectedDeviceId || isLoading || viewMode !== 'login' || exiting) return;
     setSelectedDeviceId(mgr.id);
     setLastAuthDeviceId(mgr.id);
     setPasscode('');
@@ -462,9 +461,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       mgr.accent === 'gold' ? ['E5'] : mgr.accent === 'emerald' ? ['F#5'] : ['G#5'],
       0.1
     );
-    window.setTimeout(() => {
-      passwordInputRef.current?.focus();
-    }, 60);
   };
 
   const handleAvatarUploadChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -606,7 +602,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       window.clearTimeout(authProceedTimerRef.current);
     }
     authProceedTimerRef.current = window.setTimeout(() => {
-      onAuthenticated(selectedDeviceId, { firstTimeEnrolled: !isEnrolled });
+      onAuthenticated(selectedDeviceId, {
+        firstTimeEnrolled: !isEnrolled,
+      });
     }, 780);
   };
 
@@ -624,7 +622,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({
     window.setTimeout(() => passwordInputRef.current?.focus(), 60);
   };
 
-  const bStops = B_GRADIENTS[activeAccent];
   const passLen = passcode.length;
   const maxBeads = 12;
 
@@ -634,21 +631,30 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       data-theme={effectiveTheme}
       data-accent={activeAccent}
       onPointerMove={handleRootMouseMove}
-      className={`bh-luxury-login fixed inset-0 z-[120] min-h-[100dvh] w-full overflow-y-auto overflow-x-hidden flex items-center justify-center px-4 py-12 sm:py-10 sm:px-6 select-none ${
+      className={`bh-luxury-login fixed inset-0 z-[120] h-[100dvh] w-full overflow-y-auto overflow-x-hidden flex flex-col items-center justify-start px-4 pt-6 pb-10 sm:pt-[max(1.5rem,calc(50dvh-295px))] sm:pb-10 sm:px-6 select-none ${
         exiting ? 'bh-login-gate-exit' : ''
       }`}
     >
-      {/* Mesh Ambient Orbs */}
+      {/* Mesh Ambient Orbs (stacked primary orb layers cross-fade smoothly via opacity) */}
       <div className="lux-mesh-bg" aria-hidden="true">
         <div
           ref={(el) => {
             orbRefs.current[0] = el;
           }}
           className="lux-orb lux-orb-1"
-          style={{
-            background: `radial-gradient(circle, ${selectedManager.orbColor} 0%, transparent 70%)`,
-          }}
-        />
+        >
+          {MANAGERS.map((mgr) => (
+            <div
+              key={mgr.id}
+              className="absolute inset-0 rounded-full"
+              style={{
+                background: `radial-gradient(circle, ${mgr.orbColor} 0%, transparent 70%)`,
+                opacity: mgr.id === selectedDeviceId ? 1 : 0,
+                transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          ))}
+        </div>
         <div
           ref={(el) => {
             orbRefs.current[1] = el;
@@ -760,50 +766,65 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             <div className={`lux-b-monogram-stage ${unlockingB ? 'unlocking' : ''}`}>
               <div className="lux-b-orbit-ring" />
               <div className="lux-b-medallion">
-                <svg
-                  className="w-12 h-12 relative z-10"
-                  viewBox="0 0 64 64"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  aria-label="لوگوی B بیلیون حساب"
-                >
-                  <defs>
-                    <linearGradient
-                      id="luxuryBGrad"
-                      x1="12"
-                      y1="8"
-                      x2="54"
-                      y2="58"
-                      gradientUnits="userSpaceOnUse"
-                    >
-                      <stop offset="0%" stopColor={bStops[0]} />
-                      <stop offset="45%" stopColor={bStops[1]} />
-                      <stop offset="80%" stopColor={bStops[2]} />
-                      <stop offset="100%" stopColor={bStops[3]} />
-                    </linearGradient>
-                    <filter id="bGlow" x="-20%" y="-20%" width="140%" height="140%">
-                      <feDropShadow
-                        dx="0"
-                        dy="2"
-                        stdDeviation="2.5"
-                        floodColor={bStops[2]}
-                        floodOpacity="0.45"
-                      />
-                    </filter>
-                  </defs>
-                  <path
-                    filter="url(#bGlow)"
-                    d="M17 12H35.5C43.2 12 48.2 16.2 48.2 22.3C48.2 26.8 45.4 30.1 40.9 31.3C46.7 32.5 50.4 36.4 50.4 42.1C50.4 49.1 44.8 53.5 36.2 53.5H17V12ZM24.8 28.6H34.4C38.4 28.6 40.6 26.6 40.6 23.4C40.6 20.1 38.4 18.3 34.4 18.3H24.8V28.6ZM24.8 47.1H35.5C40.1 47.1 42.6 45 42.6 41.4C42.6 37.8 40 35.7 35.4 35.7H24.8V47.1Z"
-                    fill="url(#luxuryBGrad)"
-                  />
-                  <path
-                    d="M19.5 14.5V51"
-                    stroke="#FFF8DC"
-                    strokeOpacity="0.55"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
+                <div className="relative w-12 h-12 z-10">
+                  {(['gold', 'emerald', 'sapphire'] as const).map((accentKey) => {
+                    const stops = B_GRADIENTS[accentKey];
+                    const gradId = `luxuryBGrad-${accentKey}`;
+                    const glowId = `bGlow-${accentKey}`;
+                    return (
+                      <svg
+                        key={accentKey}
+                        className="absolute inset-0 w-12 h-12 pointer-events-none"
+                        style={{
+                          opacity: activeAccent === accentKey ? 1 : 0,
+                          transition: 'opacity 450ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                        viewBox="0 0 64 64"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden={activeAccent !== accentKey}
+                        aria-label={activeAccent === accentKey ? 'لوگوی B بیلیون حساب' : undefined}
+                      >
+                        <defs>
+                          <linearGradient
+                            id={gradId}
+                            x1="12"
+                            y1="8"
+                            x2="54"
+                            y2="58"
+                            gradientUnits="userSpaceOnUse"
+                          >
+                            <stop offset="0%" stopColor={stops[0]} />
+                            <stop offset="45%" stopColor={stops[1]} />
+                            <stop offset="80%" stopColor={stops[2]} />
+                            <stop offset="100%" stopColor={stops[3]} />
+                          </linearGradient>
+                          <filter id={glowId} x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow
+                              dx="0"
+                              dy="2"
+                              stdDeviation="2.5"
+                              floodColor={stops[2]}
+                              floodOpacity="0.45"
+                            />
+                          </filter>
+                        </defs>
+                        <path
+                          filter={`url(#${glowId})`}
+                          d="M17 12H35.5C43.2 12 48.2 16.2 48.2 22.3C48.2 26.8 45.4 30.1 40.9 31.3C46.7 32.5 50.4 36.4 50.4 42.1C50.4 49.1 44.8 53.5 36.2 53.5H17V12ZM24.8 28.6H34.4C38.4 28.6 40.6 26.6 40.6 23.4C40.6 20.1 38.4 18.3 34.4 18.3H24.8V28.6ZM24.8 47.1H35.5C40.1 47.1 42.6 45 42.6 41.4C42.6 37.8 40 35.7 35.4 35.7H24.8V47.1Z"
+                          fill={`url(#${gradId})`}
+                        />
+                        <path
+                          d="M19.5 14.5V51"
+                          stroke="#FFF8DC"
+                          strokeOpacity="0.55"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -881,7 +902,13 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                       playCrystalTone(['E5'], 0.12);
                     }}
                     aria-label="تغییر تم تاریک و روشن"
-                    title={effectiveTheme === 'dark' ? 'حالت روشن' : 'حالت تاریک'}
+                    title={
+                      effectiveTheme === 'light'
+                        ? 'حالت شب'
+                        : effectiveTheme === 'dark'
+                        ? 'حالت میدنایت'
+                        : 'حالت روز'
+                    }
                     className="lux-panel-ctrl-btn"
                   >
                     <span className="relative w-4 h-4 flex items-center justify-center">
@@ -902,7 +929,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                       </svg>
                       <svg
                         className={`lux-theme-icon w-4 h-4 text-[#b5891d] absolute ${
-                          effectiveTheme === 'dark' ? 'opacity-0 scale-50 -rotate-90' : ''
+                          effectiveTheme !== 'light' ? 'opacity-0 scale-50 -rotate-90' : ''
                         }`}
                         fill="none"
                         viewBox="0 0 24 24"
@@ -922,34 +949,35 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
               {viewMode === 'login' ? (
                 <div>
-                  <div className="flex flex-col items-center text-center mb-6 lux-reveal lux-reveal-2">
+                  <div className="flex flex-col items-center text-center mb-5 lux-reveal lux-reveal-2">
                     {/* Integrated Live Clock & Jalali Date Capsule */}
                     <div className="lux-clock-pill inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-[11px] mb-3">
-                      <span
-                        className="w-1.5 h-1.5 rounded-full animate-pulse"
-                        style={{
-                          background: 'var(--gold-primary)',
-                          boxShadow: '0 0 8px var(--gold-primary)',
-                        }}
-                      />
                       <span className="font-bold tracking-wider tabular-nums" dir="ltr">
                         {clockState.timeText}
                       </span>
-                      <span className="opacity-30">|</span>
+                      <span aria-hidden="true" className="opacity-35">·</span>
                       <span className="font-light" style={{ color: 'var(--text-secondary)' }}>
                         {clockState.dateText}
                       </span>
                     </div>
 
-                    <h1 className="text-2xl font-bold tracking-tight mb-1.5">
+                    <h1 className="text-2xl font-bold tracking-tight mb-1 transition-colors duration-300">
                       {getTimeGreeting()}، {selectedManager.name}
                     </h1>
+                    {companyName && (
+                      <div
+                        className="text-[11px] font-medium h-5 leading-5 max-w-full truncate mb-0.5 transition-colors duration-300"
+                        style={{ color: 'var(--gold-light)' }}
+                      >
+                        {companyName}
+                      </div>
+                    )}
                     <p
-                      className="text-xs sm:text-sm font-light transition-all duration-300"
+                      className="text-xs sm:text-sm font-light h-[3rem] leading-6 overflow-hidden flex items-center justify-center transition-colors duration-300"
                       style={{ color: 'var(--text-secondary)' }}
                     >
                       {isEnrolled
-                        ? `لطفاً رمز عبور مدیریتی ${companyName ? `(${companyName})` : 'خود'} را وارد کنید`
+                        ? `لطفاً رمز عبور مدیریتی ${selectedManager.name} را وارد کنید`
                         : `نخستین ورود ${selectedManager.name} — رمز شخصی جدید تعیین کنید`}
                     </p>
                   </div>
@@ -965,32 +993,34 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 pt-2 items-end" role="radiogroup" aria-label="انتخاب مدیر">
-                      {MANAGERS.map((mgr) => {
+                    <div className="grid grid-cols-3 gap-2 pt-3 items-end" role="radiogroup" aria-label="انتخاب مدیر">
+                      {MANAGERS.map((mgr, idx) => {
                         const isSelected = mgr.id === selectedDeviceId;
                         const photoUrl = avatars[mgr.id];
                         return (
-                          <motion.div
-                            key={mgr.id}
-                            role="radio"
-                            tabIndex={0}
-                            aria-checked={isSelected}
-                            onClick={() => handleSelectManager(mgr)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                handleSelectManager(mgr);
-                              }
-                            }}
-                            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
-                            whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                            animate={prefersReducedMotion ? undefined : { scale: isSelected ? 1.03 : 1 }}
-                            transition={BH_SPRING}
-                            className={`lux-user-orbit-item ${isSelected ? 'active' : ''}`}
-                          >
-                            <div className="lux-user-avatar-shell">
-                              <span className="lux-user-pulse-ring" />
-                              <div className="lux-user-avatar-inner">
+                          <div key={mgr.id} className={idx === 1 ? '-translate-y-2' : ''}>
+                            <div
+                              role="radio"
+                              tabIndex={0}
+                              aria-checked={isSelected}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleSelectManager(mgr)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleSelectManager(mgr);
+                                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                                  e.preventDefault();
+                                  const delta = e.key === 'ArrowLeft' ? 1 : -1;
+                                  const nextMgr = MANAGERS[(idx + delta + MANAGERS.length) % MANAGERS.length];
+                                  if (nextMgr) handleSelectManager(nextMgr);
+                                }
+                              }}
+                              className={`lux-user-orbit-item ${isSelected ? 'active' : ''}`}
+                            >
+                              <div className="lux-user-avatar-shell">
+                                <span className="lux-user-pulse-ring" />
+                                <div className="lux-user-avatar-inner">
                                 {photoUrl ? (
                                   <img
                                     src={photoUrl}
@@ -1079,7 +1109,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                               </button>
                             </div>
                             <span className="lux-user-name-pill">{mgr.name}</span>
-                          </motion.div>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
@@ -1108,7 +1139,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         <input
                           ref={passwordInputRef}
                           type={showPassword ? 'text' : 'password'}
-                          autoComplete={isEnrolled ? 'current-password' : 'new-password'}
+                          autoComplete={!isEnrolled && passcode.length > 0 ? 'new-password' : 'current-password'}
+                          enterKeyHint={isEnrolled ? 'done' : 'next'}
+                          aria-invalid={Boolean(errorBanner)}
                           value={passcode}
                           onChange={(e) => handlePasswordChange(e.target.value)}
                           disabled={isLoading || exiting}
@@ -1123,7 +1156,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                           type="button"
                           onClick={() => setShowPassword((v) => !v)}
                           aria-label="نمایش یا مخفی کردن رمز عبور"
-                          className="pl-4 pr-2 py-2 flex items-center cursor-pointer transition-opacity hover:opacity-100 opacity-70"
+                          className="min-w-[44px] min-h-[44px] pl-3 pr-2 flex items-center justify-center cursor-pointer transition-opacity hover:opacity-100 opacity-70"
                           style={{ color: 'var(--text-secondary)' }}
                         >
                           {showPassword ? (
@@ -1148,76 +1181,80 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                       </div>
 
                       <AnimatePresence initial={false}>
-                        {!isEnrolled && (
+                        {!isEnrolled && passcode.length > 0 && (
                           <motion.div
                             key="confirm-passcode-field"
-                            initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-                            transition={BH_TRANSITION_FAST}
-                            className="lux-input-wrap mt-2.5"
+                            initial={prefersReducedMotion ? false : { opacity: 0, height: 0, marginTop: 0 }}
+                            animate={{ opacity: 1, height: 'auto', marginTop: 10 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0, marginTop: 0 }}
+                            transition={{ duration: 0.24, ease: BH_EASE }}
+                            className="overflow-hidden"
                           >
-                            <span
-                              className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                              </svg>
-                            </span>
-                            <input
-                              ref={confirmInputRef}
-                              type={showPassword ? 'text' : 'password'}
-                              autoComplete="new-password"
-                              value={confirmPasscode}
-                              onChange={(e) => {
-                                const nextVal = e.target.value;
-                                setConfirmPasscode(nextVal);
-                                setShaking(false);
-                                if (errorBanner) setErrorBanner(null);
-                                triggerPinFeedback(nextVal.length);
-                              }}
-                              disabled={isLoading || exiting}
-                              placeholder="تکرار رمز عبور جدید..."
-                              className="lux-input"
-                            />
+                            <div className="lux-input-wrap">
+                              <span
+                                className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                </svg>
+                              </span>
+                              <input
+                                ref={confirmInputRef}
+                                type={showPassword ? 'text' : 'password'}
+                                autoComplete="new-password"
+                                value={confirmPasscode}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setConfirmPasscode(nextVal);
+                                  setShaking(false);
+                                  if (errorBanner) setErrorBanner(null);
+                                  triggerPinFeedback(nextVal.length);
+                                }}
+                                disabled={isLoading || exiting}
+                                placeholder="تکرار رمز عبور جدید..."
+                                className="lux-input"
+                              />
+                            </div>
                           </motion.div>
                         )}
                       </AnimatePresence>
 
                       <AnimatePresence initial={false}>
-                        {!isEnrolled && (needsExistingManagerAuth || forceManagerAuthField) && (
+                        {!isEnrolled && (passcode.length > 0 || forceManagerAuthField) && (needsExistingManagerAuth || forceManagerAuthField) && (
                           <motion.div
                             key="manager-auth-field"
-                            initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-                            transition={BH_TRANSITION_FAST}
-                            className="lux-input-wrap mt-2.5"
+                            initial={prefersReducedMotion ? false : { opacity: 0, height: 0, marginTop: 0 }}
+                            animate={{ opacity: 1, height: 'auto', marginTop: 10 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0, marginTop: 0 }}
+                            transition={{ duration: 0.24, ease: BH_EASE }}
+                            className="overflow-hidden"
                           >
-                            <span
-                              className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
-                              style={{ color: 'var(--gold-primary)' }}
-                            >
-                              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z" />
-                              </svg>
-                            </span>
-                            <input
-                              type={showPassword ? 'text' : 'password'}
-                              autoComplete="off"
-                              value={authorizingPasscode}
-                              onChange={(e) => {
-                                const nextVal = e.target.value;
-                                setAuthorizingPasscode(nextVal);
-                                setShaking(false);
-                                if (errorBanner) setErrorBanner(null);
-                                triggerPinFeedback(nextVal.length);
-                              }}
-                              disabled={isLoading || exiting}
-                              placeholder={`رمز تایید مدیر فعلی (${otherEnrolledNames.join(' یا ') || 'مدیر ثبت‌شده'})...`}
-                              className="lux-input"
-                            />
+                            <div className="lux-input-wrap">
+                              <span
+                                className="lux-input-icon pr-4 pl-1 flex items-center transition-all duration-300"
+                                style={{ color: 'var(--gold-primary)' }}
+                              >
+                                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z" />
+                                </svg>
+                              </span>
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                autoComplete="off"
+                                value={authorizingPasscode}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setAuthorizingPasscode(nextVal);
+                                  setShaking(false);
+                                  if (errorBanner) setErrorBanner(null);
+                                  triggerPinFeedback(nextVal.length);
+                                }}
+                                disabled={isLoading || exiting}
+                                placeholder={`رمز تایید مدیر فعلی (${otherEnrolledNames.join(' یا ') || 'مدیر ثبت‌شده'})...`}
+                                className="lux-input"
+                              />
+                            </div>
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -1284,7 +1321,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         <span>ذخیره نشست ورود</span>
                       </label>
                       <span className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <svg className="w-3.5 h-3.5 shrink-0 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" />
+                        </svg>
                         اتصال امن فعال
                       </span>
                     </div>
@@ -1302,7 +1341,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                         {isLoading && (
                           <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
                         )}
-                        <span>
+                        <span className="whitespace-nowrap">
                           {isLoading
                             ? 'در حال بررسی رمز عبور...'
                             : isEnrolled

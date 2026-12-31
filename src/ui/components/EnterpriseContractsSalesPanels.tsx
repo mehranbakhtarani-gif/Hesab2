@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
+import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
 import type {
   AccountNode,
   AutoAccountMapping,
@@ -38,6 +39,7 @@ interface SharedProps {
   onConvertOrderToInvoice?: (order: SalesOrderRecord) => void;
   onAdjustInventory?: (deltas: Array<{ sku: string; deltaQty: number; reason: string; refDoc: string }>) => void;
   getNextDocNumber?: () => string;
+  fiscalYear?: string;
 }
 
 const inputCls =
@@ -63,7 +65,9 @@ export const ContractingPanel: React.FC<SharedProps> = ({
   onNotify,
   onPostJournal,
   getNextDocNumber,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [title, setTitle] = useState('');
   const [employer, setEmployer] = useState(parties[0]?.name ?? '');
   const [amount, setAmount] = useState('1000000000');
@@ -82,12 +86,12 @@ export const ContractingPanel: React.FC<SharedProps> = ({
     const total = Math.max(0, Number(amount) || 0);
     const next: ContractRecord = {
       id: `cnt-${Date.now()}`,
-      contractNumber: `CT-1404-${String(state.contracts.length + 1).padStart(2, '0')}`,
+      contractNumber: `CT-${fy}-${String(state.contracts.length + 1).padStart(2, '0')}`,
       title: title.trim(),
       employerName: employer.trim(),
       totalAmountIrr: total,
       startDate: getTodayShamsi(),
-      endDate: '۱۴۰۴/۱۲/۲۹',
+      endDate: `${toPersianDigits(fy)}/12/29`,
       retentionPct: Number(retentionPct) || 0,
       insurancePct: Number(insurancePct) || 0,
       prepaymentIrr: 0,
@@ -365,7 +369,9 @@ export const SalesOrdersAndCartablePanel: React.FC<SharedProps> = ({
   inventory,
   onNotify,
   onConvertOrderToInvoice,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [customer, setCustomer] = useState(parties[0]?.name ?? '');
   const [sku, setSku] = useState(inventory[0]?.sku ?? 'YRN-POY-150');
   const [qty, setQty] = useState('100');
@@ -381,7 +387,7 @@ export const SalesOrdersAndCartablePanel: React.FC<SharedProps> = ({
     const total = nQty * nPrice;
     const order: SalesOrderRecord = {
       id: `so-${Date.now()}`,
-      orderNumber: `SO-1404-${101 + state.salesOrders.length}`,
+      orderNumber: `SO-${fy}-${101 + state.salesOrders.length}`,
       date: getTodayShamsi(),
       customerName: customer.trim() || 'مشتری عمومی',
       warehouse: product?.warehouse ?? 'انبار مرکزی FIFO',
@@ -409,6 +415,10 @@ export const SalesOrdersAndCartablePanel: React.FC<SharedProps> = ({
   };
 
   const advanceOrder = (order: SalesOrderRecord) => {
+    if (order.approvalStatus === 'رد شده' || order.stage === 'رد شده') {
+      onNotify(`سفارش ${order.orderNumber} در کارتابل رد شده و امکان پیشبرد آن وجود ندارد.`);
+      return;
+    }
     const idx = STAGES.indexOf(order.stage);
     if (idx < 0 || idx >= STAGES.length - 1) return;
     const nextStage = STAGES[idx + 1];
@@ -601,7 +611,9 @@ export const ConsignmentPanel: React.FC<SharedProps> = ({
   onPostJournal,
   onAdjustInventory,
   getNextDocNumber,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [direction, setDirection] = useState<'outgoing' | 'incoming'>('outgoing');
   const [partyName, setPartyName] = useState(parties[0]?.name ?? '');
   const [sku, setSku] = useState(inventory[0]?.sku ?? 'YRN-POY-150');
@@ -614,7 +626,7 @@ export const ConsignmentPanel: React.FC<SharedProps> = ({
     const product = inventory.find((i) => i.sku === sku);
     const rec: ConsignmentRecord = {
       id: `cs-${Date.now()}`,
-      docNumber: `CNG-1404-${String(state.consignments.length + 1).padStart(2, '0')}`,
+      docNumber: `CNG-${fy}-${String(state.consignments.length + 1).padStart(2, '0')}`,
       direction,
       partyName: partyName.trim() || 'طرف حساب',
       sku,

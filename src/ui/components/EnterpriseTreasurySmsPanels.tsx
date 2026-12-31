@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
+import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
+import { isValidShamsiDate } from '../../core/domain/accountingPrimitives';
 import type {
   AccountNode,
   AutoAccountMapping,
@@ -44,6 +46,7 @@ interface SharedProps {
   accountMapping?: AutoAccountMapping;
   lockedPeriodUntilShamsi?: string;
   accounts?: AccountNode[];
+  fiscalYear?: string;
 }
 
 const inputCls =
@@ -67,13 +70,15 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
   onPostJournal,
   getNextDocNumber,
   lockedPeriodUntilShamsi,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [kind, setKind] = useState<PromissoryNoteRecord['kind']>('سفته');
   const [direction, setDirection] = useState<'پرداختنی' | 'دریافتنی'>('پرداختنی');
   const [serial, setSerial] = useState('');
   const [party, setParty] = useState(parties[0]?.name ?? '');
   const [amount, setAmount] = useState('200000000');
-  const [dueDate, setDueDate] = useState('۱۴۰۴/۱۲/۲۵');
+  const [dueDate, setDueDate] = useState(() => `${toPersianDigits(fy)}/12/25`);
   const [purpose, setPurpose] = useState('ضمانت حسن انجام تعهدات');
   const [selectedTplId, setSelectedTplId] = useState(state.chequeTemplates[0]?.id ?? 'mellat');
   const [globalCal, setGlobalCal] = useState<{ offsetXMm: number; offsetYMm: number; recipientNationalId: string; sayadiId: string; unit: 'IRR' | 'IRT' }>(() =>
@@ -116,6 +121,10 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
     if (!serial.trim()) return;
+    if (dueDate.trim() && !isValidShamsiDate(dueDate.trim())) {
+      onNotify('تاریخ سررسید سفته/چک معتبر نیست (فرمت صحیح: ۱۴۰۴/۱۲/۲۵).');
+      return;
+    }
     const rec: PromissoryNoteRecord = {
       id: `pn-${Date.now()}`,
       serialNumber: serial.trim(),
@@ -353,8 +362,8 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
             dir="rtl"
           >
             <div className="absolute bottom-2 start-3 text-[10px] text-light-on-surface-variant">{tpl.bankName} — پیش‌نمایش مقیاس‌شده (با آفست چاپگر)</div>
-            <div className="absolute font-mono" style={{ left: `${((tpl.fields.sayadiId.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.sayadiId.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.sayadiId.fontSizePt}px` }}>1404882910044112</div>
-            <div className="absolute font-semibold" style={{ left: `${((tpl.fields.date.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.date.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.date.fontSizePt}px` }}>۱۴۰۴/۱۰/۲۵</div>
+            <div className="absolute font-mono" style={{ left: `${((tpl.fields.sayadiId.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.sayadiId.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.sayadiId.fontSizePt}px` }}>{fy}882910044112</div>
+            <div className="absolute font-semibold" style={{ left: `${((tpl.fields.date.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.date.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.date.fontSizePt}px` }}>{toPersianDigits(fy)}/10/25</div>
             <div className="absolute font-semibold" style={{ left: `${((tpl.fields.amountWords.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.amountWords.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.amountWords.fontSizePt}px` }}>دویست میلیون ریال تمام</div>
             <div className="absolute font-semibold" style={{ left: `${((tpl.fields.payee.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.payee.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.payee.fontSizePt}px` }}>شرکت نمونه کاوه</div>
             <div className="absolute font-mono font-bold" style={{ left: `${((tpl.fields.amountNumeric.xMm + globalCal.offsetXMm) / tpl.widthMm) * 100}%`, top: `${((tpl.fields.amountNumeric.yMm + globalCal.offsetYMm) / tpl.heightMm) * 100}%`, fontSize: `${tpl.fields.amountNumeric.fontSizePt}px` }}>200,000,000</div>
@@ -377,8 +386,13 @@ export const PayrollPayaPanel: React.FC<SharedProps> = ({
   getNextDocNumber,
   accountMapping,
   lockedPeriodUntilShamsi,
+  fiscalYear = '1404',
 }) => {
-  const [period, setPeriod] = useState('دی ۱۴۰۴');
+  const fy = normalizeFiscalYearCode(fiscalYear);
+  const [period, setPeriod] = useState(() => `دی ${toPersianDigits(fy)}`);
+  useEffect(() => {
+    setPeriod(`دی ${toPersianDigits(fy)}`);
+  }, [fy]);
 
   const updateRow = (employeeId: string, field: 'overtimeHours' | 'shiftHours' | 'missionDays' | 'loanDeductionIrr', val: number) => {
     onUpdate((prev) => ({
@@ -498,14 +512,16 @@ export const RealSmsGatewayPanel: React.FC<SharedProps> = ({
   onUpdate,
   parties,
   onNotify,
+  fiscalYear = '1404',
 }) => {
+  const fy = normalizeFiscalYearCode(fiscalYear);
   const [status, setStatus] = useState<SmsGatewayStatus | null>(null);
   const [receptorsText, setReceptorsText] = useState(parties[0]?.phone ?? '');
   const [selectedTplId, setSelectedTplId] = useState(state.smsTemplates[0]?.id ?? '');
   const [message, setMessage] = useState(
     renderSmsTemplate(state.smsTemplates[0]?.body ?? '', {
       party: parties[0]?.name ?? 'مشتری',
-      ref: '1404-01',
+      ref: `${fy}-01`,
       amount: '۵۰,۰۰۰,۰۰۰ ریال',
       date: getTodayShamsi(),
     })
@@ -523,7 +539,7 @@ export const RealSmsGatewayPanel: React.FC<SharedProps> = ({
     setMessage(
       renderSmsTemplate(tpl.body, {
         party: parties[0]?.name ?? 'مشتری گرامی',
-        ref: '1404-101',
+        ref: `${fy}-101`,
         amount: '۵۰,۰۰۰,۰۰۰ ریال',
         date: getTodayShamsi(),
       })

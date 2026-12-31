@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import { AmountInput } from './UiPrimitives';
 import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
+import { ModalPortal } from './ModalPortal';
 import {
   CURRENCY_META,
   formatMoney,
@@ -169,8 +170,9 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
   ) as Exclude<ForeignCurrencyCode, 'IRR'>[];
 
   return (
-    <motion.div
-      initial={motionAllowed ? { opacity: 0 } : false}
+    <ModalPortal>
+      <motion.div
+        initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
@@ -286,6 +288,12 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
               transition={BH_TRANSITION_FAST}
               className="space-y-3"
             >
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/75 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[11.5px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-start gap-2">
+                <Icon name="help_outline" className="w-4 h-4 shrink-0 mt-0.5 text-light-primary" />
+                <span>
+                  در این بخش فقط فاکتورهای ارزی <strong className="text-light-on-surface dark:text-dark-on-surface">تسویه‌نشده</strong> با نرخ پایان دوره تسعیر می‌شوند و سود یا زیان غیرتحقق‌یافته محاسبه می‌گردد. پس از صدور سند قطعی برای هر سال مالی، امکان ثبت مجدد آن سال قفل می‌شود.
+                </span>
+              </div>
               {preview.positions.length === 0 ? (
                 <div className="p-8 text-center rounded-2xl border border-dashed border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant space-y-2">
                   <Icon name="currency_exchange" className="w-8 h-8 mx-auto opacity-50" />
@@ -306,12 +314,12 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
                           <span className="font-mono font-bold text-[13px]">
                             {row.currencyCode} {CURRENCY_META[row.currencyCode]?.symbol || ''}
                           </span>
-                          <span className="text-[10.5px] text-light-on-surface-variant">خالص ارزی</span>
+                          <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">خالص ارزی</span>
                         </div>
                         <div className="font-bold tabular-nums text-[14px]">
                           {row.netForeignExposure.toLocaleString('en-US')}
                         </div>
-                        <div className="text-[10.5px] text-light-on-surface-variant tabular-nums">
+                        <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                           میانگین دفتری: {row.weightedHistoricalRate.toLocaleString('en-US')} ریال
                         </div>
                       </div>
@@ -381,7 +389,7 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
                   type="button"
                   disabled={fetchingLive}
                   onClick={() => void handleFetchLiveRates()}
-                  className="min-h-[34px] px-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="min-h-[36px] px-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Icon name="refresh" className={`w-3.5 h-3.5 ${fetchingLive ? 'animate-spin' : ''}`} />
                   <span>{fetchingLive ? 'در حال دریافت...' : 'دریافت نرخ روز از سرور'}</span>
@@ -576,6 +584,7 @@ export const FxRevaluationModal: React.FC<FxRevaluationModalProps> = ({
           )}
         </footer>
       </motion.div>
-    </motion.div>
+      </motion.div>
+    </ModalPortal>
   );
 };

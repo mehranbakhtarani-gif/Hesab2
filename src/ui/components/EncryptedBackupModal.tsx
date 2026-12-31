@@ -64,6 +64,22 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
 
   if (!open) return null;
 
+  const lastBackupMs = lastMeta?.exportedAtIso ? Date.parse(lastMeta.exportedAtIso) : NaN;
+  const daysSinceBackup = Number.isFinite(lastBackupMs)
+    ? Math.max(0, Math.floor((Date.now() - lastBackupMs) / 86_400_000))
+    : null;
+  const isStaleBackup = lastMeta !== null && daysSinceBackup !== null && daysSinceBackup >= 7;
+  const isMissingBackup = lastMeta === null;
+  const newJournalsDelta = lastMeta ? Math.max(0, journalsCount - lastMeta.journalsCount) : 0;
+  const newInvoicesDelta = lastMeta ? Math.max(0, invoicesCount - lastMeta.invoicesCount) : 0;
+  const hasUnsavedChanges = newJournalsDelta > 0 || newInvoicesDelta > 0;
+  const backupAgeLabel =
+    daysSinceBackup === null
+      ? ''
+      : daysSinceBackup === 0
+      ? 'امروز'
+      : `${toPersianDigits(daysSinceBackup)} روز پیش`;
+
   const handleExportEncrypted = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -176,7 +192,7 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="پشتیبان‌گیری رمزگذاری‌شده و انتقال بین دستگاه‌ها"
@@ -232,15 +248,34 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
           </div>
         </div>
 
-        <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <span className="font-semibold text-emerald-800 dark:text-emerald-200">
-            {lastMeta
-              ? `آخرین بکاپ رمزگذاری‌شده: ${lastMeta.exportedAtShamsi} (دستگاه ${lastMeta.deviceId})`
-              : 'توصیه: قبل از بستن شیفت یا انتقال بین دستگاه‌ها یک بکاپ رمزگذاری‌شده تهیه کنید.'}
+        <div
+          className={`px-3 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+            isMissingBackup || isStaleBackup
+              ? 'bg-amber-500/12 border-amber-500/35 text-amber-900 dark:text-amber-200'
+              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-200'
+          }`}
+        >
+          <span className="font-semibold inline-flex items-center gap-1.5">
+            <Icon
+              name={isMissingBackup || isStaleBackup ? 'warning' : 'verified_user'}
+              className="w-[15px] h-[15px] shrink-0"
+            />
+            {isMissingBackup
+              ? 'هنوز هیچ بکاپ رمزگذاری‌شده‌ای تهیه نشده است — پیشنهاد می‌شود هم‌اکنون یک نسخه امن بگیرید.'
+              : isStaleBackup
+              ? `${toPersianDigits(daysSinceBackup ?? 0)} روز از آخرین بکاپ گذشته است (دستگاه ${lastMeta.deviceId}) — تهیه بکاپ جدید توصیه می‌شود.`
+              : `آخرین بکاپ رمزگذاری‌شده: ${toPersianDigits(lastMeta.exportedAtShamsi)} (${backupAgeLabel} · دستگاه ${lastMeta.deviceId})`}
           </span>
           {lastMeta && (
-            <span className="tabular-nums text-emerald-700 dark:text-emerald-300">
+            <span className="tabular-nums opacity-90">
               {toPersianDigits(lastMeta.journalsCount)} سند · {toPersianDigits(lastMeta.invoicesCount)} فاکتور
+              {hasUnsavedChanges && (
+                <strong className="ms-1.5 font-bold">
+                  (جدید: {newJournalsDelta > 0 ? `${toPersianDigits(newJournalsDelta)} سند` : ''}
+                  {newJournalsDelta > 0 && newInvoicesDelta > 0 ? '، ' : ''}
+                  {newInvoicesDelta > 0 ? `${toPersianDigits(newInvoicesDelta)} فاکتور` : ''})
+                </strong>
+              )}
             </span>
           )}
         </div>
@@ -288,6 +323,7 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
             <input
               type="password"
               dir="ltr"
+              autoComplete="new-password"
               value={exportPass}
               onChange={(e) => setExportPass(e.target.value)}
               placeholder="رمز عبور فایل بکاپ (حداقل ۴ کاراکتر)"
@@ -347,8 +383,15 @@ export const EncryptedBackupModal: React.FC<EncryptedBackupModalProps> = ({
                 <input
                   type="password"
                   dir="ltr"
+                  autoComplete="current-password"
                   value={restorePass}
                   onChange={(e) => setRestorePass(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmEncryptedRestore();
+                    }
+                  }}
                   placeholder="رمز عبور فایل رمزگذاری‌شده..."
                   className="flex-1 min-w-[180px] min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[13px] md:text-[12px]"
                 />

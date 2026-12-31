@@ -144,6 +144,10 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
   const [drawerOpen, setDrawerOpen] = useState<boolean>(() => !initialPrefs.ratesSourceUrl);
   const [collapsed, setCollapsed] = useState<boolean>(() => Boolean(initialCache?.collapsed));
   const [marqueePaused, setMarqueePaused] = useState<boolean>(false);
+  const [marqueeHovered, setMarqueeHovered] = useState<boolean>(false);
+  const marqueeTrackRef = React.useRef<HTMLDivElement | null>(null);
+  const marqueeGroupARef = React.useRef<HTMLDivElement | null>(null);
+  const marqueeOffsetRef = React.useRef<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -167,6 +171,18 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
       setItems([]);
       setSourceHost('');
       setFetchedAt('');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const cached = readLocalCache(trimmed);
+      if (cached?.items?.length && !force) {
+        setErrorMsg(null);
+        return;
+      }
+      if (force) {
+        setErrorMsg('حالت آفلاین فعال است؛ بروزرسانی نرخ آنلاین پس از اتصال اینترنت انجام می‌شود.');
+        return;
+      }
       return;
     }
     setLoading(true);
@@ -257,6 +273,38 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
     return () => window.clearInterval(timer);
   }, [sourceUrl, fetchRates]);
 
+  useEffect(() => {
+    if (collapsed || items.length === 0) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(80, Math.max(0, now - lastTs));
+      lastTs = now;
+      const track = marqueeTrackRef.current;
+      const groupA = marqueeGroupARef.current;
+      if (track && groupA && !marqueePaused && !marqueeHovered) {
+        const loopWidth = groupA.offsetWidth;
+        if (loopWidth > 10) {
+          const rawDur = getComputedStyle(document.documentElement)
+            .getPropertyValue('--bh-ticker-duration')
+            .trim();
+          const sec = parseFloat(rawDur);
+          const durationMs = Number.isFinite(sec) && sec > 2 ? sec * 1000 : 34000;
+          const pxPerMs = loopWidth / durationMs;
+          // Minimum comfortable speed even when there are only a few rates
+          const speed = Math.max(pxPerMs, 0.032);
+          marqueeOffsetRef.current = (marqueeOffsetRef.current + dt * speed) % loopWidth;
+          track.style.transform = `translate3d(-${marqueeOffsetRef.current.toFixed(2)}px, 0, 0)`;
+        }
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [collapsed, items.length, marqueePaused, marqueeHovered]);
+
   const applyRateSource = (targetUrl: string) => {
     const current = loadUiLayoutPrefs();
     saveUiLayoutPrefs({ ...current, showRatesTicker: true, ratesSourceUrl: targetUrl });
@@ -300,31 +348,29 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
     return (
       <div
         key={`${dupPrefix}-${item.key}`}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border shrink-0 transition-colors ${
+        className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border shrink-0 transition-colors select-none ${
           isUp
-            ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+            ? 'bg-emerald-500/12 border-emerald-500/30 text-[var(--aura-text-success)]'
             : isDown
-            ? 'bg-rose-500/12 border-rose-500/40 text-rose-800 dark:text-rose-200'
-            : 'bg-light-surface-container-low/85 dark:bg-dark-surface-container-low/85 border-light-outline-variant/65 dark:border-dark-outline-variant/65 text-light-on-surface dark:text-dark-on-surface'
+            ? 'bg-rose-500/12 border-rose-500/30 text-[var(--aura-text-error)]'
+            : 'bg-[var(--aura-surface-subtle)] border-[var(--aura-glass-border-subtle)] text-[var(--aura-text-primary)]'
         }`}
       >
         {isUp ? (
-          <Icon name="trending_up" className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+          <Icon name="trending_up" className="w-[13px] h-[13px] shrink-0" aria-hidden="true" />
         ) : isDown ? (
-          <Icon name="trending_down" className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
+          <Icon name="trending_down" className="w-[13px] h-[13px] shrink-0" aria-hidden="true" />
         ) : (
-          <Icon name="remove" className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
+          <Icon name="remove" className="w-[13px] h-[13px] text-[var(--aura-text-info)] shrink-0" aria-hidden="true" />
         )}
-        <span className="text-[11px] font-semibold opacity-85 whitespace-nowrap">{item.label}:</span>
-        <span className="font-bold tabular-nums text-[11.5px] whitespace-nowrap">
+        <span className="text-[10.5px] font-semibold opacity-85 whitespace-nowrap">{item.label}:</span>
+        <span className="font-bold tabular-nums text-[11px] whitespace-nowrap">
           {formatRateValue(item.value)}
         </span>
         {(isUp || isDown) && Math.abs(item.delta) > 0 && (
           <span
             dir="ltr"
-            className={`text-[10px] font-extrabold tabular-nums whitespace-nowrap ${
-              isUp ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
-            }`}
+            className="text-[10px] font-extrabold tabular-nums whitespace-nowrap opacity-90"
           >
             {isUp ? '▲' : '▼'} {formatRateValue(Math.abs(item.delta))}
           </span>
@@ -335,17 +381,17 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
 
   if (collapsed) {
     return (
-      <div className="no-print mb-2 flex justify-start">
+      <div className="no-print mb-1.5 flex justify-start">
         <button
           type="button"
           onClick={toggleCollapsed}
           aria-expanded={false}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container-lowest/88 dark:bg-dark-surface-container/88 backdrop-blur-md shadow-xs text-[11px] font-bold text-light-primary dark:text-dark-primary hover:border-light-primary/60 cursor-pointer transition-all"
+          className="nav-pill-elevated inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[10.5px] font-bold text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] cursor-pointer transition-colors"
         >
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-          <Icon name="currency_exchange" className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>نمایش نوار زنده نرخ ارز ({items.length > 0 ? toPersianDigits(items.length) : 'زنده'})</span>
-          <Icon name="expand_more" className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+          <Icon name="currency_exchange" className="w-[13px] h-[13px] text-[var(--aura-text-accent)]" aria-hidden="true" />
+          <span>نوار زنده نرخ ارز ({items.length > 0 ? toPersianDigits(items.length) : 'زنده'})</span>
+          <Icon name="expand_more" className="w-[13px] h-[13px] opacity-75" aria-hidden="true" />
         </button>
       </div>
     );
@@ -354,50 +400,61 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
   return (
     <section
       aria-label="نوار زنده نرخ ارز و طلا"
-      className="no-print mb-2 rounded-2xl border border-light-outline-variant/80 dark:border-dark-outline-variant/80 bg-light-surface-container-lowest/86 dark:bg-dark-surface-container/86 backdrop-blur-md shadow-xs px-2.5 sm:px-3 py-1.5 text-[11.5px]"
+      className="no-print mb-1.5 flex flex-col gap-1.5 text-[11px]"
     >
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        {/* Live badge */}
-        <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary font-bold shrink-0 text-[11px]">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 live-dot-success" aria-hidden="true" />
-          <Icon name="currency_exchange" className="w-3.5 h-3.5" aria-hidden="true" />
+      {/* Floating Glass Capsule matching WorkspaceTabsBar */}
+      <div className="nav-pill-elevated flex items-center justify-between gap-1 p-0.5 rounded-full w-full min-w-0">
+        {/* Live badge pill */}
+        <div className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[var(--aura-rail-active-bg)] text-[var(--aura-rail-active-fg)] font-bold shrink-0 text-[10.5px] shadow-sm">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot-success shrink-0" aria-hidden="true" />
+          <Icon name="currency_exchange" className="w-[13px] h-[13px] shrink-0" aria-hidden="true" />
           <span className="whitespace-nowrap">نرخ زنده</span>
         </div>
 
         {/* Continuous Animated Marquee Track */}
         <div className="flex-1 min-w-0">
           {items.length > 0 ? (
-            <div className="bh-fx-marquee-mask w-full" dir="ltr">
+            <div
+              className="bh-fx-marquee-mask w-full"
+              dir="ltr"
+              onMouseEnter={() => setMarqueeHovered(true)}
+              onMouseLeave={() => setMarqueeHovered(false)}
+            >
               <div
-                className={`bh-fx-marquee-track gap-2 py-0.5 ${marqueePaused ? 'bh-fx-paused' : ''}`}
+                ref={marqueeTrackRef}
+                data-js-marquee="true"
+                className={`bh-fx-marquee-track ${marqueePaused ? 'bh-fx-paused' : ''}`}
               >
-                <div className="flex items-center gap-2 shrink-0 pe-2" dir="rtl">
+                <div ref={marqueeGroupARef} className="flex items-center gap-1.5 shrink-0 pe-1.5" dir="rtl">
                   {items.map((item) => renderRateChip(item, 'a'))}
                 </div>
-                <div className="flex items-center gap-2 shrink-0 pe-2" dir="rtl" aria-hidden="true">
+                <div className="flex items-center gap-1.5 shrink-0 pe-1.5" dir="rtl" aria-hidden="true">
                   {items.map((item) => renderRateChip(item, 'b'))}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 pe-1.5" dir="rtl" aria-hidden="true">
+                  {items.map((item) => renderRateChip(item, 'c'))}
                 </div>
               </div>
             </div>
           ) : (
-            <div className="px-2 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+            <div className="px-2.5 text-[10.5px] text-[var(--aura-text-secondary)] truncate">
               {loading
                 ? 'در حال دریافت نرخ‌های زنده از منبع انتخاب‌شده...'
-                : 'منبع نرخ ارز هنوز انتخاب نشده است؛ از منوی تنظیمات سمت چپ منبع دلخواه را انتخاب کنید.'}
+                : 'منبع نرخ ارز هنوز انتخاب نشده است؛ از دکمه تنظیم منبع دلخواه را انتخاب کنید.'}
             </div>
           )}
         </div>
 
-        {/* Collapsible Pull-Tab & Dropdown Trigger Controls */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Compact Pill Controls */}
+        <div className="flex items-center gap-0.5 shrink-0">
           {sourceHost && (
             <span
-              className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant"
+              className="hidden md:inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[var(--aura-surface-subtle)] text-[10px] font-medium text-[var(--aura-text-secondary)]"
               dir="ltr"
               title={fetchedAt ? `بروزرسانی: ${formatClock(fetchedAt)}` : undefined}
             >
-              <Icon name="public" className="w-3 h-3" aria-hidden="true" />
-              <span className="max-w-[115px] truncate">{sourceHost}</span>
+              <Icon name="public" className="w-[12px] h-[12px] opacity-80" aria-hidden="true" />
+              <span className="max-w-[105px] truncate">{sourceHost}</span>
               {fetchedAt && <span className="opacity-75">· {formatClock(fetchedAt)}</span>}
             </span>
           )}
@@ -408,9 +465,9 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
               onClick={() => setMarqueePaused((p) => !p)}
               title={marqueePaused ? 'شروع حرکت خودکار' : 'توقف موقت حرکت'}
               aria-label={marqueePaused ? 'شروع حرکت خودکار' : 'توقف موقت حرکت'}
-              className="w-7 h-7 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center cursor-pointer"
+              className="w-7 h-7 rounded-full hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <Icon name={marqueePaused ? 'play_arrow' : 'pause'} className="w-3.5 h-3.5" aria-hidden="true" />
+              <Icon name={marqueePaused ? 'play_arrow' : 'pause'} className="w-[13px] h-[13px]" aria-hidden="true" />
             </button>
           )}
 
@@ -422,15 +479,15 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
             }}
             aria-expanded={drawerOpen}
             title="منبع نرخ، بروزرسانی و تنظیمات"
-            className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg border text-[10.5px] font-bold cursor-pointer transition-colors ${
+            className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer transition-colors ${
               drawerOpen
-                ? 'bg-light-primary text-white border-light-primary'
-                : 'border-light-outline-variant/80 dark:border-dark-outline-variant/80 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60'
+                ? 'bg-[var(--aura-rail-active-bg)] text-[var(--aura-rail-active-fg)] shadow-sm'
+                : 'text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)]'
             }`}
           >
-            <Icon name="tune" className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">منبع و تنظیم</span>
-            <Icon name={drawerOpen ? 'expand_less' : 'expand_more'} className="w-3.5 h-3.5" aria-hidden="true" />
+            <Icon name="tune" className="w-[13px] h-[13px]" aria-hidden="true" />
+            <span className="hidden sm:inline whitespace-nowrap">منبع و تنظیم</span>
+            <Icon name={drawerOpen ? 'expand_less' : 'expand_more'} className="w-[13px] h-[13px]" aria-hidden="true" />
           </button>
 
           <button
@@ -438,19 +495,19 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
             onClick={toggleCollapsed}
             aria-label="جمع‌کردن موقت نوار نرخ زنده"
             title="جمع‌کردن کشویی"
-            className="w-7 h-7 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center cursor-pointer"
+            className="w-7 h-7 rounded-full hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] flex items-center justify-center cursor-pointer transition-colors"
           >
-            <Icon name="keyboard_arrow_up" className="w-4 h-4" aria-hidden="true" />
+            <Icon name="keyboard_arrow_up" className="w-[15px] h-[15px]" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Collapsible Settings & Source Selection Drawer */}
+      {/* Separate Floating Glass Settings & Source Selection Panel */}
       {drawerOpen && (
-        <div className="mt-2 pt-2 border-t border-light-outline-variant/65 dark:border-dark-outline-variant/65 flex flex-col gap-2 animate-accordion">
+        <div className="nav-pill-elevated rounded-3xl px-3 py-2.5 flex flex-col gap-2 animate-accordion">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-              <span className="font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span className="font-semibold text-[var(--aura-text-secondary)]">
                 سایت‌های معروف نرخ ارز ایران:
               </span>
               {IRAN_FX_SITE_PRESETS.map((preset) => {
@@ -462,10 +519,10 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
                     disabled={loading}
                     onClick={() => applyRateSource(preset.url)}
                     title={preset.desc}
-                    className={`px-2.5 py-1 rounded-xl border font-bold cursor-pointer transition-all disabled:opacity-50 ${
+                    className={`h-7 px-2.5 rounded-full border font-bold cursor-pointer transition-colors disabled:opacity-50 ${
                       active
-                        ? 'bg-light-primary text-white border-light-primary shadow-xs'
-                        : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant/80 dark:border-dark-outline-variant/80 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60'
+                        ? 'bg-[var(--aura-rail-active-bg)] text-[var(--aura-rail-active-fg)] border-transparent shadow-sm'
+                        : 'bg-[var(--aura-surface-subtle)] border-[var(--aura-glass-border-subtle)] text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)]'
                     }`}
                   >
                     {preset.name}
@@ -480,18 +537,18 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
                   type="button"
                   onClick={() => void fetchRates(sourceUrl, true)}
                   disabled={loading}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant text-[10.5px] font-semibold cursor-pointer hover:border-light-primary/60 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[var(--aura-surface-subtle)] border border-[var(--aura-glass-border-subtle)] text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] text-[10.5px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
                 >
-                  <Icon name="refresh" className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <Icon name="refresh" className={`w-[13px] h-[13px] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
                   <span>بروزرسانی الان</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleDisableTicker}
-                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/18"
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-rose-500/30 bg-rose-500/10 text-[var(--aura-text-error)] text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/18 transition-colors"
               >
-                <Icon name="visibility_off" className="w-3.5 h-3.5" aria-hidden="true" />
+                <Icon name="visibility_off" className="w-[13px] h-[13px]" aria-hidden="true" />
                 <span>غیرفعال‌سازی نوار</span>
               </button>
             </div>
@@ -505,12 +562,12 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
               onChange={(e) => setDraftUrl(e.target.value)}
               placeholder="https://example.com/rates.json یا آدرس سایت دلخواه نرخ"
               aria-label="آدرس وب‌سایت منبع نرخ"
-              className="flex-1 min-w-[180px] h-8 px-2.5 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface text-[11.5px] focus:outline-none focus:ring-2 focus:ring-light-primary/40"
+              className="flex-1 min-w-[180px] h-8 px-3 rounded-full border border-[var(--aura-glass-border-subtle)] bg-[var(--aura-surface-subtle)] text-[var(--aura-text-primary)] placeholder:text-[var(--aura-text-muted)] text-[11px] focus:outline-none focus:ring-2 focus:ring-[var(--aura-text-accent)]/35"
             />
             <button
               type="submit"
               disabled={loading}
-              className="h-8 px-3.5 rounded-xl bg-light-primary text-white font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
+              className="h-8 px-4 rounded-full bg-[var(--aura-rail-active-bg)] text-[var(--aura-rail-active-fg)] font-bold text-[10.5px] shrink-0 cursor-pointer shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {loading ? 'در حال دریافت...' : 'ثبت و دریافت نرخ'}
             </button>
@@ -521,7 +578,7 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
       {errorMsg && (
         <div
           role="alert"
-          className="mt-1.5 px-2.5 py-1 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] flex items-center justify-between gap-2"
+          className="px-3 py-1.5 rounded-full backdrop-blur-xl bg-rose-500/12 border border-rose-500/30 shadow-sm text-[var(--aura-text-error)] text-[10.5px] font-medium flex items-center justify-between gap-2"
         >
           <span>{errorMsg}</span>
           <button

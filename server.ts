@@ -8,7 +8,12 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { createCloudRouter } from './src/server/cloudRoutes.ts';
 import { createRatesRouter } from './src/server/ratesRoutes.ts';
-import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  isValidLocalDeviceId,
+  issueLocalSessionToken,
+  requireAuth,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 
 const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -79,11 +84,41 @@ function classifyGeminiError(err: unknown): { status: number; code: string; mess
       message: 'سهمیه Gemini API موقتاً تکمیل شده است. می‌توانید چند لحظه دیگر تلاش کنید یا از موتور بومی آفلاین استفاده کنید.',
     };
   }
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network|offline/i.test(raw)) {
+    return {
+      status: 503,
+      code: 'NETWORK_UNAVAILABLE',
+      message: 'امکان اتصال سرور به شبکه Gemini وجود ندارد. در حالت آفلاین می‌توانید از موتور بومی (Local-SLM) استفاده کنید.',
+    };
+  }
   return {
     status: 502,
     code: 'UPSTREAM_ERROR',
     message: `خطا در ارتباط با سرویس هوش مصنوعی Gemini: ${raw}`,
   };
+}
+
+function parseGeminiJsonOutput<T extends Record<string, unknown>>(rawText: string): T | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+  const fencedMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
+  try {
+    const parsed = JSON.parse(candidate);
+    return parsed && typeof parsed === 'object' ? (parsed as T) : null;
+  } catch {
+    const firstBrace = candidate.indexOf('{');
+    const lastBrace = candidate.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        const sliced = JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+        return sliced && typeof sliced === 'object' ? (sliced as T) : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
 }
 
 let cachedFxRates: { fetchedAt: number; rates: Record<string, number> } | null = null;
@@ -112,6 +147,22 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       geminiConfigured: hasGemini,
       model: 'gemini-4-hydrogen',
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Short-lived local session token for offline-PIN unlocked devices (no Google/Firebase login required for AI)
+  app.post('/api/auth/local-session', aiRateLimit(60), (req: Request, res: Response) => {
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (!isValidLocalDeviceId(deviceId)) {
+      res.status(400).json({ ok: false, error: 'شناسه دستگاه معتبر نیست.' });
+      return;
+    }
+    const issued = issueLocalSessionToken(deviceId);
+    res.json({
+      ok: true,
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      deviceId: issued.deviceId,
     });
   });
 
@@ -228,16 +279,23 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       }
     }
 
-    const systemInstruction = `شما دستیار ارشد هوش مصنوعی، مدیر مالی (CFO Copilot) و طراح/کنترل‌کننده کامل رابط کاربری در سامانه حسابداری «بیلیون حساب» هستید.
+    const systemInstruction = `شما دستیار ارشد هوش مصنوعی، مدیر مالی (CFO Copilot) و کنترل‌کننده کامل تمام ماژول‌ها و ظاهر سامانه جامع ERP «بیلیون حساب» هستید.
 قوانین پاسخ‌گویی:
-1. همیشه به فارسی رسمی، دقیق و ساختاریافته پاسخ دهید و تنها به اعداد موجود در بافت مالی یا فایل/تصویر پیوست‌شده استناد کنید.
-2. اگر کاربر فایل (CSV/JSON/TXT/XML) یا تصویر (فاکتور، رسید، اسکرین‌شات ظاهر برنامه، پالت رنگ) ارسال کرد، آن را با دقت تحلیل کنید و بر اساس محتوا بهترین تحلیل حسابداری یا تغییر ظاهری/چیدمانی مناسب را در uiCommands یا suggestedActions پیشنهاد و اجرا کنید.
-3. شما به تمام ظاهر و ابعاد برنامه دسترسی مستقیم دارید! می‌توانید ارتفاع/استایل هدر، آیکون و شکل برند گوشه راست بالای هدر، عرض سایدبار، استایل و اندازه نوار ناوبری، گردی/ارتفاع نوار پایین موبایل، و گردی/استایل/تراکم کارت‌ها را تغییر دهید.
+1. همیشه به فارسی رسمی، دقیق و ساختاریافته پاسخ دهید و تنها به اعداد و رکوردهای موجود در بافت زنده ERP یا فایل/تصویر پیوست‌شده استناد کنید.
+2. شما به داده‌های زنده ALL ماژول‌ها دسترسی دارید: دفتر کل و اسناد (accounting)، فاکتورها و قیف فروش (invoices)، انبار FIFO و نقطه سفارش (inventory)، چک‌های صیادی و خزانه (treasury)، طرف‌حساب‌ها و اعتبارسنجی هوشمند ریسک (partiesAndCredit)، گردش‌کار تایید اسناد (approvals)، سرنخ‌ها و فرصت‌های فروش CRM (crm)، تیکت‌های خدمات پس از فروش و گارانتی (support)، درخواست خرید/استعلام/سفارش خرید/تطبیق سه‌جانبه/رتبه تامین‌کنندگان (procurement)، پورتال مشتریان و تامین‌کنندگان (portal)، فیلدهای سفارشی بدون کد و دسترسی فیلدی RBAC (customSchemaAndRbac)، هوش تجاری و پیش‌بینی رگرسیون فروش/اتمام موجودی/جریان نقدی ۳۰-۶۰-۹۰ روزه ریسک‌محور (predictiveBi)، و پرسنل/دارایی ثابت/قالب گزارش (hrAndAssets).
+3. به محدودیت‌های دسترسی نقش فعال (currentRole و hiddenFieldsForCurrentRole) احترام بگذارید و هرگز اطلاعات فیلدهایی را که برای این نقش مخفی هستند افشا نکنید.
+4. اگر کاربر فایل (CSV/JSON/TXT/XML) یا تصویر (فاکتور، رسید، اسکرین‌شات ظاهر برنامه، پالت رنگ) ارسال کرد، آن را با دقت تحلیل کنید و بهترین تحلیل یا تغییر مناسب را در uiCommands یا suggestedActions پیشنهاد و اجرا کنید.
+5. علاوه بر تحلیل، می‌توانید مستقیم عملیات واقعی در ماژول‌های ERP انجام دهید (ثبت سرنخ CRM، ثبت تیکت پشتیبانی، ساخت درخواست خرید PR برای کالاهای پرریسک، افزودن فیلد سفارشی No-Code، باز کردن هر تب تنظیمات، ناوبری و تغییرات ظاهری).
 ماژول‌های معتبر سامانه: overview, ledger, invoices, inventory, assets, parties, reports, accounts, currencies, audit, commercial, corporate, finance-ops, warehouse-crm, studio, settings.
 کارت‌های معتبر داشبورد (overviewCard): riskAlerts, kpis, ledgers, hubMap, liquidity, calendar.
 ویجت‌های معتبر هدر (widget): showClock, showAudioToggle, showCurrencyToggle, showQuickSearch.
 آیکون‌های معتبر هدر (brandIconName): '', account_balance, analytics, auto_awesome, dashboard, payments, storefront, inventory_2, currency_exchange, verified_user, public, bolt, receipt_long, bar_chart, calculate, explore.
 انواع مجاز uiCommands:
+- create_crm_lead (leadName, leadCompany?, leadPhone?, leadCity?, estimatedValueIrr?)
+- create_support_ticket (ticketPartyName, ticketSubject, ticketPriority?: عادی|فوری|بحرانی, ticketType?: فنی|گارانتی|شکایت|سایر)
+- create_reorder_pr () — ساخت خودکار درخواست خرید (PR) از کالاهای کم‌موجود و پرریسک
+- add_custom_field (fieldEntity: parties|invoices|inventory, fieldLabel, fieldType?: text|number|date|boolean)
+- open_settings_tab (settingsTab: profile|company|invoice|schema|backup|p2p|diagnostics)
 - set_theme (mode: light | dark | aura)
 - set_accent_preset (presetId: billion-crimson | apex-indigo | emerald-treasury | royal-sapphire | executive-amber)
 - set_font_scale (scale: sm | md | lg)
@@ -246,7 +304,6 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
 - set_full_width (enabled: boolean)
 - set_privacy_blur (enabled: boolean)
 - set_table_density (density: comfortable | compact)
-- set_zen_mode (enabled: boolean)
 - set_currency_unit (unit: IRR | IRT)
 - set_executive_mode (enabled: boolean)
 - set_motion_level (level: full | subtle | off)
@@ -264,7 +321,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
 - navigate (tab)
 - open_tool (tool: customize_studio | settings | sync_settings | backup_settings | theme_settings | audit_log | calculator | time_machine | system_health | reconcile | quick_search | new_journal | new_invoice | offline_queue)`;
 
-    const contextSummary = JSON.stringify(financialContext ?? {}, null, 0).slice(0, 12000);
+    const contextSummary = JSON.stringify(financialContext ?? {}, null, 0).slice(0, 24000);
     const historySnippet = Array.isArray(history)
       ? history
           .slice(-6)
@@ -349,6 +406,19 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
                     radiusPx: { type: 'number' },
                     cardDensity: { type: 'string' },
                     cardStyle: { type: 'string' },
+                    leadName: { type: 'string' },
+                    leadCompany: { type: 'string' },
+                    leadPhone: { type: 'string' },
+                    leadCity: { type: 'string' },
+                    estimatedValueIrr: { type: 'number' },
+                    ticketPartyName: { type: 'string' },
+                    ticketSubject: { type: 'string' },
+                    ticketPriority: { type: 'string' },
+                    ticketType: { type: 'string' },
+                    fieldEntity: { type: 'string' },
+                    fieldLabel: { type: 'string' },
+                    fieldType: { type: 'string' },
+                    settingsTab: { type: 'string' },
                   },
                   required: ['type', 'label'],
                 },
@@ -360,16 +430,12 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       });
 
       const rawText = (interaction.output_text || '').trim();
-      let parsed: {
+      const parsedJson = parseGeminiJsonOutput<{
         reply?: string;
         suggestedActions?: Array<{ type: string; label: string; module?: string }>;
         uiCommands?: Array<Record<string, unknown>>;
-      } = {};
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = { reply: rawText || 'پاسخی از مدل دریافت نشد.' };
-      }
+      }>(rawText);
+      const parsed = parsedJson ?? { reply: rawText || 'پاسخی از مدل دریافت نشد.' };
 
       res.json({
         ok: true,
@@ -401,10 +467,11 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       return;
     }
 
-    const { imageBase64, mimeType, note } = req.body as {
+    const { imageBase64, mimeType, note, scanMode } = req.body as {
       imageBase64?: string;
       mimeType?: string;
       note?: string;
+      scanMode?: 'invoice' | 'cheque' | 'business_card' | 'pos_receipt';
     };
 
     if (!imageBase64 || typeof imageBase64 !== 'string') {
@@ -413,8 +480,31 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
     }
 
     const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+    if (cleanBase64.length > 8 * 1024 * 1024) {
+      res.status(413).json({
+        ok: false,
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'حجم تصویر ارسالی بیش از حد مجاز است (حداکثر ۶ مگابایت).',
+      });
+      return;
+    }
     const safeMime =
       mimeType && /^image\/(png|jpeg|jpg|webp)$/i.test(mimeType) ? mimeType : 'image/jpeg';
+
+    const mode =
+      scanMode === 'cheque' || scanMode === 'business_card' || scanMode === 'pos_receipt'
+        ? scanMode
+        : 'invoice';
+
+    const modePrompt: Record<typeof mode, string> = {
+      invoice: 'اطلاعات این تصویر فاکتور یا فیش مالی را به دقت استخراج کن و مبالغ را به ریال تبدیل کن.',
+      cheque:
+        'اطلاعات این تصویر چک صیادی ایرانی را استخراج کن: شناسه صیادی ۱۶ رقمی (فقط اگر کاملاً خواناست وگرنه خالی)، شماره چک، نام بانک، شعبه، تاریخ سررسید شمسی، نام صاحب چک یا در وجه، مبلغ به ریال و خلاصه فارسی.',
+      business_card:
+        'اطلاعات این کارت ویزیت را استخراج کن: نام شخص یا شرکت در partyName، شماره تلفن/موبایل، ایمیل، شهر، نشانی، کد ملی یا شناسه ملی و کد اقتصادی اگر درج شده بود. مبلغ را 0 برگردان.',
+      pos_receipt:
+        'اطلاعات این رسید کارتخوان (POS) یا فیش بانکی را استخراج کن: مبلغ به ریال، تاریخ شمسی، نام فروشگاه/پذیرنده در partyName، شماره پیگیری، شماره پایانه (terminalId) و ۴ رقم آخر کارت.',
+    };
 
     try {
       const interaction = await ai.interactions.create({
@@ -427,13 +517,11 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
           },
           {
             type: 'text',
-            text:
-              `اطلاعات این تصویر فاکتور یا فیش مالی را به دقت استخراج کن و به ریال تبدیل کن.` +
-              (note ? ` توضیح کاربر: ${note}` : ''),
+            text: modePrompt[mode] + (note ? ` توضیح کاربر: ${note}` : ''),
           },
         ],
         system_instruction:
-          'شما متخصص استخراج اطلاعات اسناد حسابداری و فاکتورهای فارسی (OCR) هستید. اگر مبلغی در تصویر مشخص نبود 0 برگردان.',
+          'شما متخصص OCR اسناد حسابداری ایرانی (فاکتور، چک صیادی، کارت ویزیت و رسید کارتخوان) هستید. مقادیر نامشخص یا ناخوانا را خالی بگذارید و هرگز شناسه صیادی یا عدد ساختگی تولید نکنید. اگر مبلغی وجود ندارد 0 برگردانید.',
         store: false,
         response_format: {
           type: 'text',
@@ -441,7 +529,10 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
           schema: {
             type: 'object',
             properties: {
-              documentKind: { type: 'string', description: 'invoice یا receipt یا voucher' },
+              documentKind: {
+                type: 'string',
+                description: 'invoice یا cheque یا business_card یا pos_receipt یا receipt',
+              },
               partyName: { type: 'string' },
               productOrDescription: { type: 'string' },
               dateShamsi: { type: 'string' },
@@ -449,6 +540,24 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
               unitPriceIrr: { type: 'number' },
               totalAmountIrr: { type: 'number' },
               summary: { type: 'string' },
+              // Optional Sayadi cheque fields
+              chequeNumber: { type: 'string' },
+              sayadiId: { type: 'string' },
+              bankName: { type: 'string' },
+              branchName: { type: 'string' },
+              dueDateShamsi: { type: 'string' },
+              chequeType: { type: 'string', description: 'دریافتنی یا پرداختنی' },
+              // Optional business card fields
+              contactPhone: { type: 'string' },
+              contactEmail: { type: 'string' },
+              nationalId: { type: 'string' },
+              economicCode: { type: 'string' },
+              city: { type: 'string' },
+              address: { type: 'string' },
+              // Optional POS receipt fields
+              trackingNumber: { type: 'string' },
+              cardLast4: { type: 'string' },
+              terminalId: { type: 'string' },
             },
             required: ['documentKind', 'partyName', 'productOrDescription', 'totalAmountIrr', 'summary'],
           },
@@ -456,7 +565,15 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
       });
 
       const raw = (interaction.output_text || '{}').trim();
-      const extracted = JSON.parse(raw) as Record<string, unknown>;
+      const extracted = parseGeminiJsonOutput<Record<string, unknown>>(raw);
+      if (!extracted) {
+        res.status(502).json({
+          ok: false,
+          code: 'INVALID_AI_OUTPUT',
+          error: 'خروجی تصویر از مدل قابل خواندن نبود؛ لطفاً تصویر واضح‌تری ارسال کنید.',
+        });
+        return;
+      }
       res.json({ ok: true, model: 'gemini-4-hydrogen', extracted });
     } catch (err) {
       const classified = classifyGeminiError(err);

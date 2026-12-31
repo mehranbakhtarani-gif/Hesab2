@@ -92,6 +92,7 @@ export interface EnterpriseSuiteWorkspaceProps {
   onAdjustInventory: (deltas: InventoryDeltaRequest[]) => void;
   onUpdateAsset: (assetCode: string, patch: Partial<FixedAsset>) => void;
   getNextDocNumber: () => string;
+  fiscalYear?: string;
 }
 
 export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> = ({
@@ -113,6 +114,7 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
   onAdjustInventory,
   onUpdateAsset,
   getNextDocNumber,
+  fiscalYear = '1404',
 }) => {
   const motionAllowed = useMotionAllowed();
   const [activeSubTab, setActiveSubTab] = useState<SuiteTabId>('contracting');
@@ -136,10 +138,11 @@ export const EnterpriseSuiteWorkspace: React.FC<EnterpriseSuiteWorkspaceProps> =
     onAdjustInventory,
     onUpdateAsset,
     getNextDocNumber,
+    fiscalYear,
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

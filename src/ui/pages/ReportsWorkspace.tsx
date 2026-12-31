@@ -1,5 +1,5 @@
 import { Icon } from '../components/Icon';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BH_SPRING,
@@ -23,7 +23,11 @@ import {
   normalizeFuzzyText,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { normalizeShamsiDatePadded } from '../../core/domain/accountingPrimitives';
+import {
+  getFiscalYearEndDate,
+  isValidShamsiDate,
+  normalizeShamsiDatePadded,
+} from '../../core/domain/accountingPrimitives';
 import {
   computeAbcProductAnalysis,
   computeAccountReview,
@@ -64,6 +68,8 @@ import {
   HolooApexReportPrintSheet,
   type HolooApexPrintTheme,
 } from '../components/reports/HolooApexReportPrintSheet';
+import { DynamicReportBuilderPanel } from '../components/reports/DynamicReportBuilderPanel';
+import { PredictiveBiDashboardPanel } from '../components/reports/PredictiveBiDashboardPanel';
 import {
   AccountNode,
   ChequeItem,
@@ -93,6 +99,7 @@ interface ReportsWorkspaceProps {
   employees: EmployeeRecord[];
   onSelectAccount: (code: string, title: string) => void;
   onSettleCommission?: (payload: { brokerName: string; amountIrr: number; ratePct: number }) => void;
+  onLockPeriodUntil?: (dateShamsi: string) => void;
   onOpenVoiceAssistant?: () => void;
   onNotify: (msg: string) => void;
 }
@@ -109,7 +116,9 @@ type ReportKind =
   | 'product_profit'
   | 'commissions'
   | 'abc_analysis'
-  | 'consolidated';
+  | 'consolidated'
+  | 'dynamic_builder'
+  | 'predictive_bi';
 
 const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'trial_balance', label: 'تراز آزمایشی' },
@@ -124,6 +133,8 @@ const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'commissions', label: 'پورسانت بازاریاب‌ها' },
   { id: 'abc_analysis', label: 'تحلیل ABC پارتو' },
   { id: 'consolidated', label: 'تراز تلفیقی چندشرکتی' },
+  { id: 'dynamic_builder', label: 'گزارش‌ساز پویا' },
+  { id: 'predictive_bi', label: 'هوش تجاری و پیش‌بینی (BI)' },
 ];
 
 type TrialColumnKey =
@@ -175,6 +186,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   employees: _employees,
   onSelectAccount,
   onSettleCommission,
+  onLockPeriodUntil,
   onOpenVoiceAssistant,
   onNotify,
 }) => {
@@ -184,16 +196,28 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('همه');
   const [includeDrafts, setIncludeDrafts] = useState(true);
-  const [dateFrom, setDateFrom] = useState('1404/01/01');
-  const [dateTo, setDateTo] = useState('1404/12/29');
+  const fiscalYearNum = useMemo(() => {
+    const clean = normalizeDigitsToAscii(company.fiscalYear || '').replace(/\D/g, '').slice(0, 4);
+    return clean.length === 4 ? clean : '1404';
+  }, [company.fiscalYear]);
+  const defaultDateFrom = `${fiscalYearNum}/01/01`;
+  const defaultDateTo = useMemo(() => getFiscalYearEndDate(fiscalYearNum), [fiscalYearNum]);
+
+  const [dateFrom, setDateFrom] = useState(defaultDateFrom);
+  const [dateTo, setDateTo] = useState(defaultDateTo);
+  useEffect(() => {
+    setDateFrom(defaultDateFrom);
+    setDateTo(defaultDateTo);
+  }, [defaultDateFrom, defaultDateTo]);
+
   const [comparePeriods, setComparePeriods] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const hasReportFilters =
     Boolean(search.trim()) ||
     groupFilter !== 'همه' ||
     !includeDrafts ||
-    dateFrom !== '1404/01/01' ||
-    dateTo !== '1404/12/29';
+    dateFrom !== defaultDateFrom ||
+    dateTo !== defaultDateTo;
 
   // Moroor drill-down state (گروه -> کل -> معین -> تفصیلی شناور سه‌محوره)
   const [moroorLevel, setMoroorLevel] = useState<'group' | 'kol' | 'moein' | 'tafsili'>('group');
@@ -215,6 +239,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
   // Month-End Close Checklist modal
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [lockPeriodDate, setLockPeriodDate] = useState(
+    () => company.lockedPeriodUntilShamsi || defaultDateTo
+  );
+  useEffect(() => {
+    setLockPeriodDate(company.lockedPeriodUntilShamsi || defaultDateTo);
+  }, [company.lockedPeriodUntilShamsi, defaultDateTo]);
 
   // Multi-company consolidated trial balance state
   const [consolidatedSubsidiaries, setConsolidatedSubsidiaries] = useState<
@@ -870,7 +900,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const urgentChequesCount = cheques.filter((c) => c.status === 'سررسید نزدیک').length;
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       {/* Header & Actions */}
       <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -995,8 +1025,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 setSearch('');
                 setGroupFilter('همه');
                 setIncludeDrafts(true);
-                setDateFrom('1404/01/01');
-                setDateTo('1404/12/29');
+                setDateFrom(defaultDateFrom);
+                setDateTo(defaultDateTo);
               }}
               aria-label="پاک‌سازی فیلترها"
               className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-light-primary bg-light-primary/10 shrink-0 cursor-pointer"
@@ -1066,8 +1096,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 setSearch('');
                 setGroupFilter('همه');
                 setIncludeDrafts(true);
-                setDateFrom('1404/01/01');
-                setDateTo('1404/12/29');
+                setDateFrom(defaultDateFrom);
+                setDateTo(defaultDateTo);
               }}
               className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
             >
@@ -1080,8 +1110,33 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       {/* Main Report Viewport */}
       <article
         key={`${reportKind}-${dateFrom}-${dateTo}-${groupFilter}`}
-        className="animate-kpi-swap bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3"
+        className="animate-kpi-swap bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento min-w-0 flex flex-col gap-3"
       >
+        {reportKind === 'dynamic_builder' && (
+          <DynamicReportBuilderPanel
+            companyName={company.companyName}
+            fiscalYear={company.fiscalYear}
+            currencyUnit={currencyUnit}
+            invoices={invoices}
+            journals={journals}
+            parties={parties}
+            cheques={cheques}
+            inventory={inventory}
+            onNotify={onNotify}
+          />
+        )}
+
+        {reportKind === 'predictive_bi' && (
+          <PredictiveBiDashboardPanel
+            invoices={invoices}
+            inventory={inventory}
+            cheques={cheques}
+            parties={parties}
+            currencyUnit={currencyUnit}
+            onNotify={onNotify}
+          />
+        )}
+
         {reportKind === 'trial_balance' && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -1501,7 +1556,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </div>
               ))}
             </div>
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto overflow-y-auto max-h-[62vh] bh-table-sticky-head">
             <table className="w-full min-w-[780px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -2040,10 +2095,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
       {/* Month-End Close Checklist Modal */}
       <AnimatePresence>
-        {closeModalOpen && (
+        {closeModalOpen && (() => {
+          const trialDiffIrr = Math.abs(totalClosingDebit - totalClosingCredit);
+          const isTrialBalanced = trialDiffIrr <= 10;
+          const canLockPeriod = isTrialBalanced && draftsPending === 0;
+          return (
           <motion.div
             key="reports-close-modal-backdrop"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+            className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
             role="dialog"
             aria-modal="true"
             onClick={() => setCloseModalOpen(false)}
@@ -2053,20 +2112,22 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             transition={BH_TRANSITION_FAST}
           >
             <motion.div
-              className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
+              className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
               onClick={(e) => e.stopPropagation()}
               initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
               transition={BH_SPRING_SOFT}
             >
+              <div className="sm:hidden w-10 h-1 rounded-full bg-light-outline-variant mx-auto" aria-hidden="true" />
               <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
-                <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
+                <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و قفل پایان ماه</h2>
                 <motion.button
                   type="button"
                   onClick={() => setCloseModalOpen(false)}
                   whileTap={motionAllowed ? { scale: 0.9 } : undefined}
-                  className="cursor-pointer"
+                  aria-label="بستن چک‌لیست دوره"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer shrink-0"
                 >
                   <Icon name="close" className="" />
                 </motion.button>
@@ -2074,38 +2135,87 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <div className="space-y-2">
                 <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                   <span>۱. توازن بدهکار و بستانکار اسناد:</span>
-                  <span className="font-bold text-success">تایید (متوازن)</span>
+                  {isTrialBalanced ? (
+                    <span className="font-bold text-success">تایید (متوازن)</span>
+                  ) : (
+                    <span className="font-bold text-rose-600 dark:text-rose-400">
+                      نامتوازن (اختلاف {formatMoney(trialDiffIrr, currencyUnit)})
+                    </span>
+                  )}
                 </div>
                 <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                   <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
-                  <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
+                  <span className={`font-bold ${draftsPending > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-success'}`}>
+                    {draftsPending > 0 ? `${toPersianDigits(draftsPending)} سند قطعی‌نشده` : 'صفر (همه قطعی)'}
+                  </span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                   <span>۳. چک‌های صیادی سررسید نزدیک:</span>
                   <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                  <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
-                  <span className="font-bold text-success">آماده ارسال</span>
+                  <span>۴. کنترل تطبیق حساب‌های کل و تفصیلی:</span>
+                  <span className={`font-bold ${!subReconciliation.isReconciled ? 'text-amber-700 dark:text-amber-300' : 'text-success'}`}>
+                    {!subReconciliation.isReconciled ? 'دارای مغایرت تفصیلی' : 'تطبیق کامل'}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container space-y-1.5 border border-light-outline-variant/60">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">تاریخ پایان قفل دوره مالی (شمسی):</span>
+                    <span className="text-[11px] text-light-on-surface-variant">
+                      قفل فعلی: {company.lockedPeriodUntilShamsi ? toPersianDigits(company.lockedPeriodUntilShamsi) : 'قفل نشده'}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={lockPeriodDate}
+                    onChange={(e) => setLockPeriodDate(e.target.value)}
+                    placeholder={defaultDateTo}
+                    className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px] text-center"
+                  />
                 </div>
               </div>
+              {!canLockPeriod && (
+                <div className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-500/35 text-amber-900 dark:text-amber-200 text-[11.5px] font-semibold">
+                  برای قفل قطعی دوره، تراز آزمایشی باید متوازن باشد و هیچ سند پیش‌نویسی باقی نمانده باشد.
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCloseModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-xl bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer"
+                >
+                  بستن
+                </button>
                 <motion.button
                   type="button"
-                  whileHover={motionAllowed ? { y: -1 } : undefined}
-                  whileTap={motionAllowed ? { scale: 0.97 } : undefined}
+                  disabled={!canLockPeriod}
+                  whileHover={motionAllowed && canLockPeriod ? { y: -1 } : undefined}
+                  whileTap={motionAllowed && canLockPeriod ? { scale: 0.97 } : undefined}
                   onClick={() => {
+                    const normalized = normalizeShamsiDatePadded(lockPeriodDate);
+                    if (!isValidShamsiDate(normalized)) {
+                      onNotify('تاریخ پایان قفل دوره از نظر تقویم شمسی معتبر نیست (فرمت صحیح: ۱۴۰۴/۰۹/۳۰).');
+                      return;
+                    }
+                    if (onLockPeriodUntil) {
+                      onLockPeriodUntil(normalized);
+                    } else {
+                      onNotify(`وضعیت دوره مالی تا تاریخ ${toPersianDigits(normalized)} تایید شد.`);
+                    }
                     setCloseModalOpen(false);
-                    onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
                   }}
-                  className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
+                  className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-45 cursor-pointer"
                 >
-                  تایید وضعیت دوره
+                  تایید و قفل دوره تا این تاریخ
                 </motion.button>
               </div>
             </motion.div>
           </motion.div>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {/* ReportPrintPdfModal */}
@@ -2117,7 +2227,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             animate={{ opacity: 1 }}
             exit={motionAllowed ? { opacity: 0 } : undefined}
             transition={BH_TRANSITION_FAST}
-            className="fixed inset-0 z-50 flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
+            className="fixed inset-0 z-[95] flex flex-col bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-only-container"
             role="dialog"
             aria-modal="true"
             aria-label="تنظیمات چاپ و خروجی PDF گزارش مالی"

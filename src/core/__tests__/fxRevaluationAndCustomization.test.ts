@@ -421,8 +421,9 @@ test('Device-scoped UI overrides, bottom dock width/labels/7-tab cap, and adapti
     const hint = getContextualHoverHint('customize_studio', profile);
     assert.ok(hint.title.length > 0 && hint.tip.length > 0);
 
-    // Header button customization & header layout toggles
-    assert.equal(HEADER_ACTION_META.length, 16);
+    // Header button customization & header layout toggles (zen_toggle removed app-wide)
+    assert.equal(HEADER_ACTION_META.length, 15);
+    assert.equal(HEADER_ACTION_META.some((item) => (item.id as string) === 'zen_toggle'), false);
     assert.deepEqual(DEFAULT_UI_LAYOUT_PREFS.headerActions, DEFAULT_HEADER_ACTIONS);
 
     const customHeader = saveUiLayoutPrefs({
@@ -531,7 +532,7 @@ test('Every static Icon name across src/ is explicitly mapped in Icon.tsx ICON_M
   assert.deepEqual(missing, []);
 });
 
-test('Expanded categorized Studio preferences clamp bounds, persist, and reset safely', () => {
+test('Expanded categorized Studio preferences clamp bounds, isolate device scopes, persist, and reset safely', () => {
   const store = new Map<string, string>();
   const originalLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
   (globalThis as { localStorage?: Storage }).localStorage = {
@@ -556,12 +557,11 @@ test('Expanded categorized Studio preferences clamp bounds, persist, and reset s
   };
 
   try {
-    const saved = saveUiLayoutPrefs({
+    let prefs = saveUiLayoutPrefs({
       ...DEFAULT_UI_LAYOUT_PREFS,
       backgroundTexture: 'diagonal',
-      bgSceneMode: 'aurora-canvas',
-      bgOpacityPct: 2,
-      bgBlurPx: 99,
+      glassBlurPx: 99,
+      glassOpacityPct: 2,
       ambientOrbsEnabled: false,
       cardDepthMode: 'deep',
       interactiveTiltEnabled: false,
@@ -572,38 +572,76 @@ test('Expanded categorized Studio preferences clamp bounds, persist, and reset s
       navIconSize: 'lg',
       dockAlign: 'spread',
       overviewGridCols: '3col',
-      showQuickActionsBar: false,
       tableGridLines: true,
     });
 
-    assert.equal(saved.backgroundTexture, 'diagonal');
-    assert.equal(saved.bgSceneMode, 'aurora-canvas');
-    assert.equal(saved.bgOpacityPct, 15);
-    assert.equal(saved.bgBlurPx, 18);
-    assert.equal(saved.ambientOrbsEnabled, false);
-    assert.equal(saved.cardDepthMode, 'deep');
-    assert.equal(saved.interactiveTiltEnabled, false);
-    assert.equal(saved.headerShadow, 'strong');
-    assert.equal(saved.stickyHeader, false);
-    assert.equal(saved.showCompanyBadge, true);
-    assert.equal(saved.tickerSpeed, 'fast');
-    assert.equal(saved.navIconSize, 'lg');
-    assert.equal(saved.dockAlign, 'spread');
-    assert.equal(saved.overviewGridCols, '3col');
-    assert.equal(saved.showQuickActionsBar, false);
-    assert.equal(saved.tableGridLines, true);
+    assert.equal(prefs.backgroundTexture, 'diagonal');
+    assert.equal(prefs.glassBlurPx, 24);
+    assert.equal(prefs.glassOpacityPct, 8);
+    assert.equal(prefs.ambientOrbsEnabled, false);
+    assert.equal(prefs.cardDepthMode, 'deep');
+    assert.equal(prefs.interactiveTiltEnabled, false);
+    assert.equal(prefs.headerShadow, 'strong');
+    assert.equal(prefs.stickyHeader, false);
+    assert.equal(prefs.showCompanyBadge, true);
+    assert.equal(prefs.tickerSpeed, 'fast');
+    assert.equal(prefs.navIconSize, 'lg');
+    assert.equal(prefs.dockAlign, 'spread');
+    assert.equal(prefs.overviewGridCols, '3col');
+    assert.equal(prefs.tableGridLines, true);
+
+    // Independent per-device overrides
+    prefs = updateScopedUiPrefs(prefs, 'mobile', {
+      cardStyle: 'bordered',
+      dockAlign: 'center',
+      ambientOrbsEnabled: true,
+      glassOpacityPct: 45,
+      stickyHeader: true,
+    });
+    prefs = updateScopedUiPrefs(prefs, 'tablet', {
+      cardStyle: 'elevated',
+      overviewGridCols: '2col',
+      navIconSize: 'md',
+    });
+    prefs = updateScopedUiPrefs(prefs, 'desktop', {
+      headerShadow: 'none',
+      navWidthPx: 292,
+      glassBlurPx: 14,
+    });
+    prefs = saveUiLayoutPrefs(prefs);
 
     const loaded = loadUiLayoutPrefs();
     assert.equal(loaded.backgroundTexture, 'diagonal');
-    assert.equal(loaded.bgSceneMode, 'aurora-canvas');
     assert.equal(loaded.tickerSpeed, 'fast');
-    assert.equal(loaded.overviewGridCols, '3col');
-    assert.equal(loaded.tableGridLines, true);
+    assert.equal(resolveScopedUiOption(loaded, 'mobile', 'cardStyle'), 'bordered');
+    assert.equal(resolveScopedUiOption(loaded, 'tablet', 'cardStyle'), 'elevated');
+    assert.equal(resolveScopedUiOption(loaded, 'desktop', 'cardStyle'), 'glass');
+    assert.equal(resolveScopedUiValue(loaded, 'mobile', 'glassOpacityPct'), 45);
+    assert.equal(resolveScopedUiValue(loaded, 'desktop', 'glassBlurPx'), 14);
+    assert.equal(resolveScopedUiValue(loaded, 'desktop', 'navWidthPx'), 292);
+    assert.equal(resolveScopedUiOption(loaded, 'desktop', 'headerShadow'), 'none');
+    assert.equal(resolveScopedUiOption(loaded, 'mobile', 'headerShadow'), 'strong');
+    assert.equal(resolveScopedUiOption(loaded, 'tablet', 'overviewGridCols'), '2col');
+    assert.equal(resolveScopedUiOption(loaded, 'desktop', 'overviewGridCols'), '3col');
+
+    const clearedMobile = saveUiLayoutPrefs(clearDeviceScopedOverrides(loaded, 'mobile'));
+    assert.equal(resolveScopedUiOption(clearedMobile, 'mobile', 'cardStyle'), 'glass');
+    assert.equal(resolveScopedUiOption(clearedMobile, 'tablet', 'cardStyle'), 'elevated');
+
+    const mobileCss = buildDeviceMediaCssBlock('mobile', loaded.deviceOverrides?.mobile ?? {}, loaded);
+    assert.ok(mobileCss.includes('@media (max-width: 767px)'));
+    assert.ok(mobileCss.includes('--bh-glass-opacity: 45%;'));
+    assert.ok(mobileCss.includes('.glass-panel::before { display: none !important; }'));
+    assert.ok(mobileCss.includes('.bh-bottom-dock { width: fit-content !important; }'));
+
+    const desktopCss = buildDeviceMediaCssBlock('desktop', loaded.deviceOverrides?.desktop ?? {}, loaded);
+    assert.ok(desktopCss.includes('@media (min-width: 1024px)'));
+    assert.ok(desktopCss.includes('--bh-sidebar-width: 292px;'));
+    assert.ok(desktopCss.includes('--bh-glass-blur: 14px;'));
 
     const reset = resetUiLayoutPrefs();
-    assert.equal(reset.bgSceneMode, 'warehouse');
-    assert.equal(reset.bgOpacityPct, 100);
-    assert.equal(reset.bgBlurPx, 0);
+    assert.equal(reset.glassBlurPx, 2);
+    assert.equal(reset.glassOpacityPct, 18);
     assert.equal(reset.ambientOrbsEnabled, true);
     assert.equal(reset.cardDepthMode, 'soft');
     assert.equal(reset.interactiveTiltEnabled, true);
@@ -614,8 +652,8 @@ test('Expanded categorized Studio preferences clamp bounds, persist, and reset s
     assert.equal(reset.navIconSize, 'md');
     assert.equal(reset.dockAlign, 'center');
     assert.equal(reset.overviewGridCols, 'auto');
-    assert.equal(reset.showQuickActionsBar, true);
     assert.equal(reset.tableGridLines, false);
+    assert.deepEqual(reset.deviceOverrides, {});
   } finally {
     (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
   }
@@ -689,6 +727,16 @@ test('Scoped floating header CSS and new width/tab dimension preferences work ac
     assert.ok(scopedCss.includes('--bh-content-max-w: 1440px;'));
     assert.ok(scopedCss.includes('--bh-nav-tab-h: 38px;'));
     assert.ok(scopedCss.includes('--bh-nav-tab-px: 14px;'));
+    assert.ok(floatingCss.includes('.bh-header-shell[data-full-width="true"]'));
+
+    const navSizeCss = buildDeviceMediaCssBlock('desktop', {
+      navSize: 'lg',
+      navTabHeightPx: 42,
+      navTabPaddingPx: 18,
+    });
+    assert.ok(navSizeCss.includes('font-size: 12.5px;'));
+    assert.ok(!navSizeCss.includes('height: 2.35rem'));
+    assert.ok(!navSizeCss.includes('padding-inline: 0.85rem'));
 
     const reset = resetUiLayoutPrefs();
     assert.equal(reset.headerMaxWidthPx, 1600);

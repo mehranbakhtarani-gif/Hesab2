@@ -6,14 +6,26 @@ import {
   type AuditControlCheck,
   type VoiceParsedDraft,
 } from '../../core/services/enterpriseEngines';
-import type { CurrencyUnit, LocalAiModelConfig, NavTab } from '../../core/domain/types';
+import type {
+  ChequeItem,
+  CurrencyUnit,
+  InventoryItem,
+  InvoiceRecord,
+  JournalEntry,
+  LocalAiModelConfig,
+  NavTab,
+  PartyRecord,
+} from '../../core/domain/types';
+import { AiBusinessInsightsPanel } from './AiBusinessInsightsPanel';
 import {
   type MediaPermissionState,
   openLiveCameraStream,
 } from './aiMediaHelpers';
 
-export type SecondaryAiTab = 'voice' | 'vision' | 'alerts' | 'simulator' | 'models';
+export type SecondaryAiTab = 'insights' | 'voice' | 'vision' | 'alerts' | 'simulator' | 'models';
 export type DictationPayMode = 'split' | 'cash' | 'bank' | 'cheque' | 'credit';
+
+export type VisionScanMode = 'invoice' | 'cheque' | 'business_card' | 'pos_receipt';
 
 export interface VisionExtracted {
   documentKind: string;
@@ -24,7 +36,32 @@ export interface VisionExtracted {
   unitPriceIrr?: number;
   totalAmountIrr: number;
   summary: string;
+  // Optional Sayadi cheque fields
+  chequeNumber?: string;
+  sayadiId?: string;
+  bankName?: string;
+  branchName?: string;
+  dueDateShamsi?: string;
+  chequeType?: string;
+  // Optional business card fields
+  contactPhone?: string;
+  contactEmail?: string;
+  nationalId?: string;
+  economicCode?: string;
+  city?: string;
+  address?: string;
+  // Optional POS receipt fields
+  trackingNumber?: string;
+  cardLast4?: string;
+  terminalId?: string;
 }
+
+const VISION_SCAN_MODES: { id: VisionScanMode; label: string; icon: string }[] = [
+  { id: 'invoice', label: 'فاکتور', icon: 'receipt_long' },
+  { id: 'cheque', label: 'چک صیادی', icon: 'payments' },
+  { id: 'business_card', label: 'کارت ویزیت', icon: 'badge' },
+  { id: 'pos_receipt', label: 'رسید کارتخوان', icon: 'credit_score' },
+];
 
 const VOICE_EXAMPLES = [
   'فروش 10 کارتن نخ پلی‌استر به مجتمع صنعتی کاوه فی 240 هزار تومان',
@@ -57,11 +94,14 @@ export interface AiAssistantToolsProps {
   parsedVoiceDraft: VoiceParsedDraft | null;
   onCommitVoiceDraft: () => void;
   // Vision OCR
+  visionScanMode: VisionScanMode;
+  onChangeVisionScanMode: (mode: VisionScanMode) => void;
   visionImageUrl: string;
   visionNote: string;
   visionLoading: boolean;
   visionError: string | null;
   visionExtracted: VisionExtracted | null;
+  onChangeVisionExtracted: (next: VisionExtracted) => void;
   onChangeVisionNote: (v: string) => void;
   onVisionUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onVisionCaptureDataUrl: (dataUrl: string, mime: string) => void;
@@ -98,6 +138,15 @@ export interface AiAssistantToolsProps {
   onUpdateModelWeight: (id: string, weight: number) => void;
   onInstallModel: (model: LocalAiModelConfig) => void;
   onToggleEnsemble: (enabled: boolean) => void;
+  // Business insights data
+  journals: JournalEntry[];
+  invoices: InvoiceRecord[];
+  inventory: InventoryItem[];
+  cheques: ChequeItem[];
+  parties: PartyRecord[];
+  onCreateInvoiceFromAi?: (inv: InvoiceRecord) => void;
+  onCreateJournalFromAi?: (entry: JournalEntry) => void;
+  onNotify: (msg: string) => void;
 }
 
 export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
@@ -115,11 +164,14 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
   onToggleVoiceListening,
   parsedVoiceDraft,
   onCommitVoiceDraft,
+  visionScanMode,
+  onChangeVisionScanMode,
   visionImageUrl,
   visionNote,
   visionLoading,
   visionError,
   visionExtracted,
+  onChangeVisionExtracted,
   onChangeVisionNote,
   onVisionUpload,
   onVisionCaptureDataUrl,
@@ -145,6 +197,14 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
   onUpdateModelWeight,
   onInstallModel,
   onToggleEnsemble,
+  journals,
+  invoices,
+  inventory,
+  cheques,
+  parties,
+  onCreateInvoiceFromAi,
+  onCreateJournalFromAi,
+  onNotify,
 }) => {
   const [liveCameraOpen, setLiveCameraOpen] = useState(false);
   const [cameraStatusMsg, setCameraStatusMsg] = useState<string | null>(null);
@@ -216,6 +276,23 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3 text-[12px] overscroll-contain">
+      {/* TAB: Offline Business Intelligence */}
+      {activeTab === 'insights' && (
+        <AiBusinessInsightsPanel
+          journals={journals}
+          invoices={invoices}
+          inventory={inventory}
+          cheques={cheques}
+          parties={parties}
+          currencyUnit={currencyUnit}
+          onNavigateTab={onNavigateTab}
+          onCloseModal={onCloseModal}
+          onNotify={onNotify}
+          onCreateInvoiceFromAi={onCreateInvoiceFromAi}
+          onCreateJournalFromAi={onCreateJournalFromAi}
+        />
+      )}
+
       {/* TAB 2: Voice Accounting */}
       {activeTab === 'voice' && (
         <>
@@ -270,13 +347,13 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
             <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
               نحوه تسویه
             </div>
-            <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 p-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
               {PAYMENT_MODE_OPTIONS.map((pm) => (
                 <button
                   key={pm.id}
                   type="button"
                   onClick={() => onChangeDictationPayMode(pm.id)}
-                  className={`min-h-[36px] px-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                  className={`min-h-[36px] px-2 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     dictationPayMode === pm.id
                       ? 'bg-indigo-600 text-white'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
@@ -337,12 +414,12 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
         </>
       )}
 
-      {/* TAB 3: Vision Receipt OCR & Live Camera */}
+      {/* TAB 3: Vision Receipt / Cheque / Business Card / POS OCR & Live Camera */}
       {activeTab === 'vision' && (
         <>
           <div className="p-3.5 rounded-2xl bg-indigo-500/[0.05] dark:bg-indigo-500/[0.09] border border-indigo-500/20 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-bold">اسکنر تصویر و دوربین فاکتور</span>
+              <span className="text-[12.5px] font-bold">اسکنر هوشمند اسناد و مدارک</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
                   cameraPermission === 'granted'
@@ -358,6 +435,27 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
                   ? 'دوربین مسدود'
                   : 'آماده تصویربرداری'}
               </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {VISION_SCAN_MODES.map((m) => {
+                const active = visionScanMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeVisionScanMode(m.id)}
+                    className={`min-h-[34px] px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-indigo-600 text-white border-transparent'
+                        : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-indigo-500/50'
+                    }`}
+                  >
+                    <Icon name={m.icon} className="w-[14px] h-[14px] shrink-0" />
+                    <span className="truncate">{m.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -461,19 +559,213 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
             <div className="p-3.5 rounded-2xl bg-indigo-500/[0.08] border border-indigo-500/30 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-indigo-700 dark:text-indigo-300 truncate">
-                  {visionExtracted.partyName}
+                  {visionScanMode === 'cheque'
+                    ? 'نتیجه اسکن چک صیادی'
+                    : visionScanMode === 'business_card'
+                      ? 'نتیجه اسکن کارت ویزیت'
+                      : visionScanMode === 'pos_receipt'
+                        ? 'نتیجه اسکن رسید کارتخوان'
+                        : 'نتیجه اسکن فاکتور'}
                 </span>
-                <span className="font-bold tabular-nums sensitive-money shrink-0">
-                  {formatMoney(visionExtracted.totalAmountIrr || 0, currencyUnit)}
-                </span>
+                {visionScanMode !== 'business_card' && (
+                  <span className="font-bold tabular-nums sensitive-money shrink-0">
+                    {formatMoney(visionExtracted.totalAmountIrr || 0, currencyUnit)}
+                  </span>
+                )}
               </div>
-              <p className="text-[12px] leading-relaxed">{visionExtracted.productOrDescription}</p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {visionScanMode === 'business_card' ? 'نام شخص / شرکت' : 'نام طرف‌حساب'}
+                  </span>
+                  <input
+                    type="text"
+                    value={visionExtracted.partyName}
+                    onChange={(e) =>
+                      onChangeVisionExtracted({ ...visionExtracted, partyName: e.target.value })
+                    }
+                    className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500"
+                  />
+                </label>
+
+                {visionScanMode !== 'business_card' && (
+                  <label className="flex flex-col gap-0.5">
+                    <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      مبلغ (ریال)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={visionExtracted.totalAmountIrr || ''}
+                      onChange={(e) =>
+                        onChangeVisionExtracted({
+                          ...visionExtracted,
+                          totalAmountIrr: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500 tabular-nums"
+                    />
+                  </label>
+                )}
+
+                {visionScanMode === 'cheque' && (
+                  <>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        شناسه صیادی (۱۶ رقم)
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        maxLength={16}
+                        value={visionExtracted.sayadiId || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({ ...visionExtracted, sayadiId: e.target.value })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500 tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        تاریخ سررسید (شمسی)
+                      </span>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="1404/12/20"
+                        value={visionExtracted.dueDateShamsi || visionExtracted.dateShamsi || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({
+                            ...visionExtracted,
+                            dueDateShamsi: e.target.value,
+                          })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500 tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        بانک
+                      </span>
+                      <input
+                        type="text"
+                        value={visionExtracted.bankName || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({ ...visionExtracted, bankName: e.target.value })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        شماره چک
+                      </span>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={visionExtracted.chequeNumber || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({
+                            ...visionExtracted,
+                            chequeNumber: e.target.value,
+                          })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500 tabular-nums"
+                      />
+                    </label>
+                  </>
+                )}
+
+                {visionScanMode === 'business_card' && (
+                  <>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        تلفن / موبایل
+                      </span>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={visionExtracted.contactPhone || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({
+                            ...visionExtracted,
+                            contactPhone: e.target.value,
+                          })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500 tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        ایمیل
+                      </span>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={visionExtracted.contactEmail || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({
+                            ...visionExtracted,
+                            contactEmail: e.target.value,
+                          })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        شهر
+                      </span>
+                      <input
+                        type="text"
+                        value={visionExtracted.city || ''}
+                        onChange={(e) =>
+                          onChangeVisionExtracted({ ...visionExtracted, city: e.target.value })
+                        }
+                        className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500"
+                      />
+                    </label>
+                  </>
+                )}
+
+                {visionScanMode === 'pos_receipt' && (
+                  <label className="flex flex-col gap-0.5">
+                    <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      شماره پیگیری
+                    </span>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={visionExtracted.trackingNumber || ''}
+                      onChange={(e) =>
+                        onChangeVisionExtracted({
+                          ...visionExtracted,
+                          trackingNumber: e.target.value,
+                        })
+                      }
+                      className="min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant outline-none focus:border-indigo-500 tabular-nums"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {visionExtracted.productOrDescription || visionExtracted.summary}
+              </p>
               <button
                 type="button"
                 onClick={onCommitVisionExtracted}
                 className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-l from-indigo-600 to-sky-600 hover:brightness-110 text-white font-semibold cursor-pointer active:scale-[0.98]"
               >
-                ثبت فاکتور از خروجی اسکن
+                {visionScanMode === 'cheque'
+                  ? 'ثبت در خزانه و چک‌ها'
+                  : visionScanMode === 'business_card'
+                    ? 'افزودن به طرف‌حساب‌ها'
+                    : visionScanMode === 'pos_receipt'
+                      ? 'ثبت سند پیش‌نویس بانکی'
+                      : 'ثبت فاکتور از خروجی اسکن'}
               </button>
             </div>
           )}
@@ -522,9 +814,9 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-start flex-wrap gap-2">
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
                               isError
                                 ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                                 : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -532,7 +824,7 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
                           >
                             {isError ? 'بحرانی' : 'هشدار'}
                           </span>
-                          <span className="font-bold text-[12.5px] truncate">{al.title}</span>
+                          <span className="font-bold text-[12.5px] leading-snug">{al.title}</span>
                         </div>
                         <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 leading-relaxed">
                           {al.details}
@@ -691,8 +983,8 @@ export const AiAssistantTools: React.FC<AiAssistantToolsProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-bold text-[13px] truncate">{m.name}</div>
-                      <div className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                      <div className="font-bold text-[13px] leading-snug">{m.name}</div>
+                      <div className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums leading-relaxed break-words">
                         {m.provider} · {m.size} · {m.version}
                       </div>
                     </div>

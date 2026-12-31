@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { Icon } from './components/Icon';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -17,6 +16,7 @@ import {
   SpotlightTourOverlay,
 } from './components/SpotlightTourOverlay';
 import { MobileSwipeBackGesture } from './components/MobileSwipeBackGesture';
+import { GlassTooltipOverlay } from './components/GlassTooltipOverlay';
 import { useAccountingApp } from '../hooks/useAccountingApp';
 import { useCloudAutoSync } from '../hooks/useCloudAutoSync';
 import {
@@ -24,119 +24,117 @@ import {
   type CloudSyncConflict,
 } from '../core/services/cloudSyncService';
 import { recordUserBehaviorEvent } from '../core/services/aiBehaviorCoach';
+import {
+  loadCrmLeads,
+  loadProcurementState,
+  loadSupportTickets,
+  saveCrmLeads,
+  saveProcurementState,
+  saveSupportTickets,
+} from '../core/services/crmAndProcurementEngine';
+import {
+  computeInventoryRunoutForecast,
+  loadCustomSchemaState,
+  sanitizeFieldKey,
+  saveCustomSchemaState,
+} from '../core/services/portalSchemaBiEngine';
 
-// Lazy-loaded workspaces (downloaded on demand when navigated to)
-const LedgerWorkspace = lazy(() =>
-  import('./pages/LedgerWorkspace').then((m) => ({ default: m.LedgerWorkspace }))
-);
-const InvoicesWorkspace = lazy(() =>
-  import('./pages/InvoicesWorkspace').then((m) => ({ default: m.InvoicesWorkspace }))
-);
-const InventoryWorkspace = lazy(() =>
-  import('./pages/InventoryWorkspace').then((m) => ({ default: m.InventoryWorkspace }))
-);
-const AssetsWorkspace = lazy(() =>
-  import('./pages/AssetsWorkspace').then((m) => ({ default: m.AssetsWorkspace }))
-);
-const PartiesWorkspace = lazy(() =>
-  import('./pages/PartiesWorkspace').then((m) => ({ default: m.PartiesWorkspace }))
-);
-const ReportsWorkspace = lazy(() =>
-  import('./pages/ReportsWorkspace').then((m) => ({ default: m.ReportsWorkspace }))
-);
-const ExtraModulesWorkspace = lazy(() =>
-  import('./pages/ExtraModulesWorkspace').then((m) => ({ default: m.ExtraModulesWorkspace }))
-);
-const OperationsWorkspaces = lazy(() =>
-  import('./pages/OperationsWorkspaces').then((m) => ({ default: m.OperationsWorkspaces }))
-);
-const EnterpriseSuiteWorkspace = lazy(() =>
-  import('./pages/EnterpriseSuiteWorkspace').then((m) => ({ default: m.EnterpriseSuiteWorkspace }))
-);
+import {
+  loadAiAssistantModal,
+  loadAssetsWorkspace,
+  loadCloudConflictModal,
+  loadCustomizationStudioDrawer,
+  loadEncryptedBackupModal,
+  loadEnterpriseSuiteWorkspace,
+  loadExtraModulesWorkspace,
+  loadFreshStoreWizardModal,
+  loadGlobalModals,
+  loadInventoryWorkspace,
+  loadInvoicesWorkspace,
+  loadLedgerWorkspace,
+  loadLiveRatesTickerRibbon,
+  loadOperationsWorkspaces,
+  loadParityOverlays,
+  loadPartiesWorkspace,
+  loadPrintPreviewModal,
+  loadQuickCashflowModal,
+  loadReportsWorkspace,
+  loadSendToCustomerModal,
+  loadSettingsModal,
+  loadUtilityModals,
+  schedulePostLoginPrefetch,
+} from './prefetchRegistry';
 
-// Lazy-loaded heavy modals & overlays (never downloaded/parsed on initial boot)
-const AiAssistantModal = lazy(() =>
-  import('./components/AiAssistantModal').then((m) => ({ default: m.AiAssistantModal }))
-);
-const EncryptedBackupModal = lazy(() =>
-  import('./components/EncryptedBackupModal').then((m) => ({ default: m.EncryptedBackupModal }))
-);
-const QuickCashflowModal = lazy(() =>
-  import('./components/QuickCashflowModal').then((m) => ({ default: m.QuickCashflowModal }))
-);
-const FreshStoreWizardModal = lazy(() =>
-  import('./components/FreshStoreWizardModal').then((m) => ({ default: m.FreshStoreWizardModal }))
-);
-const SettingsModal = lazy(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
-);
-const PrintPreviewModal = lazy(() =>
-  import('./components/PrintPreviewModal').then((m) => ({ default: m.PrintPreviewModal }))
-);
-const SendToCustomerModal = lazy(() =>
-  import('./components/SendToCustomerModal').then((m) => ({ default: m.SendToCustomerModal }))
-);
+// Lazy-loaded workspaces (downloaded on demand or warmed via idle/hover prefetch)
+const LedgerWorkspace = lazy(loadLedgerWorkspace);
+const InvoicesWorkspace = lazy(loadInvoicesWorkspace);
+const InventoryWorkspace = lazy(loadInventoryWorkspace);
+const AssetsWorkspace = lazy(loadAssetsWorkspace);
+const PartiesWorkspace = lazy(loadPartiesWorkspace);
+const ReportsWorkspace = lazy(loadReportsWorkspace);
+const ExtraModulesWorkspace = lazy(loadExtraModulesWorkspace);
+const OperationsWorkspaces = lazy(loadOperationsWorkspaces);
+const EnterpriseSuiteWorkspace = lazy(loadEnterpriseSuiteWorkspace);
+
+// Lazy-loaded heavy modals & overlays
+const AiAssistantModal = lazy(loadAiAssistantModal);
+const EncryptedBackupModal = lazy(loadEncryptedBackupModal);
+const QuickCashflowModal = lazy(loadQuickCashflowModal);
+const FreshStoreWizardModal = lazy(loadFreshStoreWizardModal);
+const SettingsModal = lazy(loadSettingsModal);
+const PrintPreviewModal = lazy(loadPrintPreviewModal);
+const SendToCustomerModal = lazy(loadSendToCustomerModal);
 const AccountDrawer = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.AccountDrawer }))
+  loadGlobalModals().then((m) => ({ default: m.AccountDrawer }))
 );
 const AuditLogModal = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.AuditLogModal }))
+  loadGlobalModals().then((m) => ({ default: m.AuditLogModal }))
 );
 const BankReconcileModal = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.BankReconcileModal }))
+  loadGlobalModals().then((m) => ({ default: m.BankReconcileModal }))
 );
 const CalculatorModal = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.CalculatorModal }))
+  loadGlobalModals().then((m) => ({ default: m.CalculatorModal }))
 );
 const NewJournalModal = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.NewJournalModal }))
+  loadGlobalModals().then((m) => ({ default: m.NewJournalModal }))
 );
 const PinVerifyModal = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.PinVerifyModal }))
+  loadGlobalModals().then((m) => ({ default: m.PinVerifyModal }))
 );
 const QuickSearchModal = lazy(() =>
-  import('./components/GlobalModals').then((m) => ({ default: m.QuickSearchModal }))
+  loadGlobalModals().then((m) => ({ default: m.QuickSearchModal }))
 );
 const AccountingActionPaletteModal = lazy(() =>
-  import('./components/ParityOverlays').then((m) => ({ default: m.AccountingActionPaletteModal }))
+  loadParityOverlays().then((m) => ({ default: m.AccountingActionPaletteModal }))
 );
 const OfflineQueueMonitorDrawer = lazy(() =>
-  import('./components/ParityOverlays').then((m) => ({ default: m.OfflineQueueMonitorDrawer }))
+  loadParityOverlays().then((m) => ({ default: m.OfflineQueueMonitorDrawer }))
 );
 const OfflineSmartGuideDrawer = lazy(() =>
-  import('./components/ParityOverlays').then((m) => ({ default: m.OfflineSmartGuideDrawer }))
+  loadParityOverlays().then((m) => ({ default: m.OfflineSmartGuideDrawer }))
 );
 const SyncConflictResolutionModal = lazy(() =>
-  import('./components/ParityOverlays').then((m) => ({ default: m.SyncConflictResolutionModal }))
+  loadParityOverlays().then((m) => ({ default: m.SyncConflictResolutionModal }))
 );
 const MobileQuickEntryModal = lazy(() =>
-  import('./components/UtilityModals').then((m) => ({ default: m.MobileQuickEntryModal }))
+  loadUtilityModals().then((m) => ({ default: m.MobileQuickEntryModal }))
 );
 const OnboardingTourModal = lazy(() =>
-  import('./components/UtilityModals').then((m) => ({ default: m.OnboardingTourModal }))
+  loadUtilityModals().then((m) => ({ default: m.OnboardingTourModal }))
 );
 const ShortcutHelpModal = lazy(() =>
-  import('./components/UtilityModals').then((m) => ({ default: m.ShortcutHelpModal }))
+  loadUtilityModals().then((m) => ({ default: m.ShortcutHelpModal }))
 );
 const SystemHealthModal = lazy(() =>
-  import('./components/UtilityModals').then((m) => ({ default: m.SystemHealthModal }))
+  loadUtilityModals().then((m) => ({ default: m.SystemHealthModal }))
 );
 const TimeMachineModal = lazy(() =>
-  import('./components/UtilityModals').then((m) => ({ default: m.TimeMachineModal }))
+  loadUtilityModals().then((m) => ({ default: m.TimeMachineModal }))
 );
-const CloudConflictModal = lazy(() =>
-  import('./components/CloudConflictModal').then((m) => ({ default: m.CloudConflictModal }))
-);
-const CustomizationStudioDrawer = lazy(() =>
-  import('./components/CustomizationStudioDrawer').then((m) => ({
-    default: m.CustomizationStudioDrawer,
-  }))
-);
-const LiveRatesTickerRibbon = lazy(() =>
-  import('./components/LiveRatesTickerRibbon').then((m) => ({
-    default: m.LiveRatesTickerRibbon,
-  }))
-);
+const CloudConflictModal = lazy(loadCloudConflictModal);
+const CustomizationStudioDrawer = lazy(loadCustomizationStudioDrawer);
+const LiveRatesTickerRibbon = lazy(loadLiveRatesTickerRibbon);
 import {
   formatMoney,
   generateNextInvoiceNumber,
@@ -164,6 +162,8 @@ import {
   computeFiscalYearClosing,
   executeBomProductionRun,
   executeInvoiceVoidAtomically,
+  normalizeAndValidateSayadiId,
+  normalizeFiscalYearCode,
   prepareInvoiceStatusSettlement,
   reconcileInventoryValuesFromFifo,
   upgradeLegacySingleLineJournals,
@@ -172,7 +172,7 @@ import {
   buildDepositChequeJournal,
   isDateInLockedPeriod,
 } from '../core/services/holooCorporateEngine';
-import { validateJournalForPosting } from '../core/domain/accountingPrimitives';
+import { isValidShamsiDate, validateJournalForPosting } from '../core/domain/accountingPrimitives';
 import {
   generateNextDocNumber,
   type UndoPayload,
@@ -197,10 +197,12 @@ import {
   applyCustomUiTokens,
   applyMotionLevelAttribute,
   DEFAULT_PRIMARY_NAV_ORDER,
+  getViewportDeviceScope,
   loadUiLayoutPrefs,
   moveItemInList,
   resetUiLayoutPrefs,
   resolveAutoDayNightMode,
+  resolveScopedUiOption,
   saveUiLayoutPrefs,
   UI_LAYOUT_CHANGED_EVENT,
   type OverviewCardKey,
@@ -243,6 +245,7 @@ export default function AuthenticatedAppShell({
   const {
     accounts,
     actionPaletteOpen,
+    activeCompanyId,
     activeTab,
     aiAssistantOpen,
     aiModels,
@@ -259,6 +262,7 @@ export default function AuthenticatedAppShell({
     calculatorOpen,
     cheques,
     compactHeaderNav,
+    companies,
     company,
     conflictItemTarget,
     costCenters,
@@ -287,6 +291,7 @@ export default function AuthenticatedAppShell({
     handleRunShortcutAction,
     handleSelectTab,
     handleSelectiveReset,
+    handleSwitchOrCreateCompany,
     handleSwitchOperator,
     handleUpdateJournal,
     highContrast,
@@ -400,7 +405,6 @@ export default function AuthenticatedAppShell({
     setVoiceLaunchRequest,
     setVoucherTemplates,
     setWarehouseSlips,
-    setZenTableMode,
     settingsInitialTab,
     settingsModalOpen,
     shortcutHelpOpen,
@@ -418,13 +422,13 @@ export default function AuthenticatedAppShell({
     toggleFullWidthMode,
     toggleNavLayoutMode,
     togglePinModule,
+    reorderPinnedModules,
     toggleSidebarPinned,
     userPrefs,
     voiceLaunchRequest,
     voucherTemplates,
     warehouseSlips,
     workspaceMode,
-    zenTableMode,
   } = useAccountingApp({
     activeDeviceId: authenticatedDeviceId,
     hydrationReport,
@@ -457,9 +461,10 @@ export default function AuthenticatedAppShell({
   const [spotlightTourOpen, setSpotlightTourOpen] = useState(false);
   const [autoDayNight, setAutoDayNight] = useState<boolean>(() => loadUiLayoutPrefs().autoDayNight);
   const [showRatesTicker, setShowRatesTicker] = useState<boolean>(() => loadUiLayoutPrefs().showRatesTicker);
-  const [showFloatingDock, setShowFloatingDock] = useState<boolean>(
-    () => loadUiLayoutPrefs().showFloatingActionDock !== false
-  );
+  const [showFloatingDock, setShowFloatingDock] = useState<boolean>(() => {
+    const prefs = loadUiLayoutPrefs();
+    return resolveScopedUiOption(prefs, getViewportDeviceScope(), 'showFloatingActionDock') !== false;
+  });
   const [motionLevel, setMotionLevel] = useState<'full' | 'subtle' | 'off'>(
     () => loadUiLayoutPrefs().motionLevel
   );
@@ -493,23 +498,39 @@ export default function AuthenticatedAppShell({
     }
   }, [activeTab]);
 
+  // Silent idle background preloading of AI assistant + secondary workspaces once reveal settles
   useEffect(() => {
-    const prefs = loadUiLayoutPrefs();
-    applyMotionLevelAttribute(prefs.motionLevel);
-    applyAtmosphereAttribute(prefs.ambientAtmosphere);
-    applyCustomUiTokens(prefs);
-    const onLayoutChange = () => {
+    if (revealing) return;
+    return schedulePostLoginPrefetch();
+  }, [revealing]);
+
+  useEffect(() => {
+    const syncScopedShellPrefs = () => {
       const latest = loadUiLayoutPrefs();
+      const scope = getViewportDeviceScope();
       applyMotionLevelAttribute(latest.motionLevel);
-      applyAtmosphereAttribute(latest.ambientAtmosphere);
+      applyAtmosphereAttribute(resolveScopedUiOption(latest, scope, 'ambientAtmosphere'));
       applyCustomUiTokens(latest);
       setMotionLevel(latest.motionLevel);
       setAutoDayNight(latest.autoDayNight);
       setShowRatesTicker(latest.showRatesTicker);
-      setShowFloatingDock(latest.showFloatingActionDock !== false);
+      setShowFloatingDock(resolveScopedUiOption(latest, scope, 'showFloatingActionDock') !== false);
     };
-    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChange);
-    return () => window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, onLayoutChange);
+    syncScopedShellPrefs();
+    let lastScope = getViewportDeviceScope();
+    const onResize = () => {
+      const nextScope = getViewportDeviceScope();
+      if (nextScope !== lastScope) {
+        lastScope = nextScope;
+        syncScopedShellPrefs();
+      }
+    };
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, syncScopedShellPrefs);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, syncScopedShellPrefs);
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
   useEffect(() => {
@@ -678,10 +699,6 @@ export default function AuthenticatedAppShell({
           setUserPrefs((prev) => ({ ...prev, tableDensity: cmd.density }));
           applied.push(cmd.label);
           break;
-        case 'set_zen_mode':
-          setZenTableMode(cmd.enabled);
-          applied.push(cmd.label);
-          break;
         case 'set_currency_unit':
           setUserPrefs((prev) => ({ ...prev, currencyUnit: cmd.unit }));
           applied.push(cmd.label);
@@ -692,13 +709,6 @@ export default function AuthenticatedAppShell({
           break;
         case 'set_voice_output':
           setUserPrefs((prev) => ({ ...prev, aiVoiceOutput: cmd.enabled }));
-          applied.push(cmd.label);
-          break;
-        case 'set_executive_mode':
-          saveStored('bh_overview_exec_mode', cmd.enabled);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('bh-overview-prefs-changed'));
-          }
           applied.push(cmd.label);
           break;
         case 'set_motion_level': {
@@ -876,19 +886,21 @@ export default function AuthenticatedAppShell({
             const subtotal = Math.round(draft.quantity * draft.unitPriceIrr);
             const vatAmount = Math.round(subtotal * 0.1);
             const grandTotal = subtotal + vatAmount;
-            const invNum = generateNextInvoiceNumber('INV-1404-', invoices.length + 1);
+            const fyCode = normalizeFiscalYearCode(company.fiscalYear);
+            const activePrefix = invoiceSettings.invoicePrefix || `INV-${fyCode}-`;
+            const invNum = generateNextInvoiceNumber(activePrefix, invoices.length + 1);
             issueInvoiceWithAccounting(
               {
                 id: `inv-ai-${Date.now()}`,
                 invoiceNumber: invNum,
-                moadianTaxId: `A14040928${Math.floor(1000 + Math.random() * 8999)}`,
+                moadianTaxId: `A${fyCode}0928${Math.floor(1000 + Math.random() * 8999)}`,
                 moadianType: 'type1',
                 moadianPattern: '1_sale',
                 invoiceType: 'sale',
                 partyName: draft.partyName,
                 warehouse: 'انبار مرکزی FIFO',
                 date: getTodayShamsi(),
-                dueDate: '۱۴۰۴/۱۰/۳۰',
+                dueDate: `${toPersianDigits(fyCode)}/12/29`,
                 subtotal,
                 discountAmount: 0,
                 vatAmount,
@@ -954,6 +966,112 @@ export default function AuthenticatedAppShell({
           applied.push(cmd.label);
           break;
         }
+        case 'create_crm_lead': {
+          const prevLeads = loadCrmLeads();
+          const newLead = {
+            id: `lead-ai-${Date.now()}`,
+            code: `LD-${101 + prevLeads.length}`,
+            name: cmd.leadName.trim(),
+            company: cmd.leadCompany?.trim() || '',
+            phone: cmd.leadPhone?.trim() || '',
+            email: '',
+            city: cmd.leadCity?.trim() || 'تهران',
+            source: 'سایر' as const,
+            stage: 'new' as const,
+            estimatedValueIrr: Math.max(0, Math.round(cmd.estimatedValueIrr || 0)),
+            probabilityPct: 25,
+            owner: userPrefs.displayName || 'دستیار هوشمند',
+            nextFollowupDate: getTodayShamsi(),
+            notes: 'ثبت‌شده مستقیم از طریق دستیار هوشمند',
+            createdAt: getTodayShamsi(),
+          };
+          saveCrmLeads([newLead, ...prevLeads]);
+          appendAudit('ثبت سرنخ CRM با دستیار هوشمند', 'CRM و اشخاص', `${newLead.code} - ${newLead.name}`);
+          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
+          applied.push(cmd.label);
+          break;
+        }
+        case 'create_support_ticket': {
+          const prevTickets = loadSupportTickets();
+          const newTicket = {
+            id: `tkt-ai-${Date.now()}`,
+            ticketNumber: `TK-${1001 + prevTickets.length}`,
+            partyName: cmd.ticketPartyName.trim() || 'مشتری عمومی',
+            warrantyCovered: cmd.ticketType === 'گارانتی',
+            type: cmd.ticketType ?? ('فنی' as const),
+            priority: cmd.ticketPriority ?? ('عادی' as const),
+            status: 'باز' as const,
+            subject: cmd.ticketSubject.trim(),
+            description: 'ثبت‌شده مستقیم از طریق دستیار هوشمند',
+            owner: userPrefs.displayName || 'پشتیبانی',
+            notes: [],
+            createdAt: getTodayShamsi(),
+          };
+          saveSupportTickets([newTicket, ...prevTickets]);
+          appendAudit('ثبت تیکت پشتیبانی با دستیار هوشمند', 'خدمات پس از فروش', `${newTicket.ticketNumber} - ${newTicket.subject}`);
+          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
+          applied.push(cmd.label);
+          break;
+        }
+        case 'create_reorder_pr': {
+          const state = loadProcurementState();
+          const runout = computeInventoryRunoutForecast(inventory, invoices).filter(
+            (r) => r.riskLevel === 'بحرانی' || r.riskLevel === 'هشدار'
+          );
+          if (runout.length === 0) {
+            showToast('همه کالاها در سطح موجودی ایمن هستند و نیازی به درخواست خرید نیست.');
+            break;
+          }
+          const prNumber = `PR-AI-${toPersianDigits(100 + state.requisitions.length + 1)}`;
+          const newPr = {
+            id: `pr-ai-${Date.now()}`,
+            prNumber,
+            date: getTodayShamsi(),
+            neededDate: getTodayShamsi(),
+            department: 'دستیار هوشمند و BI',
+            notes: 'ایجادشده خودکار از روی تحلیل سرعت مصرف و نقطه سفارش',
+            status: 'باز' as const,
+            items: runout.map((r) => ({
+              sku: r.sku,
+              productName: r.name,
+              qty: Math.max(1, r.suggestedReorderQty),
+              unit: r.unit,
+            })),
+          };
+          saveProcurementState({ ...state, requisitions: [newPr, ...state.requisitions] });
+          appendAudit('ایجاد درخواست خرید PR با دستیار هوشمند', 'خرید و تدارکات', `${prNumber} (${newPr.items.length} قلم)`);
+          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
+          applied.push(`${prNumber} با ${toPersianDigits(newPr.items.length)} کالا ثبت شد`);
+          break;
+        }
+        case 'add_custom_field': {
+          const schema = loadCustomSchemaState();
+          const key = sanitizeFieldKey(cmd.fieldLabel);
+          if (schema.fields.some((f) => f.entity === cmd.fieldEntity && f.key === key)) {
+            showToast(`فیلد «${cmd.fieldLabel}» قبلاً در این بخش تعریف شده است.`);
+            break;
+          }
+          const field = {
+            id: `cf-ai-${Date.now()}`,
+            entity: cmd.fieldEntity,
+            key,
+            label: cmd.fieldLabel.trim(),
+            type: cmd.fieldType ?? ('text' as const),
+            required: false,
+          };
+          saveCustomSchemaState({ ...schema, fields: [field, ...schema.fields] });
+          appendAudit('افزودن فیلد سفارشی با دستیار هوشمند', 'تنظیمات No-Code', `${cmd.fieldEntity}: ${field.label}`);
+          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
+          applied.push(cmd.label);
+          break;
+        }
+        case 'open_settings_tab': {
+          setAiAssistantOpen(false);
+          setSettingsInitialTab(cmd.settingsTab);
+          setSettingsModalOpen(true);
+          applied.push(cmd.label);
+          break;
+        }
       }
     }
     if (applied.length > 0) {
@@ -967,6 +1085,7 @@ export default function AuthenticatedAppShell({
     <MotionConfig reducedMotion={motionLevel === 'off' ? 'always' : 'user'}>
     <div
       dir="rtl"
+      data-nav-layout={navLayoutMode}
       className={`relative min-h-screen w-full overflow-x-clip flex flex-col justify-between bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface ${
         revealing ? 'bh-app-wake' : ''
       } ${userPrefs.privacyBlur ? 'privacy-blur-active' : ''} ${
@@ -974,13 +1093,56 @@ export default function AuthenticatedAppShell({
       } ${userPrefs.renderQuality === 'max_performance' ? 'render-performance' : ''}`}
     >
       <BackgroundScene />
+      <GlassTooltipOverlay />
 
-      {!zenTableMode ? (
-        <HeaderBar
+      <div
+        className={`relative flex-1 w-full ${
+          navLayoutMode === 'rail'
+            ? `${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-content-max-w,1600px)]'} mx-auto lg:flex lg:items-start lg:gap-3 lg:px-[var(--bh-page-px,16px)]`
+            : 'flex flex-col'
+        }`}
+      >
+        {navLayoutMode === 'rail' && (
+          <DesktopSidebar
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            onOpenSettings={() => {
+              setSettingsInitialTab('profile');
+              setSettingsModalOpen(true);
+            }}
+            role={role}
+            showAllModules={Boolean(userPrefs.showAllModules)}
+            onToggleShowAllModules={() => {
+              const nextShowAll = !Boolean(userPrefs.showAllModules);
+              setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
+              if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+                setActiveTab('overview');
+              }
+            }}
+            pinned={sidebarPinned}
+            onTogglePinned={toggleSidebarPinned}
+            onSwitchToTopbar={toggleNavLayoutMode}
+            pinnedModules={pinnedModules}
+            onTogglePinModule={togglePinModule}
+            onReorderPinnedModules={reorderPinnedModules}
+            badges={sidebarBadges}
+            onQuickNewInvoice={() => handleRunShortcutAction('new_sale')}
+            onQuickNewJournal={() => handleRunShortcutAction('new_journal')}
+            onQuickReconcile={() => setReconcileOpen(true)}
+            onQuickCashflow={() => openQuickCashflow('receipt_from_party')}
+            companyName={company.companyName}
+            fiscalYear={company.fiscalYear}
+            cloudSyncStatus={cloudConflicts.length > 0 ? 'conflict' : cloudAutoSync.status}
+            isOnline={isOnline}
+          />
+        )}
+        <div className="flex-1 min-w-0 flex flex-col">
+      <HeaderBar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
           themeMode={themeMode}
           onCycleThemeMode={handleCycleThemeMode}
+          onChangeThemeMode={setThemeMode}
           role={role}
           onChangeRole={requestChangeRole}
           operatorName={userPrefs.displayName}
@@ -1034,7 +1196,9 @@ export default function AuthenticatedAppShell({
           onOpenActionPalette={() => setActionPaletteOpen(true)}
           onOpenOfflineGuide={() => setOfflineGuideOpen(true)}
           onOpenOfflineQueue={() => setOfflineQueueOpen(true)}
-          onToggleZenMode={() => setZenTableMode((v) => !v)}
+          companies={companies}
+          activeCompanyId={activeCompanyId}
+          onSwitchOrCreateCompany={handleSwitchOrCreateCompany}
           onOpenSettings={() => {
             setSettingsInitialTab('profile');
             setSettingsModalOpen(true);
@@ -1076,82 +1240,53 @@ export default function AuthenticatedAppShell({
             }
           }}
         />
-      ) : (
-        <motion.div
-          initial={motionLevel !== 'off' ? { opacity: 0, y: -12, scale: 0.96 } : false}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={BH_SPRING}
-          className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print"
-        >
-          <Icon name="fullscreen" className="w-[16px] h-[16px]" />
-          <span>حالت تمرکز روی داده‌ها فعال است</span>
-          <motion.button
-            type="button"
-            whileHover={motionLevel !== 'off' ? { scale: 1.04 } : undefined}
-            whileTap={motionLevel !== 'off' ? { scale: 0.95 } : undefined}
-            transition={BH_TRANSITION_FAST}
-            onClick={() => setZenTableMode(false)}
-            className="px-2.5 py-0.5 rounded-full bg-light-primary text-white text-[11px] font-bold cursor-pointer"
-          >
-            خروج از حالت تمرکز (Alt+F)
-          </motion.button>
-        </motion.div>
-      )}
-
-      <div className={`relative flex-1 w-full ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} mx-auto ${!zenTableMode && navLayoutMode === 'rail' ? 'lg:flex lg:items-start lg:gap-3 lg:px-4' : ''}`}>
-        {!zenTableMode && navLayoutMode === 'rail' && (
-          <DesktopSidebar
-            activeTab={activeTab}
-            onSelectTab={handleSelectTab}
-            onOpenSettings={() => {
-              setSettingsInitialTab('profile');
-              setSettingsModalOpen(true);
-            }}
-            role={role}
-            showAllModules={Boolean(userPrefs.showAllModules)}
-            onToggleShowAllModules={() => {
-              const nextShowAll = !Boolean(userPrefs.showAllModules);
-              setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
-              if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
-                setActiveTab('overview');
-              }
-            }}
-            pinned={sidebarPinned}
-            onTogglePinned={toggleSidebarPinned}
-            onSwitchToTopbar={toggleNavLayoutMode}
-            pinnedModules={pinnedModules}
-            onTogglePinModule={togglePinModule}
-            badges={sidebarBadges}
-            onQuickNewInvoice={() => handleRunShortcutAction('new_sale')}
-            onQuickNewJournal={() => handleRunShortcutAction('new_journal')}
-            onQuickReconcile={() => setReconcileOpen(true)}
-            onQuickCashflow={() => openQuickCashflow('receipt_from_party')}
-          />
-        )}
       <main
         style={{
-          paddingInline: !zenTableMode && navLayoutMode === 'rail' ? undefined : 'var(--bh-page-px, 16px)',
+          paddingInline: navLayoutMode === 'rail' ? undefined : 'var(--bh-page-px, 16px)',
           paddingTop: '2px',
           paddingBottom:
             'calc(var(--bh-dock-height, 54px) + var(--bh-dock-bottom-gap, 10px) + 2.5rem + env(safe-area-inset-bottom, 0px))',
         }}
-        className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : ''} md:pb-24 ${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-content-max-w,1600px)]'} w-full mx-auto min-w-0 no-print`}
+        className={`relative flex-1 md:pb-24 ${navLayoutMode === 'rail' ? 'px-[var(--bh-page-px,16px)] lg:px-0' : ''} ${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-content-max-w,1600px)]'} w-full mx-auto min-w-0 no-print`}
       >
         {/* Optional Live Currency & Gold Rate Ticker Ribbon */}
-        {!zenTableMode && showRatesTicker && (
+        {showRatesTicker && (
           <Suspense fallback={null}>
             <LiveRatesTickerRibbon onNotify={showToast} />
           </Suspense>
         )}
         {/* Persistent Multi-Tab Workspace Bar with Pinning */}
-        {!zenTableMode && (
-          <div className="mb-2">
-            <WorkspaceTabsBar
-              activeTab={activeTab}
-              onSelectTab={handleSelectTab}
-            />
-          </div>
-        )}
+        <div className="mb-2">
+          <WorkspaceTabsBar
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            onAnalyzeCurrentPage={(tab) => {
+              const tabPrompts: Partial<Record<string, string>> = {
+                overview: 'گزارش جامع وضعیت مالی امروز و دلیل تغییرات سود و نقدینگی را بده',
+                invoices: 'تحلیل صفحه فاکتورها: مطالبات باز، معوقه‌ها و فرصت‌های وصول را بررسی کن',
+                inventory: 'تحلیل صفحه انبار: کالاهای کم‌موجود، راکد و پیشنهاد تخفیف یا شارژ بده',
+                ledger: 'تحلیل صفحه دفتر روزنامه: اسناد نامتوازن، پیش‌نویس‌ها و الگوهای تکراری را بررسی کن',
+                parties: 'تحلیل صفحه طرف‌حساب‌ها: مشتری‌های پرریسک و بدهکاران اصلی را معرفی کن',
+                assets: 'تحلیل صفحه چک‌ها و دارایی‌ها: چک‌های نزدیک سررسید و ریسک برگشتی را بررسی کن',
+                reports: 'ترازنامه و سود و زیان را به زبان ساده فارسی در ۵ جمله توضیح بده',
+              };
+              const validCtx = (
+                ['overview', 'invoices', 'inventory', 'reports', 'ledger', 'parties', 'assets'].includes(tab)
+                  ? tab
+                  : 'overview'
+              ) as 'overview' | 'invoices' | 'inventory' | 'reports' | 'ledger' | 'parties' | 'assets';
+              setVoiceLaunchRequest({
+                tab: 'chat',
+                context: validCtx,
+                autoListen: false,
+                nonce: Date.now(),
+                initialPrompt: tabPrompts[tab] || 'وضعیت این بخش را تحلیل کن',
+                autoSend: true,
+              });
+              setAiAssistantOpen(true);
+            }}
+          />
+        </div>
         <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={activeTab}
@@ -1160,13 +1295,13 @@ export default function AuthenticatedAppShell({
               ? { opacity: 0, y: viewTransitionOffsetY, x: viewTransitionOffsetX }
               : false
           }
-          animate={{ opacity: 1, y: 0, x: 0 }}
+          animate={{ opacity: 1, y: 0, x: 0, transitionEnd: { transform: 'none' } }}
           exit={motionLevel !== 'off' ? { opacity: 0, y: -4 } : undefined}
           transition={{
             duration: motionLevel === 'subtle' ? 0.12 : 0.18,
             ease: [0.22, 1, 0.36, 1],
           }}
-          style={{ gap: 'var(--bh-section-gap, 14px)' }}
+          style={{ gap: 'var(--bh-section-gap, 12px)' }}
           className="flex flex-col min-w-0"
         >
         {activeTab === 'overview' && (
@@ -1181,6 +1316,12 @@ export default function AuthenticatedAppShell({
             inventory={inventory}
             assets={assets}
             parties={parties}
+            currencies={currencies}
+            movements={movements}
+            auditLogs={auditLogs}
+            operatorName={userPrefs.displayName}
+            fiscalYear={company.fiscalYear}
+            companyName={company.companyName}
             accountMapping={company.autoAccountMapping}
             accounts={accounts}
             onNavigateTab={handleSelectTab}
@@ -1199,6 +1340,7 @@ export default function AuthenticatedAppShell({
               openQuickCashflow(kind);
             }}
             onOpenQuickSearch={() => setQuickSearchOpen(true)}
+            onOpenEncryptedBackup={() => setEncryptedBackupModalOpen(true)}
             onOpenFreshStoreWizard={() => setFreshStoreWizardOpen(true)}
             onActivateDemoMode={handleActivateDemoMode}
           />
@@ -1208,15 +1350,50 @@ export default function AuthenticatedAppShell({
         {activeTab === 'ledger' && (
           <LedgerWorkspace
             journals={journals}
+            invoices={invoices}
+            parties={parties}
+            cheques={cheques}
+            operatorName={userPrefs.displayName}
+            fiscalYear={company.fiscalYear}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             templates={voucherTemplates}
+            onNotify={(msg) => showToast(msg)}
+            onUpdateInvoiceStatus={(id, status) => {
+              if (!assertCanMutate('issue_invoice')) return;
+              const target = invoices.find((inv) => inv.id === id);
+              if (!target) return;
+              if (target.status === 'ابطال‌شده') {
+                showToast(`فاکتور ${target.invoiceNumber} ابطال شده است.`);
+                return;
+              }
+              if (
+                target.invoiceType !== 'proforma' &&
+                isDateInLockedPeriod(target.date, company.lockedPeriodUntilShamsi)
+              ) {
+                showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است.`);
+                return;
+              }
+              setInvoices((prev) =>
+                prev.map((inv) => (inv.id === id ? { ...inv, status } : inv))
+              );
+              appendAudit(
+                'تصمیم کارتابل تایید فاکتور',
+                'فاکتورها',
+                `وضعیت فاکتور ${target.invoiceNumber} از کارتابل تایید به «${status}» تغییر یافت.`,
+                { entityRef: target.invoiceNumber }
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`وضعیت فاکتور ${target.invoiceNumber} به «${status}» تغییر کرد.`);
+            }}
             onAddTemplate={(tpl) => {
+              if (!assertCanMutate('create_voucher')) return;
               setVoucherTemplates((prev) => [tpl, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`الگوی سند «${tpl.label}» ذخیره شد.`);
             }}
             onDeleteTemplate={(id) => {
+              if (!assertCanMutate('create_voucher')) return;
               setVoucherTemplates((prev) => prev.filter((t) => t.id !== id));
               showToast('الگوی سند حذف شد.');
             }}
@@ -1261,6 +1438,7 @@ export default function AuthenticatedAppShell({
               setNewJournalModalOpen(true);
             }}
             onEditJournal={(entry) => {
+              if (!assertCanMutate('edit_voucher')) return;
               if (entry.status === 'قطعی') {
                 playAudioCue('warning', audioEnabled);
                 showToast(
@@ -1279,8 +1457,7 @@ export default function AuthenticatedAppShell({
             }
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onBulkImportJournals={(entries) => {
-              if (!userPrefs.permissions.canCreateVoucher) {
-                showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.');
+              if (!assertCanMutate('create_voucher')) {
                 return;
               }
               const validEntries: JournalEntry[] = [];
@@ -1329,6 +1506,7 @@ export default function AuthenticatedAppShell({
             invoices={invoices}
             inventory={inventory}
             parties={parties}
+            cheques={cheques}
             costCenters={costCenters}
             currencies={currencies}
             company={company}
@@ -1356,7 +1534,8 @@ export default function AuthenticatedAppShell({
             }
             onNotify={showToast}
             onAddInvoice={(inv, initialSettlement) => {
-              issueInvoiceWithAccounting(inv, undefined, initialSettlement);
+              const issued = issueInvoiceWithAccounting(inv, undefined, initialSettlement);
+              if (!issued) return;
               setActionReceipt({
                 id: `rcpt-${Date.now()}`,
                 title: `فاکتور ${inv.invoiceNumber} ثبت شد`,
@@ -1371,6 +1550,16 @@ export default function AuthenticatedAppShell({
               if (!assertCanMutate('issue_invoice')) return;
               const target = invoices.find((inv) => inv.id === id);
               if (!target) return;
+              if (target.status === 'ابطال‌شده') {
+                playAudioCue('warning', audioEnabled);
+                showToast(`فاکتور ${target.invoiceNumber} قبلاً ابطال شده و امکان تغییر وضعیت آن وجود ندارد.`);
+                return;
+              }
+              if (target.invoiceType === 'proforma' && status === 'تسویه شده') {
+                playAudioCue('warning', audioEnabled);
+                showToast('پیش‌فاکتور قابل تسویه مستقیم نیست؛ ابتدا آن را به فاکتور فروش تبدیل کنید.');
+                return;
+              }
               if (
                 target.invoiceType !== 'proforma' &&
                 isDateInLockedPeriod(target.date, company.lockedPeriodUntilShamsi)
@@ -1401,7 +1590,7 @@ export default function AuthenticatedAppShell({
                 return { cashIrr: 0, bankIrr: amountIrr, chequeIrr: 0 };
               };
 
-              if (status === 'ابطال‌شده' && target.status !== 'ابطال‌شده') {
+              if (status === 'ابطال‌شده') {
                 const docNum = generateNextDocNumber(journals);
                 try {
                   const voidRes = executeInvoiceVoidAtomically({
@@ -1544,6 +1733,14 @@ export default function AuthenticatedAppShell({
               const settledMap = new Map<string, InvoiceRecord>();
 
               for (const inv of targets) {
+                if (inv.status === 'ابطال‌شده') {
+                  skippedLocked += 1;
+                  continue;
+                }
+                if (inv.invoiceType === 'proforma' && status === 'تسویه شده') {
+                  skippedLocked += 1;
+                  continue;
+                }
                 if (
                   inv.invoiceType !== 'proforma' &&
                   isDateInLockedPeriod(inv.date, company.lockedPeriodUntilShamsi)
@@ -1552,7 +1749,7 @@ export default function AuthenticatedAppShell({
                   continue;
                 }
                 const docNum = generateNextDocNumber(journals, seqOffset);
-                if (status === 'ابطال‌شده' && inv.status !== 'ابطال‌شده') {
+                if (status === 'ابطال‌شده') {
                   try {
                     const voidRes = executeInvoiceVoidAtomically({
                       invoice: inv,
@@ -1659,6 +1856,27 @@ export default function AuthenticatedAppShell({
               if (!assertCanMutate('manage_treasury')) return;
               const target = invoices.find((inv) => inv.id === id);
               if (!target) return;
+              if (target.status === 'ابطال‌شده') {
+                playAudioCue('warning', audioEnabled);
+                showToast(`فاکتور ${target.invoiceNumber} ابطال‌شده است و قابل تسویه نیست.`);
+                return;
+              }
+              if (target.invoiceType === 'proforma') {
+                playAudioCue('warning', audioEnabled);
+                showToast('پیش‌فاکتور قابل تسویه نیست؛ ابتدا آن را به فاکتور فروش تبدیل کنید.');
+                return;
+              }
+              if (target.status === 'تسویه شده' || target.creditAmount <= 0) {
+                playAudioCue('warning', audioEnabled);
+                showToast(`فاکتور ${target.invoiceNumber} مانده باز قابل تسویه ندارد.`);
+                return;
+              }
+              const totalPaidNow = cashIrr + bankIrr + chequeIrr;
+              if (!Number.isFinite(totalPaidNow) || totalPaidNow <= 0) {
+                playAudioCue('warning', audioEnabled);
+                showToast('حداقل یکی از مبالغ نقد، کارتخوان یا چک باید بزرگ‌تر از صفر باشد.');
+                return;
+              }
               const settleDate = getTodayShamsi();
               if (isDateInLockedPeriod(settleDate, company.lockedPeriodUntilShamsi)) {
                 playAudioCue('warning', audioEnabled);
@@ -1666,7 +1884,6 @@ export default function AuthenticatedAppShell({
                 return;
               }
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
-              const totalPaidNow = cashIrr + bankIrr + chequeIrr;
               let prepared: ReturnType<typeof prepareInvoiceStatusSettlement>;
               try {
                 prepared = prepareInvoiceStatusSettlement({
@@ -1719,6 +1936,12 @@ export default function AuthenticatedAppShell({
               showToast(`تسویه ترکیبی و سند خزانه برای ${settledNum} ثبت شد.`, undoSnap);
             }}
             onConvertProformaToSale={(inv) => {
+              if (!assertCanMutate('issue_invoice')) return;
+              if (inv.invoiceType !== 'proforma' || inv.status === 'ابطال‌شده') {
+                playAudioCue('warning', audioEnabled);
+                showToast('فقط پیش‌فاکتور فعال قابل تبدیل به فاکتور فروش رسمی است.');
+                return;
+              }
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
@@ -1738,6 +1961,18 @@ export default function AuthenticatedAppShell({
               );
             }}
             onCreateCorrectiveInvoice={(inv) => {
+              if (!assertCanMutate('issue_invoice')) return;
+              if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') {
+                playAudioCue('warning', audioEnabled);
+                showToast('صدور فاکتور اصلاحی برای پیش‌فاکتور یا فاکتور ابطال‌شده مجاز نیست.');
+                return;
+              }
+              const todayStr = getTodayShamsi();
+              if (isDateInLockedPeriod(todayStr, company.lockedPeriodUntilShamsi)) {
+                playAudioCue('warning', audioEnabled);
+                showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان صدور فاکتور اصلاحی وجود ندارد.`);
+                return;
+              }
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
@@ -1748,7 +1983,7 @@ export default function AuthenticatedAppShell({
                 invoiceNumber: nextNum,
                 isCorrective: true,
                 referenceTaxId: inv.invoiceNumber,
-                date: getTodayShamsi(),
+                date: todayStr,
                 status: 'پیش‌نویس',
                 notes: `فاکتور اصلاحی عطف به ${inv.invoiceNumber}`,
               };
@@ -1778,6 +2013,8 @@ export default function AuthenticatedAppShell({
             items={inventory}
             movements={movements}
             fifoLayers={fifoLayers}
+            fiscalYear={company.fiscalYear}
+            lockedPeriodUntilShamsi={company.lockedPeriodUntilShamsi}
             currencyUnit={userPrefs.currencyUnit}
             costingMethod={company.inventoryCostingMethod ?? 'fifo'}
             permissions={userPrefs.permissions}
@@ -1866,6 +2103,7 @@ export default function AuthenticatedAppShell({
               );
             }}
             onUpsertItem={(item) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setInventory((prev) => {
                 const exists = prev.some((x) => x.id === item.id);
                 return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
@@ -1878,6 +2116,7 @@ export default function AuthenticatedAppShell({
               openVoiceAssistant('inventory', { tab: 'chat', autoListen: true })
             }
             onBulkImportItems={(incomingItems) => {
+              if (!assertCanMutate('edit_inventory')) return;
               let addedCount = 0;
               let updatedCount = 0;
               setInventory((prev) => {
@@ -1917,6 +2156,7 @@ export default function AuthenticatedAppShell({
               );
             }}
             onBulkAdjustPrices={(pctDelta, category) => {
+              if (!assertCanMutate('edit_inventory')) return;
               const factor = 1 + pctDelta / 100;
               setInventory((prev) =>
                 prev.map((it) => {
@@ -1997,6 +2237,12 @@ export default function AuthenticatedAppShell({
             onUpdateChequeStatus={(id, status) => {
               if (!assertCanMutate('manage_treasury')) return;
               const target = cheques.find((c) => c.id === id);
+              if (!target || target.status === status) return;
+              if (target.status === 'پاس شده' || target.status === 'باطل شده' || target.status === 'خرج شده') {
+                playAudioCue('warning', audioEnabled);
+                showToast(`چک ${target.chequeNumber} در وضعیت نهایی «${target.status}» قرار دارد و تغییر وضعیت مجدد آن مجاز نیست.`);
+                return;
+              }
               const txDate = getTodayShamsi();
               if (isDateInLockedPeriod(txDate, company.lockedPeriodUntilShamsi)) {
                 playAudioCue('warning', audioEnabled);
@@ -2004,63 +2250,137 @@ export default function AuthenticatedAppShell({
                 return;
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
-              if (target && target.status !== status) {
-                const docNumber = generateNextDocNumber(journals);
-                try {
-                  const chkJournal =
-                    target.type === 'دریافتنی' && target.status === 'نزد صندوق' && status === 'در جریان'
-                      ? buildDepositChequeJournal({
-                          cheque: target,
-                          targetBankTitle: target.depositBankName || target.bank || 'بانک عامل',
-                          docNumber,
-                          date: txDate,
-                          accountMapping: company.autoAccountMapping,
-                          lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
-                        })
-                      : buildChequeLifecycleJournal({
-                          cheque: target,
-                          nextStatus: status,
-                          docNumber,
-                          effectiveDate: txDate,
-                          accountMapping: company.autoAccountMapping,
-                          lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
-                        });
-                  if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
-                } catch (err) {
-                  playAudioCue('warning', audioEnabled);
-                  showToast(err instanceof Error ? err.message : 'خطا در ثبت سند خزانه چک.');
-                  return;
+              let postedJournal = false;
+              const docNumber = generateNextDocNumber(journals);
+              try {
+                const chkJournal =
+                  target.type === 'دریافتنی' && target.status === 'نزد صندوق' && status === 'در جریان'
+                    ? buildDepositChequeJournal({
+                        cheque: target,
+                        targetBankTitle: target.depositBankName || target.bank || 'بانک عامل',
+                        docNumber,
+                        date: txDate,
+                        accountMapping: company.autoAccountMapping,
+                        lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                      })
+                    : buildChequeLifecycleJournal({
+                        cheque: target,
+                        nextStatus: status,
+                        docNumber,
+                        effectiveDate: txDate,
+                        accountMapping: company.autoAccountMapping,
+                        lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                      });
+                if (chkJournal) {
+                  setJournals((prev) => [chkJournal, ...prev]);
+                  postedJournal = true;
                 }
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'خطا در ثبت سند خزانه چک.');
+                return;
               }
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
               playAudioCue('click', audioEnabled);
-              showToast(`وضعیت چک به «${status}» تغییر یافت و سند خزانه ثبت شد.`, undoSnap);
+              showToast(
+                postedJournal
+                  ? `وضعیت چک به «${status}» تغییر یافت و سند خزانه ثبت شد.`
+                  : `وضعیت چک به «${status}» تغییر یافت.`,
+                postedJournal ? undoSnap : undefined
+              );
             }}
             onAddCheque={(chk) => {
-              setCheques((prev) => [chk, ...prev]);
-              appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
+              if (!assertCanMutate('manage_treasury')) return;
+              if (!isValidShamsiDate(chk.dueDate) || (chk.issueDate && !isValidShamsiDate(chk.issueDate))) {
+                playAudioCue('warning', audioEnabled);
+                showToast('تاریخ صدور یا سررسید چک از نظر تقویم شمسی معتبر نیست.');
+                return;
+              }
+              const effectiveDate = chk.issueDate || chk.dueDate;
+              if (isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
+                playAudioCue('warning', audioEnabled);
+                showToast(`ثبت چک در دوره مالی قفل‌شده (تا ${company.lockedPeriodUntilShamsi}) مجاز نیست.`);
+                return;
+              }
+              if (!Number.isFinite(chk.amount) || chk.amount <= 0) {
+                playAudioCue('warning', audioEnabled);
+                showToast('مبلغ چک باید بزرگ‌تر از صفر باشد.');
+                return;
+              }
+              let sayadiId: string | undefined;
+              try {
+                sayadiId = normalizeAndValidateSayadiId(chk.sayadiId);
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'شناسه صیادی ۱۶ رقمی معتبر نیست.');
+                return;
+              }
+              const normalizedCheque = { ...chk, sayadiId };
+              setCheques((prev) => [normalizedCheque, ...prev]);
+              appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${normalizedCheque.chequeNumber} - ${normalizedCheque.party}`);
               playAudioCue('success', audioEnabled);
-              showToast(`چک صیادی ${chk.chequeNumber} ثبت شد.`);
+              showToast(`چک صیادی ${normalizedCheque.chequeNumber} ثبت شد.`);
             }}
             onUpdateCheque={(chk) => {
-              setCheques((prev) => prev.map((c) => (c.id === chk.id ? chk : c)));
-              appendAudit('ویرایش مشخصات چک', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
+              if (!assertCanMutate('manage_treasury')) return;
+              const existing = cheques.find((c) => c.id === chk.id);
+              if (existing && (existing.status === 'پاس شده' || existing.status === 'باطل شده' || existing.status === 'خرج شده')) {
+                if (
+                  chk.status !== existing.status ||
+                  chk.amount !== existing.amount ||
+                  chk.dueDate !== existing.dueDate ||
+                  chk.type !== existing.type
+                ) {
+                  playAudioCue('warning', audioEnabled);
+                  showToast(`چک ${existing.chequeNumber} در وضعیت نهایی «${existing.status}» است و مبلغ، سررسید یا وضعیت آن قابل ویرایش نیست.`);
+                  return;
+                }
+              }
+              let sayadiId: string | undefined;
+              try {
+                sayadiId = normalizeAndValidateSayadiId(chk.sayadiId);
+              } catch (err) {
+                playAudioCue('warning', audioEnabled);
+                showToast(err instanceof Error ? err.message : 'شناسه صیادی ۱۶ رقمی معتبر نیست.');
+                return;
+              }
+              const normalizedCheque = { ...chk, sayadiId };
+              setCheques((prev) => prev.map((c) => (c.id === normalizedCheque.id ? normalizedCheque : c)));
+              appendAudit('ویرایش مشخصات چک', 'خزانه و چک‌ها', `${normalizedCheque.chequeNumber} - ${normalizedCheque.party}`);
               playAudioCue('success', audioEnabled);
-              showToast(`اطلاعات چک ${chk.chequeNumber} به‌روزرسانی شد.`);
+              showToast(`اطلاعات چک ${normalizedCheque.chequeNumber} به‌روزرسانی شد.`);
             }}
             onBatchAddCheques={(list) => {
-              setCheques((prev) => [...list, ...prev]);
-              appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
+              if (!assertCanMutate('manage_treasury')) return;
+              const validList = list.filter((c) => {
+                if (!isValidShamsiDate(c.dueDate) || !Number.isFinite(c.amount) || c.amount <= 0) return false;
+                if (isDateInLockedPeriod(c.issueDate || c.dueDate, company.lockedPeriodUntilShamsi)) return false;
+                return true;
+              });
+              if (validList.length === 0) {
+                playAudioCue('warning', audioEnabled);
+                showToast('هیچ چک معتبری (با تاریخ شمسی صحیح، مبلغ مثبت و خارج از دوره قفل) برای ثبت یافت نشد.');
+                return;
+              }
+              setCheques((prev) => [...validList, ...prev]);
+              const skippedCount = list.length - validList.length;
+              appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(validList.length)} فقره چک${skippedCount > 0 ? ` (${toPersianDigits(skippedCount)} مورد نامعتبر رد شد)` : ''}`);
               playAudioCue('success', audioEnabled);
-              showToast(`${toPersianDigits(list.length)} فقره چک به خزانه اضافه شد.`);
+              showToast(
+                skippedCount > 0
+                  ? `${toPersianDigits(validList.length)} فقره چک اضافه شد (${toPersianDigits(skippedCount)} مورد با تاریخ/مبلغ نامعتبر یا در دوره قفل نادیده گرفته شد).`
+                  : `${toPersianDigits(validList.length)} فقره چک به خزانه اضافه شد.`
+              );
             }}
             onAddBankTx={(tx) => {
+              if (!assertCanMutate('manage_treasury')) return;
               setBankTxs((prev) => [tx, ...prev]);
               appendAudit('ثبت گردش بانکی', 'خزانه', `${tx.bankName} - ${tx.description}`);
               playAudioCue('success', audioEnabled);
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
               try {
@@ -2084,6 +2404,7 @@ export default function AuthenticatedAppShell({
               }
             }}
             onRunMonthlyDepreciation={() => {
+              if (!assertCanMutate('finalize_voucher')) return;
               let depResult: ReturnType<typeof buildDepreciationJournal>;
               try {
                 depResult = buildDepreciationJournal({
@@ -2117,6 +2438,7 @@ export default function AuthenticatedAppShell({
               );
             }}
             onUpdateCurrencyRate={(code: ForeignCurrencyCode, newRate: number) => {
+              if (!assertCanMutate('manage_currencies')) return;
               setCurrencies((prev) =>
                 prev.map((c) =>
                   c.code === code ? { ...c, rateToIrr: newRate, updatedAt: getTodayShamsi() } : c
@@ -2139,6 +2461,17 @@ export default function AuthenticatedAppShell({
             nextDocNumber={generateNextDocNumber(journals)}
             onPostRevaluationJournal={(entry) => {
               if (!assertCanMutate('manage_treasury')) return;
+              const validation = validateJournalForPosting({
+                entry,
+                accounts,
+                lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                requirePartyDimensions: Boolean(company.requirePartyDimensions),
+              });
+              if (!validation.valid) {
+                playAudioCue('warning', audioEnabled);
+                showToast(validation.errors[0]);
+                return;
+              }
               setJournals((prev) => [entry, ...prev]);
               appendAudit(
                 'سند تسعیر ارز پایان دوره (استاندارد ۱۶)',
@@ -2149,6 +2482,7 @@ export default function AuthenticatedAppShell({
               showToast(`سند تسعیر ارز پایان دوره ${entry.docNumber} با تراز کامل در دفتر کل ثبت شد.`);
             }}
             onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
+              if (!assertCanMutate('finalize_voucher')) return;
               const target = assets.find((a) => a.id === assetId);
               if (!target || target.status === 'خارج از رده') return;
               const docNumber = generateNextDocNumber(journals);
@@ -2189,6 +2523,7 @@ export default function AuthenticatedAppShell({
               );
             }}
             onBulkImportAssets={(incomingAssets) => {
+              if (!assertCanMutate('create_voucher')) return;
               let added = 0;
               let updated = 0;
               setAssets((prev) => {
@@ -2221,23 +2556,28 @@ export default function AuthenticatedAppShell({
             parties={parties}
             invoices={invoices}
             journals={journals}
+            cheques={cheques}
             currencyUnit={userPrefs.currencyUnit}
             companyName={company.companyName}
             accountMapping={company.autoAccountMapping}
+            currentRole={role}
             onNotify={showToast}
             onAddParty={(party) => {
+              if (!assertCanMutate('manage_parties')) return;
               setParties((prev) => [party, ...prev]);
               appendAudit('تعریف طرف‌حساب جدید', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`طرف‌حساب «${party.name}» ثبت شد.`);
             }}
             onUpdateParty={(party) => {
+              if (!assertCanMutate('manage_parties')) return;
               setParties((prev) => prev.map((p) => (p.id === party.id ? party : p)));
               appendAudit('ویرایش طرف‌حساب', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`اطلاعات «${party.name}» به‌روزرسانی شد.`);
             }}
             onBulkImportParties={(list) => {
+              if (!assertCanMutate('manage_parties')) return;
               let addedCount = 0;
               let updatedCount = 0;
               setParties((prev) => {
@@ -2278,6 +2618,7 @@ export default function AuthenticatedAppShell({
             }}
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
             onSettleBroker={(brokerName, amountIrr) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const docNumber = generateNextDocNumber(journals);
               let j: JournalEntry;
               try {
@@ -2321,6 +2662,7 @@ export default function AuthenticatedAppShell({
             fifoLayers={fifoLayers}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onSettleCommission={({ brokerName, amountIrr, ratePct }) => {
+              if (!assertCanMutate('manage_treasury')) return;
               let j: JournalEntry;
               try {
                 j = buildCommissionSettlementJournal({
@@ -2348,6 +2690,16 @@ export default function AuthenticatedAppShell({
             onOpenVoiceAssistant={() =>
               openVoiceAssistant('reports', { tab: 'chat', autoListen: true })
             }
+            onLockPeriodUntil={(dateShamsi) => {
+              if (!assertCanMutate('manage_settings')) return;
+              setCompany((prev) => ({ ...prev, lockedPeriodUntilShamsi: dateShamsi }));
+              appendAudit(
+                'قفل دوره مالی موقت',
+                'گزارش‌های مالی',
+                `ثبت و تغییر اسناد تا تاریخ ${dateShamsi} قفل گردید.`
+              );
+              playAudioCue('success', audioEnabled);
+            }}
             onNotify={showToast}
           />
         )}
@@ -2361,12 +2713,14 @@ export default function AuthenticatedAppShell({
             onNotify={showToast}
             accounts={accounts}
             onAddAccount={(node) => {
+              if (!assertCanMutate('manage_settings')) return;
               setAccounts((prev) => [...prev, node]);
               appendAudit('تعریف حساب جدید', 'کدینگ حساب‌ها', `${node.code} - ${node.title}`);
               playAudioCue('success', audioEnabled);
               showToast(`حساب «${node.title}» به کدینگ اضافه شد.`);
             }}
             onBulkImportAccounts={(nodes) => {
+              if (!assertCanMutate('manage_settings')) return;
               let added = 0;
               let updated = 0;
               setAccounts((prev) => {
@@ -2399,12 +2753,14 @@ export default function AuthenticatedAppShell({
             parties={parties}
             employees={employees}
             onAddEmployee={(emp) => {
+              if (!assertCanMutate('manage_settings')) return;
               setEmployees((prev) => [...prev, emp]);
               appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
               playAudioCue('success', audioEnabled);
               showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
             }}
             onBulkImportEmployees={(emps) => {
+              if (!assertCanMutate('manage_settings')) return;
               let added = 0;
               let updated = 0;
               setEmployees((prev) => {
@@ -2427,9 +2783,11 @@ export default function AuthenticatedAppShell({
             }}
             companyName={company.companyName}
             companyNationalId={company.nationalId}
+            fiscalYear={company.fiscalYear}
             payrollStatutoryYear={company.payrollStatutoryYear ?? 1404}
             payrollStatutoryOverrides={company.payrollStatutoryOverrides}
             onUpdatePayrollStatutory={({ year, overrides }) => {
+              if (!assertCanMutate('manage_settings')) return;
               setCompany((prev) => ({
                 ...prev,
                 payrollStatutoryYear: year,
@@ -2437,6 +2795,7 @@ export default function AuthenticatedAppShell({
               }));
             }}
             onPostPayrollRun={() => {
+              if (!assertCanMutate('finalize_voucher')) return;
               const activeYear = company.payrollStatutoryYear ?? 1404;
               const statutoryTable = resolvePayrollStatutoryTable(
                 activeYear,
@@ -2469,12 +2828,14 @@ export default function AuthenticatedAppShell({
             }}
             costCenters={costCenters}
             onAddCostCenter={(cc) => {
+              if (!assertCanMutate('manage_settings')) return;
               setCostCenters((prev) => [...prev, cc]);
               appendAudit('تعریف مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مرکز هزینه «${cc.name}» ثبت شد.`);
             }}
             onBulkImportCostCenters={(ccs) => {
+              if (!assertCanMutate('manage_settings')) return;
               let added = 0;
               let updated = 0;
               setCostCenters((prev) => {
@@ -2496,12 +2857,14 @@ export default function AuthenticatedAppShell({
               showToast(`${toPersianDigits(added)} مرکز هزینه جدید و ${toPersianDigits(updated)} به‌روزرسانی ثبت شد.`);
             }}
             onUpdateCostCenter={(cc) => {
+              if (!assertCanMutate('manage_settings')) return;
               setCostCenters((prev) => prev.map((item) => (item.id === cc.id ? cc : item)));
               appendAudit('ویرایش مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مرکز هزینه «${cc.name}» به‌روزرسانی شد.`);
             }}
             onDeleteCostCenter={(id) => {
+              if (!assertCanMutate('delete_records')) return;
               const target = costCenters.find((c) => c.id === id);
               setCostCenters((prev) => prev.filter((item) => item.id !== id));
               if (target) {
@@ -2513,12 +2876,14 @@ export default function AuthenticatedAppShell({
             importDossiers={importDossiers}
             defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
             onAddImportDossier={(dossier) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setImportDossiers((prev) => [dossier, ...prev]);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
               playAudioCue('success', audioEnabled);
               showToast(`پرونده وارداتی ${dossier.cotageNumber} ثبت شد.`);
             }}
             onBulkImportDossiers={(dossiers) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setImportDossiers((prev) => [...dossiers, ...prev]);
               appendAudit('ورود گروهی اکسل کوتاژها', 'بازرگانی', `${toPersianDigits(dossiers.length)} پرونده کوتاژ`);
               playAudioCue('success', audioEnabled);
@@ -2534,6 +2899,7 @@ export default function AuthenticatedAppShell({
               unit,
               qty,
             }) => {
+              if (!assertCanMutate('edit_inventory')) return;
               const target = importDossiers.find((d) => d.id === dossierId);
               if (!target || target.status === 'ترخیص شده') return;
               const undoSnap: UndoPayload = {
@@ -2596,16 +2962,19 @@ export default function AuthenticatedAppShell({
             }}
             subcontractJobs={subcontractJobs}
             onAddSubcontractJob={(job) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setSubcontractJobs((prev) => [job, ...prev]);
               appendAudit('ثبت سفارش برون‌سپاری کارمزدی', 'بازرگانی', `${job.orderNumber} — ${job.contractorName}`);
               playAudioCue('success', audioEnabled);
               showToast(`سفارش کارمزدی ${job.orderNumber} ثبت شد.`);
             }}
             onUpdateSubcontractStatus={(id, status) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setSubcontractJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status } : j)));
               showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
             }}
             onPostSubcontractFee={(id) => {
+              if (!assertCanMutate('create_voucher')) return;
               const target = subcontractJobs.find((j) => j.id === id);
               if (!target || target.journalDocNumber) return;
               const docNumber = generateNextDocNumber(journals);
@@ -2639,6 +3008,7 @@ export default function AuthenticatedAppShell({
             currencyUnit={userPrefs.currencyUnit}
             onRenumberJournals={handleRenumberJournals}
             onUpgradeSingleLineJournals={() => {
+              if (!assertCanMutate('finalize_voucher')) return;
               const undoSnap: UndoPayload = { label: 'دوطرفه کردن اسناد تک‌خطی', journals, invoices, cheques };
               const { nextJournals, upgradedCount } = upgradeLegacySingleLineJournals(journals);
               if (upgradedCount === 0) {
@@ -2655,6 +3025,7 @@ export default function AuthenticatedAppShell({
               showToast(`${toPersianDigits(upgradedCount)} سند تک‌خطی به سند دوطرفه متوازن ارتقا یافت.`, undoSnap);
             }}
             onSyncFifoValues={() => {
+              if (!assertCanMutate('edit_inventory')) return;
               const undoSnap: UndoPayload = {
                 label: 'همگام‌سازی ارزش FIFO',
                 journals,
@@ -2686,7 +3057,10 @@ export default function AuthenticatedAppShell({
         {activeTab === 'enterprise-suite' && (
           <EnterpriseSuiteWorkspace
             state={enterprisePlus}
-            onUpdate={setEnterprisePlus}
+            onUpdate={(next) => {
+              if (!assertCanMutate()) return;
+              setEnterprisePlus(next);
+            }}
             currencyUnit={userPrefs.currencyUnit}
             parties={parties}
             inventory={inventory}
@@ -2696,10 +3070,12 @@ export default function AuthenticatedAppShell({
             currencies={currencies}
             accountMapping={company.autoAccountMapping}
             lockedPeriodUntilShamsi={company.lockedPeriodUntilShamsi}
+            fiscalYear={company.fiscalYear}
             accounts={accounts}
             onNotify={showToast}
             getNextDocNumber={() => generateNextDocNumber(journals)}
             onPostJournal={(entry) => {
+              if (!assertCanMutate('create_voucher')) return;
               setJournals((prev) => [entry, ...prev]);
               recordOfflineMutationAndBroadcast(
                 'journals',
@@ -2712,6 +3088,7 @@ export default function AuthenticatedAppShell({
               playAudioCue('success', audioEnabled);
             }}
             onAdjustInventory={(deltas) => {
+              if (!assertCanMutate('edit_inventory')) return;
               if (deltas.length === 0) return;
               const costingMethod = company.inventoryCostingMethod ?? 'fifo';
               let workingInv = inventory.map((it) => ({ ...it }));
@@ -2750,6 +3127,7 @@ export default function AuthenticatedAppShell({
               appendAudit('تعدیل خودکار انبار', 'انبار FIFO', deltas.map((d) => `${d.sku}: ${d.deltaQty > 0 ? '+' : ''}${d.deltaQty}`).join(' · '));
             }}
             onUpdateAsset={(assetCode, patch) => {
+              if (!assertCanMutate('create_voucher')) return;
               setAssets((prev) =>
                 prev.map((a) => (a.code === assetCode ? { ...a, ...patch } : a))
               );
@@ -2802,10 +3180,6 @@ export default function AuthenticatedAppShell({
                 newInvoice,
                 `سفارش ${order.orderNumber} به فاکتور فروش ${nextNum} تبدیل و سند و کسر موجودی اعمال شد.`
               );
-              setInvoiceSettings((prev) => ({
-                ...prev,
-                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
-              }));
             }}
           />
         )}
@@ -2819,14 +3193,19 @@ export default function AuthenticatedAppShell({
             company={company}
             journals={journals}
             invoiceSettings={invoiceSettings}
-            onUpdateInvoiceSettings={setInvoiceSettings}
+            onUpdateInvoiceSettings={(next) => {
+              if (!assertCanMutate('manage_settings')) return;
+              setInvoiceSettings(next);
+            }}
             pettyCash={pettyCash}
             onAddPettyCash={(fund) => {
+              if (!assertCanMutate('manage_treasury')) return;
               setPettyCash((prev) => [fund, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`تنخواه «${fund.title}» ایجاد شد.`);
             }}
             onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const targetPc = pettyCash.find((pc) => pc.id === id);
               const undoSnap: UndoPayload = { label: 'عملیات تنخواه‌گردان', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
@@ -2863,16 +3242,19 @@ export default function AuthenticatedAppShell({
             }}
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={(rule) => {
+              if (!assertCanMutate('create_voucher')) return;
               setRecurringVouchers((prev) => [rule, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`سند تکرارشونده «${rule.title}» ذخیره شد.`);
             }}
-            onToggleRecurringActive={(id) =>
+            onToggleRecurringActive={(id) => {
+              if (!assertCanMutate('create_voucher')) return;
               setRecurringVouchers((prev) =>
                 prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
-              )
-            }
+              );
+            }}
             onExecuteRecurringVoucher={(rule) => {
+              if (!assertCanMutate('create_voucher')) return;
               const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
               let recJournal: JournalEntry;
@@ -2900,11 +3282,13 @@ export default function AuthenticatedAppShell({
             }}
             bankLoans={bankLoans}
             onAddBankLoan={(loan) => {
+              if (!assertCanMutate('manage_treasury')) return;
               setBankLoans((prev) => [loan, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
             }}
             onPayLoanInstallment={(id) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const targetLoan = bankLoans.find((l) => l.id === id);
               if (!targetLoan || targetLoan.paidInstallments >= targetLoan.totalInstallments) return;
               let loanJournal: JournalEntry;
@@ -2932,6 +3316,7 @@ export default function AuthenticatedAppShell({
               showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
             onCloseFiscalYear={(nextYear) => {
+              if (!assertCanMutate('manage_settings')) return;
               const prevYear = company.fiscalYear;
               let closing: ReturnType<typeof computeFiscalYearClosing>;
               try {
@@ -2966,17 +3351,20 @@ export default function AuthenticatedAppShell({
             }}
             dyeLots={dyeLots}
             onAddDyeLot={(lot) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setDyeLots((prev) => [lot, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`لات رنگرزی ${lot.lotCode} ثبت شد.`);
             }}
             onCycleDyeLotStatus={(id, status) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setDyeLots((prev) =>
                 prev.map((d) => (d.id === id ? { ...d, qualityStatus: status } : d))
               );
               showToast(`وضعیت QC لات رنگ به «${status}» تغییر یافت.`);
             }}
             onPostDyeLotRework={(id, reworkCostIrr) => {
+              if (!assertCanMutate('edit_inventory')) return;
               const targetLot = dyeLots.find((d) => d.id === id);
               if (!targetLot) return;
               const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, invoices, cheques };
@@ -3010,6 +3398,7 @@ export default function AuthenticatedAppShell({
             }}
             warehouseSlips={warehouseSlips}
             onAddWarehouseSlip={(slip) => {
+              if (!assertCanMutate('edit_inventory')) return;
               let fifoApplied = false;
               const undoSnap: UndoPayload = {
                 label: `صدور حواله ${slip.slipNumber}`,
@@ -3024,17 +3413,24 @@ export default function AuthenticatedAppShell({
                 const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
                 if (targetItem) {
                   const moveType = slip.slipType === 'برگه مرجوعی' ? 'ورود' : 'خروج';
-                  const res = applyManualInventoryMovementAndFifo({
-                    item: targetItem,
-                    type: moveType,
-                    qty: slip.linkedQty,
-                    unitCost: targetItem.fifoUnitCost,
-                    referenceDoc: slip.slipNumber,
-                    date: slip.date,
-                    fifoLayers,
-                    costingMethod: company.inventoryCostingMethod ?? 'fifo',
-                    lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
-                  });
+                  let res: ReturnType<typeof applyManualInventoryMovementAndFifo>;
+                  try {
+                    res = applyManualInventoryMovementAndFifo({
+                      item: targetItem,
+                      type: moveType,
+                      qty: slip.linkedQty,
+                      unitCost: targetItem.fifoUnitCost,
+                      referenceDoc: slip.slipNumber,
+                      date: slip.date,
+                      fifoLayers,
+                      costingMethod: company.inventoryCostingMethod ?? 'fifo',
+                      lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+                    });
+                  } catch (err) {
+                    playAudioCue('warning', audioEnabled);
+                    showToast(err instanceof Error ? err.message : 'ثبت حرکت انبار حواله مجاز نیست.');
+                    return;
+                  }
                   setInventory((prev) =>
                     prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
                   );
@@ -3057,23 +3453,26 @@ export default function AuthenticatedAppShell({
                 fifoApplied ? undoSnap : undefined
               );
             }}
-            onToggleSlipStatus={(id) =>
+            onToggleSlipStatus={(id) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setWarehouseSlips((prev) =>
                 prev.map((s) =>
                   s.id === id
                     ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                     : s
                 )
-              )
-            }
+              );
+            }}
             bomFormulas={bomFormulas}
             inventory={inventory}
             onAddBomFormula={(bom) => {
+              if (!assertCanMutate('edit_inventory')) return;
               setBomFormulas((prev) => [bom, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
             }}
             onExecuteBomProduction={({ formula, batches, targetWarehouse }) => {
+              if (!assertCanMutate('edit_inventory')) return;
               const undoSnap: UndoPayload = {
                 label: `تولید BOM ${formula.outputName}`,
                 journals,
@@ -3126,11 +3525,13 @@ export default function AuthenticatedAppShell({
             }}
             installments={installments}
             onAddInstallmentPlan={(plan) => {
+              if (!assertCanMutate('manage_treasury')) return;
               setInstallments((prev) => [plan, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
             }}
             onCollectInstallment={(id) => {
+              if (!assertCanMutate('manage_treasury')) return;
               const targetPlan = installments.find((ins) => ins.id === id);
               if (!targetPlan || targetPlan.paidCount >= targetPlan.installmentsCount) return;
               const undoSnap: UndoPayload = {
@@ -3180,10 +3581,12 @@ export default function AuthenticatedAppShell({
         </motion.div>
         </AnimatePresence>
       </main>
+        </div>
       </div>
 
       <FloatingBottomActions
         aiOpen={aiAssistantOpen}
+        hideDesktopAiFab={false}
         onOpenAi={() => setAiAssistantOpen((v) => !v)}
         onOpenNewInvoice={() => {
           if (!assertCanMutate('issue_invoice')) {
@@ -3235,6 +3638,11 @@ export default function AuthenticatedAppShell({
         parties={parties}
         currencies={currencies}
         currencyUnit={userPrefs.currencyUnit}
+        employees={employees}
+        assets={assets}
+        accounts={accounts}
+        company={company}
+        currentRole={role}
         models={aiModels}
         selectedModelId={selectedModelId}
         ensembleEnabled={Boolean(userPrefs.aiEnsembleEnabled)}
@@ -3274,9 +3682,52 @@ export default function AuthenticatedAppShell({
             `فاکتور ${inv.invoiceNumber} از طریق دستیار هوشمند ثبت و سند FIFO صادر شد.`
           );
         }}
+        onAddChequeFromAi={(chk) => {
+          if (!assertCanMutate('manage_treasury')) return;
+          if (!isValidShamsiDate(chk.dueDate)) {
+            playAudioCue('warning', audioEnabled);
+            showToast('تاریخ سررسید چک استخراج‌شده معتبر نیست؛ لطفاً تاریخ را اصلاح کنید.');
+            return;
+          }
+          if (!Number.isFinite(chk.amount) || chk.amount <= 0) {
+            playAudioCue('warning', audioEnabled);
+            showToast('مبلغ چک باید بزرگ‌تر از صفر باشد.');
+            return;
+          }
+          let sayadiId: string | undefined;
+          try {
+            sayadiId = normalizeAndValidateSayadiId(chk.sayadiId);
+          } catch (err) {
+            playAudioCue('warning', audioEnabled);
+            showToast(err instanceof Error ? err.message : 'شناسه صیادی ۱۶ رقمی معتبر نیست.');
+            return;
+          }
+          const normalizedCheque = { ...chk, sayadiId };
+          setCheques((prev) => [normalizedCheque, ...prev]);
+          appendAudit('ثبت چک از اسکنر هوشمند', 'خزانه و چک‌ها', `${normalizedCheque.chequeNumber} - ${normalizedCheque.party}`);
+          playAudioCue('success', audioEnabled);
+          showToast(`چک ${normalizedCheque.chequeNumber} از اسکنر هوشمند ثبت شد.`);
+        }}
+        onAddPartyFromAi={(party) => {
+          if (!assertCanMutate('manage_parties')) return;
+          setParties((prev) => [party, ...prev]);
+          appendAudit('تعریف طرف‌حساب از کارت ویزیت', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
+          playAudioCue('success', audioEnabled);
+          showToast(`طرف‌حساب «${party.name}» از کارت ویزیت ثبت شد.`);
+        }}
         onCreateJournalFromAi={(entry) => {
-          if (!userPrefs.permissions.canCreateVoucher) {
-            showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
+          if (!assertCanMutate('create_voucher')) {
+            return;
+          }
+          const validation = validateJournalForPosting({
+            entry,
+            accounts,
+            lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+            requirePartyDimensions: Boolean(company.requirePartyDimensions),
+          });
+          if (!validation.valid) {
+            playAudioCue('warning', audioEnabled);
+            showToast(validation.errors[0]);
             return;
           }
           const nextJ = [entry, ...journals];
@@ -3294,6 +3745,7 @@ export default function AuthenticatedAppShell({
         }}
         onExecuteAiCommand={handleExecuteAiCommands}
         onNotify={showToast}
+        fiscalYear={company.fiscalYear}
       />
       )}
       </AnimatePresence>
@@ -3338,13 +3790,13 @@ export default function AuthenticatedAppShell({
         accounts={accounts}
         parties={parties}
         nextSeq={journals.length + 1}
+        fiscalYear={company.fiscalYear}
         onClose={() => {
           setNewJournalModalOpen(false);
           setEditingJournal(null);
         }}
         onCreate={(entry) => {
-          if (!userPrefs.permissions.canCreateVoucher) {
-            showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
+          if (!assertCanMutate('create_voucher')) {
             return;
           }
           const validation = validateJournalForPosting({
@@ -3387,6 +3839,7 @@ export default function AuthenticatedAppShell({
         currencyUnit={userPrefs.currencyUnit}
         defaultBankAccountCode={company.autoAccountMapping?.bank || '10201'}
         onReconcile={(id, matchedDocNumber, autoAdjustmentKind, bankAccountCode) => {
+          if (!assertCanMutate('manage_treasury')) return;
           const tx = bankTxs.find((b) => b.id === id);
           if (!tx) return;
           const undoSnap: UndoPayload = { label: 'تطبیق تراکنش بانکی', journals, invoices, cheques };
@@ -3433,6 +3886,7 @@ export default function AuthenticatedAppShell({
           showToast(`تراکنش بانکی با مرجع ${resolvedRef} تطبیق داده شد.`);
         }}
         onBatchReconcile={(pairs) => {
+          if (!assertCanMutate('manage_treasury')) return;
           if (pairs.length === 0) return;
           const refById = new Map(pairs.map((p) => [p.id, p.matchedDocNumber]));
           setBankTxs((prev) =>
@@ -3451,6 +3905,7 @@ export default function AuthenticatedAppShell({
           showToast(`${toPersianDigits(pairs.length)} تراکنش بانکی با موفقیت تطبیق گروهی شد.`);
         }}
         onImportBankTxs={(txs) => {
+          if (!assertCanMutate('manage_treasury')) return;
           if (txs.length === 0) return;
           setBankTxs((prev) => [...txs, ...prev]);
           appendAudit(
@@ -3462,6 +3917,7 @@ export default function AuthenticatedAppShell({
           showToast(`${toPersianDigits(txs.length)} تراکنش بانکی از فایل وارد شد.`);
         }}
         onAddBankTx={(tx) => {
+          if (!assertCanMutate('manage_treasury')) return;
           setBankTxs((prev) => [tx, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
@@ -3585,6 +4041,7 @@ export default function AuthenticatedAppShell({
         key="mobile-quick-entry-modal"
         open={mobileQuickEntryOpen}
         currencyUnit={userPrefs.currencyUnit}
+        fiscalYear={company.fiscalYear}
         inventory={inventory}
         onQuickCreateInvoice={(inv) =>
           issueInvoiceWithAccounting(
@@ -3593,29 +4050,77 @@ export default function AuthenticatedAppShell({
           )
         }
         onQuickCreateJournal={(entry) => {
+          if (!assertCanMutate('create_voucher')) return;
+          const validation = validateJournalForPosting({
+            entry,
+            accounts,
+            lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+            requirePartyDimensions: Boolean(company.requirePartyDimensions),
+          });
+          if (!validation.valid) {
+            playAudioCue('warning', audioEnabled);
+            showToast(validation.errors[0]);
+            return;
+          }
           setJournals((prev) => [entry, ...prev]);
+          appendAudit('ثبت سند سریع', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           playAudioCue('success', audioEnabled);
           showToast(`سند سریع ${entry.docNumber} ثبت شد.`);
         }}
         onQuickCreateCheque={(chk) => {
-          setCheques((prev) => [chk, ...prev]);
+          if (!assertCanMutate('manage_treasury')) return;
+          const effectiveDate = chk.issueDate || chk.dueDate || getTodayShamsi();
+          if (!isValidShamsiDate(chk.dueDate)) {
+            playAudioCue('warning', audioEnabled);
+            showToast('تاریخ سررسید چک از نظر تقویم شمسی معتبر نیست.');
+            return;
+          }
+          if (isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
+            playAudioCue('warning', audioEnabled);
+            showToast(`ثبت چک در دوره مالی قفل‌شده (تا ${company.lockedPeriodUntilShamsi}) مجاز نیست.`);
+            return;
+          }
+          if (!Number.isFinite(chk.amount) || chk.amount <= 0) {
+            playAudioCue('warning', audioEnabled);
+            showToast('مبلغ چک باید بزرگ‌تر از صفر باشد.');
+            return;
+          }
+          let normalizedSayadi: string | undefined;
+          try {
+            normalizedSayadi = normalizeAndValidateSayadiId(chk.sayadiId);
+          } catch (err) {
+            playAudioCue('warning', audioEnabled);
+            showToast(err instanceof Error ? err.message : 'شناسه صیادی ۱۶ رقمی معتبر نیست.');
+            return;
+          }
+          const validatedCheque = { ...chk, sayadiId: normalizedSayadi };
+          setCheques((prev) => [validatedCheque, ...prev]);
+          appendAudit('ثبت چک سریع', 'خزانه و چک‌ها', `${validatedCheque.chequeNumber} - ${validatedCheque.party}`);
           playAudioCue('success', audioEnabled);
-          showToast(`چک ${chk.chequeNumber} ثبت شد.`);
+          showToast(`چک ${validatedCheque.chequeNumber} ثبت شد.`);
         }}
         onQuickCreateSlip={({ sku, qty, partyName, driverName }) => {
+          if (!assertCanMutate('edit_inventory')) return;
           const targetItem = inventory.find((it) => it.sku === sku);
-          const slipNum = `SLP-1404-${301 + warehouseSlips.length}`;
+          const slipNum = `SLP-${company.fiscalYear}-${301 + warehouseSlips.length}`;
           if (targetItem) {
-            const res = applyManualInventoryMovementAndFifo({
-              item: targetItem,
-              type: 'خروج',
-              qty,
-              unitCost: targetItem.fifoUnitCost,
-              referenceDoc: slipNum,
-              fifoLayers,
-              costingMethod: company.inventoryCostingMethod ?? 'fifo',
-              lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
-            });
+            let res: ReturnType<typeof applyManualInventoryMovementAndFifo>;
+            try {
+              res = applyManualInventoryMovementAndFifo({
+                item: targetItem,
+                type: 'خروج',
+                qty,
+                unitCost: targetItem.fifoUnitCost,
+                referenceDoc: slipNum,
+                fifoLayers,
+                costingMethod: company.inventoryCostingMethod ?? 'fifo',
+                lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+              });
+            } catch (err) {
+              playAudioCue('warning', audioEnabled);
+              showToast(err instanceof Error ? err.message : 'ثبت حواله خروج انجام نشد.');
+              return;
+            }
             setInventory((prev) =>
               prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
             );
@@ -3681,9 +4186,18 @@ export default function AuthenticatedAppShell({
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={(next) => {
+          if (!assertCanMutate('manage_settings')) return;
+          setCompany(next);
+        }}
+        companies={companies}
+        activeCompanyId={activeCompanyId}
+        onSwitchOrCreateCompany={handleSwitchOrCreateCompany}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={(next) => {
+          if (!assertCanMutate('manage_settings')) return;
+          setInvoiceSettings(next);
+        }}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
@@ -3699,9 +4213,16 @@ export default function AuthenticatedAppShell({
         inventory={inventory}
         accounts={accounts}
         onEmitOpeningJournal={(j) => {
-          if (isDateInLockedPeriod(j.date, company.lockedPeriodUntilShamsi)) {
+          if (!assertCanMutate('finalize_voucher')) return;
+          const validation = validateJournalForPosting({
+            entry: j,
+            accounts,
+            lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+            requirePartyDimensions: Boolean(company.requirePartyDimensions),
+          });
+          if (!validation.valid) {
             playAudioCue('warning', audioEnabled);
-            showToast(`ثبت سند افتتاحیه در دوره مالی قفل‌شده (تا ${company.lockedPeriodUntilShamsi}) مجاز نیست.`);
+            showToast(validation.errors[0]);
             return;
           }
           const docNumber = generateNextDocNumber(journals);
@@ -3742,6 +4263,7 @@ export default function AuthenticatedAppShell({
         currencyUnit={userPrefs.currencyUnit}
         onClose={() => setSendCustomerInvoice(null)}
         onMarkSent={(invoiceId, channelLabel) => {
+          if (!assertCanMutate('issue_invoice')) return;
           setInvoices((prev) =>
             prev.map((inv) =>
               inv.id === invoiceId
@@ -3783,6 +4305,7 @@ export default function AuthenticatedAppShell({
         open={quickCashflowOpen}
         initialKind={quickCashflowInitialKind}
         currencyUnit={userPrefs.currencyUnit}
+        fiscalYear={company.fiscalYear}
         parties={parties}
         invoices={invoices}
         onClose={() => setQuickCashflowOpen(false)}
@@ -3901,8 +4424,6 @@ export default function AuthenticatedAppShell({
             setThemeMode(preset.themeMode);
             setUserPrefs((prev) => ({ ...prev, tableDensity: preset.density }));
             if (navLayoutMode !== preset.navLayout) toggleNavLayoutMode();
-            saveStored('bh_overview_exec_mode', preset.execMode);
-            window.dispatchEvent(new CustomEvent('bh-overview-prefs-changed'));
             playAudioCue('settle', audioEnabled);
             showToast(`پروفایل کاری «${preset.label}» فعال شد.`);
           }}
@@ -3913,7 +4434,7 @@ export default function AuthenticatedAppShell({
       </AnimatePresence>
       </Suspense>
 
-      {!zenTableMode && showFloatingDock && (
+      {showFloatingDock && (
         <SmartFloatingDock
           onQuickInvoice={() => {
             handleSelectTab('invoices');

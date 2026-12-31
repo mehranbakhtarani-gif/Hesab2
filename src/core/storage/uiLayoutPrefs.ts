@@ -77,7 +77,6 @@ export const CARD_DENSITY_OPTIONS: Array<{ id: CardDensity; label: string }> = [
 ];
 
 export type BackgroundTexture = 'clean' | 'mesh' | 'dots' | 'diagonal';
-export type BgSceneMode = 'warehouse' | 'aurora-canvas' | 'studio-clean';
 export type CardDepthMode = 'flat' | 'soft' | 'deep';
 export type HeaderShadowMode = 'none' | 'soft' | 'strong';
 export type TickerSpeedMode = 'slow' | 'normal' | 'fast';
@@ -92,14 +91,8 @@ export const BACKGROUND_TEXTURE_OPTIONS: Array<{ id: BackgroundTexture; label: s
   { id: 'diagonal', label: 'هاشور مورب' },
 ];
 
-export const BG_SCENE_MODE_OPTIONS: Array<{ id: BgSceneMode; label: string; icon: string }> = [
-  { id: 'warehouse', label: 'صحنه انبار سه‌بعدی', icon: 'warehouse' },
-  { id: 'aurora-canvas', label: 'بوم شفق نوری', icon: 'auto_awesome' },
-  { id: 'studio-clean', label: 'استودیو یکدست', icon: 'contrast' },
-];
-
 export const CARD_DEPTH_OPTIONS: Array<{ id: CardDepthMode; label: string }> = [
-  { id: 'flat', label: 'تخت' },
+  { id: 'flat', label: 'بدون سایه' },
   { id: 'soft', label: 'ملایم' },
   { id: 'deep', label: 'عمیق' },
 ];
@@ -128,9 +121,9 @@ export const DOCK_ALIGN_OPTIONS: Array<{ id: DockAlignMode; label: string }> = [
 ];
 
 export const OVERVIEW_GRID_COLS_OPTIONS: Array<{ id: OverviewGridColsMode; label: string }> = [
-  { id: 'auto', label: 'هوشمند (استاندارد)' },
-  { id: '2col', label: '۲ ستون برابر' },
-  { id: '3col', label: '۳ ستون فشرده' },
+  { id: 'auto', label: 'هوشمند' },
+  { id: '2col', label: '۲ ستون' },
+  { id: '3col', label: '۳ ستون' },
 ];
 
 export const NAV_TAB_ICON_CHOICES: Array<{ id: string; label: string }> = [
@@ -169,11 +162,11 @@ export const AMBIENT_ATMOSPHERE_META: Array<{
   desc: string;
   swatch: string;
 }> = [
-  { id: 'default', label: 'استاندارد', desc: 'نورپردازی متعادل مطابق تم روز/شب/اورا', swatch: 'from-slate-200 to-slate-400' },
-  { id: 'paper', label: 'کاغذ گرم', desc: 'کرم کاغذی در روز و قهوه‌ای ملایم در شب', swatch: 'from-amber-100 via-orange-100 to-amber-200' },
-  { id: 'oled', label: 'کنتراست مطلق OLED', desc: 'مشکی عمیق در شب و فریم شفاف در روز', swatch: 'from-zinc-950 to-slate-800' },
-  { id: 'calm-aurora', label: 'شفق آرام', desc: 'هاله نورانی نیلی و زمردی در هر سه تم', swatch: 'from-indigo-500/75 via-sky-400/65 to-emerald-400/75' },
-  { id: 'ocean-mist', label: 'مه اقیانوسی', desc: 'طراوت فیروزه‌ای و آبی شفاف در هر سه تم', swatch: 'from-cyan-500/75 to-teal-500/75' },
+  { id: 'default', label: 'استاندارد اورا', desc: 'نورپردازی متعادل مطابق تم روز، شب و میدنایت', swatch: 'from-slate-200 to-slate-400' },
+  { id: 'paper', label: 'کاغذ گرم', desc: 'کرم گرم در روز و قهوه‌ای ملایم در شب', swatch: 'from-amber-100 via-orange-100 to-amber-200' },
+  { id: 'oled', label: 'کنتراست OLED', desc: 'مشکی مطلق در شب و فریم شفاف در روز', swatch: 'from-zinc-950 to-slate-800' },
+  { id: 'calm-aurora', label: 'شفق آرام', desc: 'هاله نورانی نیلی و زمردی در پس‌زمینه', swatch: 'from-indigo-500/75 via-sky-400/65 to-emerald-400/75' },
+  { id: 'ocean-mist', label: 'مه اقیانوسی', desc: 'طراوت فیروزه‌ای و آبی شفاف در کل بوم', swatch: 'from-cyan-500/75 to-teal-500/75' },
 ];
 
 export interface IranFxSitePreset {
@@ -239,7 +232,6 @@ export type HeaderActionId =
   | 'settings'
   | 'calculator'
   | 'ai_assistant'
-  | 'zen_mode'
   | 'quick_entry'
   | 'action_palette'
   | 'audio_toggle'
@@ -254,7 +246,7 @@ export const HEADER_ACTION_META: Array<{
   { id: 'quick_search', label: 'جستجوی سریع', icon: 'search', desc: 'جستجو و پرش فوری بین کل اسناد (Ctrl+K)' },
   { id: 'currency_toggle', label: 'ریال / تومان', icon: 'payments', desc: 'تغییر سریع واحد نمایش مبالغ در سامانه' },
   { id: 'privacy_blur', label: 'حریم مبالغ', icon: 'visibility', desc: 'مخفی‌سازی یا نمایش فوری مبالغ حساس' },
-  { id: 'theme_cycle', label: 'تغییر پوسته', icon: 'light_mode', desc: 'جابه‌جایی بین روز روشن، شب تیره و شیشه‌ای' },
+  { id: 'theme_cycle', label: 'تغییر پوسته', icon: 'light_mode', desc: 'جابه‌جایی بین روز روشن، شب و میدنایت' },
   { id: 'tools_menu', label: 'جعبه ابزار', icon: 'tune', desc: 'دسترسی یکجا به ماشین‌حساب، ممیزی و تنظیمات' },
   { id: 'customize_studio', label: 'استودیوی ظاهر', icon: 'dashboard_customize', desc: 'باز کردن استودیوی شخصی‌سازی زنده' },
   { id: 'notifications', label: 'مرکز اعلان‌ها', icon: 'notifications', desc: 'نمایش پیام‌ها و هشدارهای سررسید' },
@@ -262,7 +254,6 @@ export const HEADER_ACTION_META: Array<{
   { id: 'settings', label: 'تنظیمات سیستم', icon: 'settings', desc: 'تنظیمات شرکت، قالب فاکتور، نقش‌ها و پشتیبان' },
   { id: 'calculator', label: 'ماشین‌حساب', icon: 'calculate', desc: 'دکمه مستقیم باز کردن ماشین‌حساب مالی' },
   { id: 'ai_assistant', label: 'دستیار هوشمند', icon: 'auto_awesome', desc: 'دسترسی مستقیم به چت و فرمان صوتی هوش مصنوعی' },
-  { id: 'zen_mode', label: 'حالت تمرکز', icon: 'fullscreen', desc: 'مخفی‌سازی نوارها برای تمرکز کامل روی داده‌ها' },
   { id: 'quick_entry', label: 'ثبت سریع', icon: 'bolt', desc: 'پنجره ثبت فوری فاکتور یا سند در ۱ کلیک' },
   { id: 'action_palette', label: 'پالت دستورات', icon: 'terminal', desc: 'باز کردن فهرست سریع میانبرها و دستورات' },
   { id: 'audio_toggle', label: 'افکت صدا', icon: 'volume_up', desc: 'قطع و وصل سریع بازخورد صوتی عملیات' },
@@ -299,7 +290,9 @@ export type DeviceScopedNumericKey =
   | 'sectionGapPx'
   | 'pagePaddingPx'
   | 'contentMaxWidthPx'
-  | 'navItemGapPx';
+  | 'navItemGapPx'
+  | 'glassBlurPx'
+  | 'glassOpacityPct';
 
 export interface DeviceScopedUiOverrides {
   headerHeightPx?: number;
@@ -309,9 +302,17 @@ export interface DeviceScopedUiOverrides {
   headerSideInsetPx?: number;
   headerMaxWidthPx?: number;
   headerStyle?: HeaderStyle;
+  headerShadow?: HeaderShadowMode;
+  stickyHeader?: boolean;
+  showHeaderBrandTitle?: boolean;
+  showBrandSubtitle?: boolean;
+  showCompanyBadge?: boolean;
+  showHeaderNav?: boolean;
+  compactHeaderTabs?: boolean;
   navWidthPx?: number;
   navStyle?: NavStyle;
   navSize?: NavSize;
+  navIconSize?: NavIconSizeMode;
   navTabHeightPx?: number;
   navTabPaddingPx?: number;
   dockWidthPct?: number;
@@ -319,13 +320,24 @@ export interface DeviceScopedUiOverrides {
   dockRadiusPx?: number;
   dockBottomGapPx?: number;
   dockShowLabels?: DockShowLabelsMode;
+  dockAlign?: DockAlignMode;
+  showFloatingActionDock?: boolean;
   cardRadiusPx?: number;
   cardDensity?: CardDensity;
   cardStyle?: CardStyle;
+  cardDepthMode?: CardDepthMode;
   sectionGapPx?: number;
   pagePaddingPx?: number;
   contentMaxWidthPx?: number;
   navItemGapPx?: number;
+  glassBlurPx?: number;
+  glassOpacityPct?: number;
+  ambientAtmosphere?: AmbientAtmosphere;
+  backgroundTexture?: BackgroundTexture;
+  ambientOrbsEnabled?: boolean;
+  interactiveTiltEnabled?: boolean;
+  overviewGridCols?: OverviewGridColsMode;
+  tableGridLines?: boolean;
 }
 
 export interface UiLayoutPreferences {
@@ -375,9 +387,6 @@ export interface UiLayoutPreferences {
   glassBlurPx: number;
   glassOpacityPct: number;
   backgroundTexture: BackgroundTexture;
-  bgSceneMode: BgSceneMode;
-  bgOpacityPct: number;
-  bgBlurPx: number;
   ambientOrbsEnabled: boolean;
   cardDepthMode: CardDepthMode;
   interactiveTiltEnabled: boolean;
@@ -388,7 +397,6 @@ export interface UiLayoutPreferences {
   navIconSize: NavIconSizeMode;
   dockAlign: DockAlignMode;
   overviewGridCols: OverviewGridColsMode;
-  showQuickActionsBar: boolean;
   tableGridLines: boolean;
   deviceOverrides?: Partial<Record<DeviceTargetScope, DeviceScopedUiOverrides>>;
 }
@@ -400,7 +408,6 @@ export interface WorkspacePresetDef {
   icon: string;
   themeMode: 'light' | 'dark' | 'aura';
   density: 'comfortable' | 'compact';
-  execMode: boolean;
   navLayout: 'topbar' | 'rail';
   layout: Pick<
     UiLayoutPreferences,
@@ -412,11 +419,10 @@ export const WORKSPACE_PRESETS: WorkspacePresetDef[] = [
   {
     id: 'cfo',
     label: 'مدیر مالی',
-    desc: 'نمای خلاصه، نقدینگی در بالا، شفق آرام و جدول فشرده',
+    desc: 'نقدینگی در بالا، شفق آرام و جدول فشرده',
     icon: 'analytics',
     themeMode: 'dark',
     density: 'compact',
-    execMode: true,
     navLayout: 'rail',
     layout: {
       navOrder: ['overview', 'reports', 'ledger', 'assets', 'invoices', 'parties', 'inventory'],
@@ -433,7 +439,6 @@ export const WORKSPACE_PRESETS: WorkspacePresetDef[] = [
     icon: 'point_of_sale',
     themeMode: 'light',
     density: 'comfortable',
-    execMode: false,
     navLayout: 'topbar',
     layout: {
       navOrder: ['invoices', 'parties', 'inventory', 'overview', 'assets', 'ledger', 'reports'],
@@ -450,7 +455,6 @@ export const WORKSPACE_PRESETS: WorkspacePresetDef[] = [
     icon: 'inventory_2',
     themeMode: 'light',
     density: 'compact',
-    execMode: false,
     navLayout: 'rail',
     layout: {
       navOrder: ['inventory', 'invoices', 'parties', 'overview', 'assets', 'ledger', 'reports'],
@@ -467,7 +471,6 @@ export const WORKSPACE_PRESETS: WorkspacePresetDef[] = [
     icon: 'dashboard',
     themeMode: 'light',
     density: 'comfortable',
-    execMode: false,
     navLayout: 'topbar',
     layout: {
       navOrder: ['overview', 'invoices', 'inventory', 'ledger', 'assets', 'parties', 'reports'],
@@ -524,12 +527,12 @@ export const OVERVIEW_CARD_META: Array<{
   label: string;
   desc: string;
 }> = [
-  { key: 'riskAlerts', label: 'هشدارهای هوشمند ریسک', desc: 'چک‌های نزدیک سررسید، کمبود موجودی و مغایرت‌ها' },
-  { key: 'kpis', label: 'شاخص‌های کلیدی و نقدینگی', desc: 'اسناد روزنامه، تطبیق بانکی و نمودارهای کوچک' },
-  { key: 'ledgers', label: 'دفاتر کل و معین', desc: 'وضعیت سرفصل‌ها و دسترسی سریع به دفتر حساب' },
-  { key: 'hubMap', label: 'نقشه عملیاتی انبارها', desc: 'نمایش تعاملی موجودی و نقاط کلیدی سیستم' },
+  { key: 'riskAlerts', label: 'پایش هوشمند اورا', desc: 'هشدارهای ریسک، چک‌های نزدیک سررسید و کمبود موجودی' },
+  { key: 'kpis', label: 'شاخص‌های کلیدی (۴ کارت)', desc: 'تراز گردش، جریان نقدی، ارزش انبار و صف تایید' },
+  { key: 'ledgers', label: 'گزارش دفاتر کل و معین', desc: 'وضعیت سرفصل‌ها و دسترسی سریع به دفتر حساب' },
+  { key: 'hubMap', label: 'کارت‌های انبار مرکزی', desc: 'نمایش ۳ کارت متالیک موجودی کالا و آستانه سفارش FIFO' },
   { key: 'liquidity', label: 'خلاصه مالی و ماتریس کدینگ', desc: 'تراز آزمایشی، نقدینگی ۷ روزه و سرفصل‌ها' },
-  { key: 'calendar', label: 'تقویم جریان نقدی و چک‌ها', desc: 'نقشه حرارتی دریافت و پرداخت ماهانه' },
+  { key: 'calendar', label: 'تقویم گرمایی سررسیدها', desc: 'نقشه حرارتی دریافت و پرداخت جلالی' },
 ];
 
 export const DEFAULT_UI_LAYOUT_PREFS: UiLayoutPreferences = {
@@ -573,15 +576,12 @@ export const DEFAULT_UI_LAYOUT_PREFS: UiLayoutPreferences = {
   cardRadiusPx: 20,
   cardDensity: 'normal',
   cardStyle: 'glass',
-  sectionGapPx: 14,
+  sectionGapPx: 12,
   pagePaddingPx: 16,
   contentMaxWidthPx: 1600,
-  glassBlurPx: 4,
+  glassBlurPx: 2,
   glassOpacityPct: 18,
   backgroundTexture: 'clean',
-  bgSceneMode: 'warehouse',
-  bgOpacityPct: 100,
-  bgBlurPx: 0,
   ambientOrbsEnabled: true,
   cardDepthMode: 'soft',
   interactiveTiltEnabled: true,
@@ -592,7 +592,6 @@ export const DEFAULT_UI_LAYOUT_PREFS: UiLayoutPreferences = {
   navIconSize: 'md',
   dockAlign: 'center',
   overviewGridCols: 'auto',
-  showQuickActionsBar: true,
   tableGridLines: false,
   deviceOverrides: {},
 };
@@ -603,6 +602,13 @@ export function clampUiNumber(value: unknown, min: number, max: number, fallback
   return Math.round(Math.min(max, Math.max(min, n)));
 }
 
+export function getViewportDeviceScope(): DeviceTargetScope {
+  if (typeof window === 'undefined') return 'desktop';
+  if (window.innerWidth < 768) return 'mobile';
+  if (window.innerWidth < 1024) return 'tablet';
+  return 'desktop';
+}
+
 const VALID_HEADER_STYLES: ReadonlySet<HeaderStyle> = new Set(['glass', 'solid', 'floating', 'minimal']);
 const VALID_BRAND_SHAPES: ReadonlySet<BrandShape> = new Set(['circle', 'rounded', 'square', 'pill']);
 const VALID_NAV_STYLES: ReadonlySet<NavStyle> = new Set(['pills', 'underline', 'minimal', 'boxed']);
@@ -610,7 +616,13 @@ const VALID_NAV_SIZES: ReadonlySet<NavSize> = new Set(['sm', 'md', 'lg']);
 const VALID_CARD_DENSITIES: ReadonlySet<CardDensity> = new Set(['compact', 'normal', 'spacious']);
 const VALID_CARD_STYLES: ReadonlySet<CardStyle> = new Set(['glass', 'bordered', 'elevated', 'flat']);
 const VALID_BG_TEXTURES: ReadonlySet<BackgroundTexture> = new Set(['clean', 'mesh', 'dots', 'diagonal']);
-const VALID_BG_SCENES: ReadonlySet<BgSceneMode> = new Set(['warehouse', 'aurora-canvas', 'studio-clean']);
+const VALID_ATMOSPHERES: ReadonlySet<AmbientAtmosphere> = new Set([
+  'default',
+  'paper',
+  'oled',
+  'calm-aurora',
+  'ocean-mist',
+]);
 const VALID_CARD_DEPTHS: ReadonlySet<CardDepthMode> = new Set(['flat', 'soft', 'deep']);
 const VALID_HEADER_SHADOWS: ReadonlySet<HeaderShadowMode> = new Set(['none', 'soft', 'strong']);
 const VALID_TICKER_SPEEDS: ReadonlySet<TickerSpeedMode> = new Set(['slow', 'normal', 'fast']);
@@ -629,7 +641,8 @@ function sanitizeHeaderActions(raw: unknown): HeaderActionId[] {
   const filtered = Array.from(
     new Set(raw.filter((x): x is HeaderActionId => typeof x === 'string' && VALID_HEADER_ACTIONS.has(x as HeaderActionId)))
   );
-  return filtered.length > 0 ? filtered : ['tools_menu'];
+  if (filtered.length === 0) return ['tools_menu'];
+  return filtered;
 }
 
 const SCOPED_BOUNDS: Record<DeviceScopedNumericKey, [number, number]> = {
@@ -651,6 +664,8 @@ const SCOPED_BOUNDS: Record<DeviceScopedNumericKey, [number, number]> = {
   pagePaddingPx: [8, 32],
   contentMaxWidthPx: [1000, 1920],
   navItemGapPx: [2, 14],
+  glassBlurPx: [0, 24],
+  glassOpacityPct: [8, 95],
 };
 
 function sanitizeSingleScopeOverrides(raw: unknown): DeviceScopedUiOverrides | undefined {
@@ -671,6 +686,34 @@ function sanitizeSingleScopeOverrides(raw: unknown): DeviceScopedUiOverrides | u
     out.headerStyle = r.headerStyle as HeaderStyle;
     hasAny = true;
   }
+  if (typeof r.headerShadow === 'string' && VALID_HEADER_SHADOWS.has(r.headerShadow as HeaderShadowMode)) {
+    out.headerShadow = r.headerShadow as HeaderShadowMode;
+    hasAny = true;
+  }
+  if (typeof r.stickyHeader === 'boolean') {
+    out.stickyHeader = r.stickyHeader;
+    hasAny = true;
+  }
+  if (typeof r.showHeaderBrandTitle === 'boolean') {
+    out.showHeaderBrandTitle = r.showHeaderBrandTitle;
+    hasAny = true;
+  }
+  if (typeof r.showBrandSubtitle === 'boolean') {
+    out.showBrandSubtitle = r.showBrandSubtitle;
+    hasAny = true;
+  }
+  if (typeof r.showCompanyBadge === 'boolean') {
+    out.showCompanyBadge = r.showCompanyBadge;
+    hasAny = true;
+  }
+  if (typeof r.showHeaderNav === 'boolean') {
+    out.showHeaderNav = r.showHeaderNav;
+    hasAny = true;
+  }
+  if (typeof r.compactHeaderTabs === 'boolean') {
+    out.compactHeaderTabs = r.compactHeaderTabs;
+    hasAny = true;
+  }
   if (typeof r.navStyle === 'string' && VALID_NAV_STYLES.has(r.navStyle as NavStyle)) {
     out.navStyle = r.navStyle as NavStyle;
     hasAny = true;
@@ -679,8 +722,20 @@ function sanitizeSingleScopeOverrides(raw: unknown): DeviceScopedUiOverrides | u
     out.navSize = r.navSize as NavSize;
     hasAny = true;
   }
+  if (typeof r.navIconSize === 'string' && VALID_NAV_ICON_SIZES.has(r.navIconSize as NavIconSizeMode)) {
+    out.navIconSize = r.navIconSize as NavIconSizeMode;
+    hasAny = true;
+  }
   if (typeof r.dockShowLabels === 'string' && VALID_DOCK_LABELS.has(r.dockShowLabels as DockShowLabelsMode)) {
     out.dockShowLabels = r.dockShowLabels as DockShowLabelsMode;
+    hasAny = true;
+  }
+  if (typeof r.dockAlign === 'string' && VALID_DOCK_ALIGNS.has(r.dockAlign as DockAlignMode)) {
+    out.dockAlign = r.dockAlign as DockAlignMode;
+    hasAny = true;
+  }
+  if (typeof r.showFloatingActionDock === 'boolean') {
+    out.showFloatingActionDock = r.showFloatingActionDock;
     hasAny = true;
   }
   if (typeof r.cardDensity === 'string' && VALID_CARD_DENSITIES.has(r.cardDensity as CardDensity)) {
@@ -689,6 +744,37 @@ function sanitizeSingleScopeOverrides(raw: unknown): DeviceScopedUiOverrides | u
   }
   if (typeof r.cardStyle === 'string' && VALID_CARD_STYLES.has(r.cardStyle as CardStyle)) {
     out.cardStyle = r.cardStyle as CardStyle;
+    hasAny = true;
+  }
+  if (typeof r.cardDepthMode === 'string' && VALID_CARD_DEPTHS.has(r.cardDepthMode as CardDepthMode)) {
+    out.cardDepthMode = r.cardDepthMode as CardDepthMode;
+    hasAny = true;
+  }
+  if (typeof r.ambientAtmosphere === 'string' && VALID_ATMOSPHERES.has(r.ambientAtmosphere as AmbientAtmosphere)) {
+    out.ambientAtmosphere = r.ambientAtmosphere as AmbientAtmosphere;
+    hasAny = true;
+  }
+  if (typeof r.backgroundTexture === 'string' && VALID_BG_TEXTURES.has(r.backgroundTexture as BackgroundTexture)) {
+    out.backgroundTexture = r.backgroundTexture as BackgroundTexture;
+    hasAny = true;
+  }
+  if (typeof r.ambientOrbsEnabled === 'boolean') {
+    out.ambientOrbsEnabled = r.ambientOrbsEnabled;
+    hasAny = true;
+  }
+  if (typeof r.interactiveTiltEnabled === 'boolean') {
+    out.interactiveTiltEnabled = r.interactiveTiltEnabled;
+    hasAny = true;
+  }
+  if (
+    typeof r.overviewGridCols === 'string' &&
+    VALID_OVERVIEW_GRID_COLS.has(r.overviewGridCols as OverviewGridColsMode)
+  ) {
+    out.overviewGridCols = r.overviewGridCols as OverviewGridColsMode;
+    hasAny = true;
+  }
+  if (typeof r.tableGridLines === 'boolean') {
+    out.tableGridLines = r.tableGridLines;
     hasAny = true;
   }
   return hasAny ? out : undefined;
@@ -774,10 +860,7 @@ export function loadUiLayoutPrefs(): UiLayoutPreferences {
       parsed.motionLevel === 'subtle' || parsed.motionLevel === 'off' ? parsed.motionLevel : 'full';
 
     const ambientAtmosphere: AmbientAtmosphere =
-      parsed.ambientAtmosphere === 'paper' ||
-      parsed.ambientAtmosphere === 'oled' ||
-      parsed.ambientAtmosphere === 'calm-aurora' ||
-      parsed.ambientAtmosphere === 'ocean-mist'
+      parsed.ambientAtmosphere && VALID_ATMOSPHERES.has(parsed.ambientAtmosphere)
         ? parsed.ambientAtmosphere
         : 'default';
 
@@ -847,16 +930,12 @@ export function loadUiLayoutPrefs(): UiLayoutPreferences {
       cardRadiusPx: clampUiNumber(parsed.cardRadiusPx, 8, 32, 20),
       cardDensity,
       cardStyle,
-      sectionGapPx: clampUiNumber(parsed.sectionGapPx, 8, 28, 14),
+      sectionGapPx: clampUiNumber(parsed.sectionGapPx, 8, 28, 12),
       pagePaddingPx: clampUiNumber(parsed.pagePaddingPx, 8, 32, 16),
       contentMaxWidthPx: clampUiNumber(parsed.contentMaxWidthPx, 1000, 1920, 1600),
-      glassBlurPx: clampUiNumber(parsed.glassBlurPx, 0, 24, 4),
+      glassBlurPx: clampUiNumber(parsed.glassBlurPx, 0, 24, 2),
       glassOpacityPct: clampUiNumber(parsed.glassOpacityPct, 8, 95, 18),
       backgroundTexture,
-      bgSceneMode:
-        parsed.bgSceneMode && VALID_BG_SCENES.has(parsed.bgSceneMode) ? parsed.bgSceneMode : 'warehouse',
-      bgOpacityPct: clampUiNumber(parsed.bgOpacityPct, 15, 100, 100),
-      bgBlurPx: clampUiNumber(parsed.bgBlurPx, 0, 18, 0),
       ambientOrbsEnabled: parsed.ambientOrbsEnabled !== false,
       cardDepthMode:
         parsed.cardDepthMode && VALID_CARD_DEPTHS.has(parsed.cardDepthMode) ? parsed.cardDepthMode : 'soft',
@@ -875,7 +954,6 @@ export function loadUiLayoutPrefs(): UiLayoutPreferences {
         parsed.overviewGridCols && VALID_OVERVIEW_GRID_COLS.has(parsed.overviewGridCols)
           ? parsed.overviewGridCols
           : 'auto',
-      showQuickActionsBar: parsed.showQuickActionsBar !== false,
       tableGridLines: Boolean(parsed.tableGridLines),
       deviceOverrides: sanitizeDeviceOverrides(parsed.deviceOverrides),
     };
@@ -903,6 +981,11 @@ export function applyAtmosphereAttribute(atmosphere: AmbientAtmosphere): void {
   document.documentElement.setAttribute('data-atmosphere', atmosphere);
 }
 
+const SURFACE_SELECTORS =
+  '.glass-panel:not(.bh-viewport-popover), .glass-panel-strong:not(.bh-viewport-popover), .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock)';
+const DENSITY_SURFACE_SELECTORS =
+  '.glass-panel:not(.bh-viewport-popover):not(aside):not(.rounded-full), .glass-panel-strong:not(.bh-viewport-popover):not(aside):not(.rounded-full), .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside)';
+
 export function buildDeviceMediaCssBlock(
   scope: DeviceTargetScope,
   overrides: DeviceScopedUiOverrides,
@@ -927,8 +1010,10 @@ export function buildDeviceMediaCssBlock(
   if (typeof overrides.sectionGapPx === 'number') vars.push(`--bh-section-gap: ${overrides.sectionGapPx}px;`);
   if (typeof overrides.pagePaddingPx === 'number') vars.push(`--bh-page-px: ${overrides.pagePaddingPx}px;`);
   if (typeof overrides.navItemGapPx === 'number') vars.push(`--bh-nav-gap: ${overrides.navItemGapPx}px;`);
+  if (typeof overrides.glassBlurPx === 'number') vars.push(`--bh-glass-blur: ${overrides.glassBlurPx}px;`);
+  if (typeof overrides.glassOpacityPct === 'number') vars.push(`--bh-glass-opacity: ${overrides.glassOpacityPct}%;`);
 
-  // Resolve effective header geometry whenever headerStyle OR geometry overrides exist
+  // Header geometry & style
   const effStyle = overrides.headerStyle ?? basePrefs.headerStyle;
   const hasHeaderOverride =
     overrides.headerStyle !== undefined ||
@@ -962,6 +1047,9 @@ export function buildDeviceMediaCssBlock(
         `.bh-header-shell { max-width: min(${capW}px, calc(100% - ${effInset * 2}px)) !important; background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 88%, transparent) !important; backdrop-filter: blur(18px) saturate(150%) !important; -webkit-backdrop-filter: blur(18px) saturate(150%) !important; border: 1px solid rgba(15, 23, 42, 0.14) !important; box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.22) !important; }`
       );
       rules.push(
+        `.bh-header-shell[data-full-width="true"] { max-width: calc(100% - ${effInset * 2}px) !important; }`
+      );
+      rules.push(
         `html.dark .bh-header-shell, html.aura .bh-header-shell { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 90%, transparent) !important; border-color: rgba(226, 232, 240, 0.18) !important; box-shadow: 0 12px 30px -12px rgba(2, 6, 23, 0.62) !important; }`
       );
     } else if (overrides.headerStyle === 'solid') {
@@ -977,14 +1065,31 @@ export function buildDeviceMediaCssBlock(
       );
     } else if (overrides.headerStyle === 'glass') {
       rules.push(
-        `.bh-header-shell { max-width: none !important; background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 34%, transparent) !important; backdrop-filter: blur(12px) !important; -webkit-backdrop-filter: blur(12px) !important; border: none !important; border-bottom: 1px solid rgba(15, 23, 42, 0.12) !important; }`
+        `.bh-header-shell { max-width: none !important; background-color: color-mix(in srgb, var(--aura-nav-pill-bg) 56%, transparent) !important; backdrop-filter: blur(12px) saturate(132%) !important; -webkit-backdrop-filter: blur(12px) saturate(132%) !important; border: none !important; border-bottom: 1px solid rgba(15, 23, 42, 0.10) !important; }`
       );
       rules.push(
-        `html.dark .bh-header-shell, html.aura .bh-header-shell { background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) 38%, transparent) !important; border-bottom-color: rgba(226, 232, 240, 0.14) !important; }`
+        `html.dark .bh-header-shell, html.aura .bh-header-shell { border-bottom-color: rgba(226, 232, 240, 0.12) !important; }`
       );
     }
   }
 
+  if (overrides.stickyHeader === false) {
+    rules.push(`.bh-header-shell { position: static !important; }`);
+    rules.push(`.bh-desktop-sidebar-aside { top: 14px !important; max-height: calc(100vh - 28px) !important; }`);
+  } else if (overrides.stickyHeader === true) {
+    rules.push(`.bh-header-shell { position: sticky !important; }`);
+  }
+
+  if (overrides.headerShadow === 'none') {
+    rules.push(`.bh-header-shell { box-shadow: none !important; }`);
+  } else if (overrides.headerShadow === 'soft') {
+    rules.push(`.bh-header-shell.bh-header-scrolled { box-shadow: 0 8px 24px -16px rgba(15, 23, 42, 0.22) !important; }`);
+  } else if (overrides.headerShadow === 'strong') {
+    rules.push(`.bh-header-shell { box-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.28) !important; }`);
+    rules.push(`html.dark .bh-header-shell, html.aura .bh-header-shell { box-shadow: 0 16px 40px -14px rgba(2, 6, 23, 0.72) !important; }`);
+  }
+
+  // Bottom dock scoped label, align & icon controls
   if (overrides.dockShowLabels === 'always') {
     rules.push(`.bh-bottom-dock .bh-dock-label { max-width: 78px !important; opacity: 1 !important; }`);
   } else if (overrides.dockShowLabels === 'icons') {
@@ -994,45 +1099,140 @@ export function buildDeviceMediaCssBlock(
     rules.push(`.bh-bottom-dock [aria-selected="true"] .bh-dock-label { max-width: 78px !important; opacity: 1 !important; }`);
   }
 
+  if (overrides.dockAlign === 'spread') {
+    rules.push(`.bh-bottom-dock { width: min(calc(var(--bh-dock-width, 92) * 1vw), 760px) !important; }`);
+    rules.push(`.bh-bottom-dock > div { width: 100% !important; justify-content: space-between !important; }`);
+  } else if (overrides.dockAlign === 'center') {
+    rules.push(`.bh-bottom-dock { width: fit-content !important; }`);
+  }
+
+  // Card density scoped to ALL card surfaces (.glass-panel, .glass-panel-strong, .glass-bento)
   if (overrides.cardDensity === 'compact') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) { padding: 0.65rem !important; }`);
+    rules.push(`${DENSITY_SURFACE_SELECTORS} { padding: 0.65rem !important; }`);
   } else if (overrides.cardDensity === 'normal') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) { padding: 0.95rem !important; }`);
+    rules.push(`${DENSITY_SURFACE_SELECTORS} { padding: 0.95rem !important; }`);
   } else if (overrides.cardDensity === 'spacious') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock):not(aside) { padding: 1.35rem !important; }`);
+    rules.push(`${DENSITY_SURFACE_SELECTORS} { padding: 1.35rem !important; }`);
   }
 
+  // Card surface style scoped to ALL card surfaces (.glass-panel, .glass-panel-strong, .glass-bento)
+  const effectiveCardStyle = overrides.cardStyle ?? basePrefs.cardStyle;
   if (overrides.cardStyle === 'flat') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-low) 88%, transparent) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; box-shadow: none !important; }`);
-    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 86%, transparent) !important; }`);
+    rules.push(
+      `${SURFACE_SELECTORS} { background: color-mix(in srgb, #f1f5ff 88%, transparent) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; box-shadow: none !important; }`
+    );
+    rules.push(`.glass-panel::before { display: none !important; }`);
+    rules.push(
+      `html.dark ${SURFACE_SELECTORS.split(',').join(', html.dark ')}, html.aura ${SURFACE_SELECTORS.split(',').join(', html.aura ')} { background: color-mix(in srgb, #101627 86%, transparent) !important; }`
+    );
   } else if (overrides.cardStyle === 'bordered') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent) !important; border-width: 1.5px !important; border-color: rgba(15, 23, 42, 0.24) !important; box-shadow: none !important; }`);
-    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 78%, transparent) !important; border-color: rgba(226, 232, 240, 0.26) !important; }`);
+    rules.push(
+      `${SURFACE_SELECTORS} { background: color-mix(in srgb, #ffffff 78%, transparent) !important; border-width: 1.5px !important; border-color: rgba(15, 23, 42, 0.24) !important; box-shadow: none !important; }`
+    );
+    rules.push(`.glass-panel::before { display: none !important; }`);
+    rules.push(
+      `html.dark ${SURFACE_SELECTORS.split(',').join(', html.dark ')}, html.aura ${SURFACE_SELECTORS.split(',').join(', html.aura ')} { background: color-mix(in srgb, #141c30 78%, transparent) !important; border-color: rgba(195, 192, 255, 0.28) !important; }`
+    );
   } else if (overrides.cardStyle === 'elevated') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 92%, transparent) !important; box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.24) !important; }`);
-    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 92%, transparent) !important; box-shadow: 0 16px 34px -14px rgba(2, 6, 23, 0.65) !important; }`);
-  } else if (overrides.cardStyle === 'glass') {
-    rules.push(`.glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) var(--bh-glass-opacity, 18%), transparent) !important; backdrop-filter: blur(var(--bh-glass-blur, 4px)) saturate(112%) !important; -webkit-backdrop-filter: blur(var(--bh-glass-blur, 4px)) saturate(112%) !important; border-width: 1px !important; box-shadow: none !important; }`);
-    rules.push(`html.dark .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock), html.aura .glass-bento:not(.bh-open-stage):not(.bh-bottom-dock) { background-color: color-mix(in srgb, var(--color-dark-surface-container-lowest) var(--bh-glass-opacity, 18%), transparent) !important; }`);
+    rules.push(
+      `${SURFACE_SELECTORS} { background: color-mix(in srgb, #ffffff 90%, transparent) !important; border-color: rgba(15, 23, 42, 0.08) !important; box-shadow: 0 16px 34px -14px rgba(15, 23, 42, 0.22), 0 4px 10px -2px rgba(15, 23, 42, 0.08) !important; }`
+    );
+    rules.push(
+      `html.dark ${SURFACE_SELECTORS.split(',').join(', html.dark ')}, html.aura ${SURFACE_SELECTORS.split(',').join(', html.aura ')} { background: color-mix(in srgb, #141c30 90%, transparent) !important; border-color: rgba(195, 192, 255, 0.16) !important; box-shadow: 0 20px 40px -14px rgba(2, 6, 23, 0.68) !important; }`
+    );
+  } else if (
+    effectiveCardStyle === 'glass' &&
+    (overrides.cardStyle === 'glass' ||
+      typeof overrides.glassOpacityPct === 'number' ||
+      typeof overrides.glassBlurPx === 'number')
+  ) {
+    rules.push(
+      `html:not(.high-contrast):not(.render-performance) ${SURFACE_SELECTORS} { background: color-mix(in srgb, #ffffff var(--bh-glass-opacity, 18%), transparent) !important; backdrop-filter: blur(var(--bh-glass-blur, 2px)) saturate(130%) !important; -webkit-backdrop-filter: blur(var(--bh-glass-blur, 2px)) saturate(130%) !important; border-width: 1px !important; }`
+    );
+    rules.push(
+      `html.dark:not(.aura):not(.high-contrast):not(.render-performance) ${SURFACE_SELECTORS} { background: color-mix(in srgb, #24314d var(--bh-glass-opacity, 18%), transparent) !important; }`
+    );
+    rules.push(
+      `html.aura:not(.high-contrast):not(.render-performance) ${SURFACE_SELECTORS} { background: color-mix(in srgb, #080b14 var(--bh-glass-opacity, 18%), transparent) !important; }`
+    );
   }
 
+  // Card depth scoped
+  if (overrides.cardDepthMode === 'flat') {
+    rules.push(`${SURFACE_SELECTORS} { box-shadow: none !important; }`);
+  } else if (overrides.cardDepthMode === 'deep') {
+    rules.push(
+      `${SURFACE_SELECTORS} { box-shadow: 0 22px 48px -16px rgba(15, 23, 42, 0.28), 0 6px 16px -4px rgba(15, 23, 42, 0.12) !important; }`
+    );
+    rules.push(
+      `html.dark ${SURFACE_SELECTORS.split(',').join(', html.dark ')}, html.aura ${SURFACE_SELECTORS.split(',').join(', html.aura ')} { box-shadow: 0 26px 52px -16px rgba(2, 6, 23, 0.80), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important; }`
+    );
+  }
+
+  // Nav sizing & style
   if (overrides.navSize === 'sm') {
-    rules.push(`.bh-header-shell [role="tab"] { min-height: 1.75rem; height: 1.75rem; font-size: 10.5px; padding-inline: 0.45rem; }`);
+    rules.push(`.bh-header-shell [role="tab"] { font-size: 10.5px; }`);
   } else if (overrides.navSize === 'md') {
-    rules.push(`.bh-header-shell [role="tab"] { min-height: 2rem; height: 2rem; font-size: 11.5px; padding-inline: 0.6rem; }`);
+    rules.push(`.bh-header-shell [role="tab"] { font-size: 11.5px; }`);
   } else if (overrides.navSize === 'lg') {
-    rules.push(`.bh-header-shell [role="tab"] { min-height: 2.35rem; height: 2.35rem; font-size: 12.5px; padding-inline: 0.85rem; }`);
+    rules.push(`.bh-header-shell [role="tab"] { font-size: 12.5px; }`);
+  }
+
+  if (overrides.navIconSize === 'sm') {
+    rules.push(
+      `.bh-header-shell nav [role="tab"] svg, .bh-bottom-dock [role="tab"] svg, .bh-bottom-dock .dock-nav-item svg { width: 14px !important; height: 14px !important; }`
+    );
+  } else if (overrides.navIconSize === 'md') {
+    rules.push(
+      `.bh-header-shell nav [role="tab"] svg { width: 14px !important; height: 14px !important; } .bh-bottom-dock [role="tab"] svg, .bh-bottom-dock .dock-nav-item svg { width: 18px !important; height: 18px !important; }`
+    );
+  } else if (overrides.navIconSize === 'lg') {
+    rules.push(
+      `.bh-header-shell nav [role="tab"] svg, .bh-bottom-dock [role="tab"] svg, .bh-bottom-dock .dock-nav-item svg { width: 20px !important; height: 20px !important; }`
+    );
   }
 
   if (overrides.navStyle === 'underline') {
     rules.push(`.bh-header-shell [role="tablist"] { background-color: transparent !important; border-color: transparent !important; box-shadow: none !important; }`);
     rules.push(`.bh-header-shell .bh-sliding-pill { top: auto; bottom: 0; height: 3px !important; border: none !important; border-radius: 9999px !important; }`);
+    rules.push(`.bh-bottom-dock .dock-glass-pill { background: transparent !important; border: none !important; border-bottom: 2px solid var(--color-light-primary, #3525CD) !important; border-radius: 0 !important; box-shadow: none !important; }`);
   } else if (overrides.navStyle === 'minimal') {
     rules.push(`.bh-header-shell [role="tablist"] { background-color: transparent !important; border-color: transparent !important; box-shadow: none !important; }`);
+    rules.push(`.bh-bottom-dock .dock-glass-pill { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }`);
   } else if (overrides.navStyle === 'boxed') {
-    rules.push(`.bh-header-shell [role="tablist"], .bh-header-shell .bh-sliding-pill, .bh-header-shell [role="tab"], .bh-bottom-dock .bh-sliding-pill { border-radius: 0.65rem !important; }`);
+    rules.push(`.bh-header-shell [role="tablist"], .bh-header-shell .bh-sliding-pill, .bh-header-shell [role="tab"], .bh-bottom-dock, .bh-bottom-dock .dock-glass-pill, .bh-bottom-dock [role="tab"], .bh-bottom-dock .dock-nav-item { border-radius: 0.65rem !important; }`);
   } else if (overrides.navStyle === 'pills') {
-    rules.push(`.bh-header-shell [role="tablist"], .bh-header-shell .bh-sliding-pill, .bh-header-shell [role="tab"], .bh-bottom-dock .bh-sliding-pill { border-radius: 9999px !important; }`);
+    rules.push(`.bh-header-shell [role="tablist"], .bh-header-shell .bh-sliding-pill, .bh-header-shell [role="tab"], .bh-bottom-dock .dock-glass-pill, .bh-bottom-dock [role="tab"], .bh-bottom-dock .dock-nav-item { border-radius: 9999px !important; }`);
+  }
+
+  // Per-device background texture & ambient orbs & tilt & table grid lines
+  if (overrides.backgroundTexture === 'clean') {
+    rules.push(`.bh-texture-layer { background-image: none !important; }`);
+  } else if (overrides.backgroundTexture === 'mesh') {
+    rules.push(`.bh-texture-layer { background-image: linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px) !important; background-size: 28px 28px !important; }`);
+    rules.push(`html.dark .bh-texture-layer, html.aura .bh-texture-layer { background-image: linear-gradient(to right, rgba(226, 232, 240, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(226, 232, 240, 0.06) 1px, transparent 1px) !important; }`);
+  } else if (overrides.backgroundTexture === 'dots') {
+    rules.push(`.bh-texture-layer { background-image: radial-gradient(rgba(15, 23, 42, 0.14) 1px, transparent 1px) !important; background-size: 16px 16px !important; }`);
+    rules.push(`html.dark .bh-texture-layer, html.aura .bh-texture-layer { background-image: radial-gradient(rgba(226, 232, 240, 0.12) 1px, transparent 1px) !important; }`);
+  } else if (overrides.backgroundTexture === 'diagonal') {
+    rules.push(`.bh-texture-layer { background-image: repeating-linear-gradient(135deg, rgba(15, 23, 42, 0.045) 0, rgba(15, 23, 42, 0.045) 1px, transparent 1px, transparent 14px) !important; }`);
+    rules.push(`html.dark .bh-texture-layer, html.aura .bh-texture-layer { background-image: repeating-linear-gradient(135deg, rgba(226, 232, 240, 0.05) 0, rgba(226, 232, 240, 0.05) 1px, transparent 1px, transparent 14px) !important; }`);
+  }
+
+  if (overrides.ambientOrbsEnabled === false) {
+    rules.push(`.bh-aurora-orb, .ambient-orb, .aura-section-glow { display: none !important; animation: none !important; }`);
+  } else if (overrides.ambientOrbsEnabled === true) {
+    rules.push(`.bh-aurora-orb, .ambient-orb, .aura-section-glow { display: block !important; }`);
+  }
+
+  if (overrides.interactiveTiltEnabled === false) {
+    rules.push(`.bh-tilt-card, .bh-tilt-card:hover, .payer-card-tilt-surface { transform: none !important; } .bh-tilt-card:hover::before, .payer-card-glare { display: none !important; }`);
+  }
+
+  if (overrides.tableGridLines === true) {
+    rules.push(`main table th, main table td { border-inline-end: 1px solid rgba(100, 116, 139, 0.14); }`);
+  } else if (overrides.tableGridLines === false) {
+    rules.push(`main table th, main table td { border-inline-end: none; }`);
   }
 
   if (vars.length === 0 && rules.length === 0) return '';
@@ -1064,10 +1264,10 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   const dockR = clampUiNumber(prefs.dockRadiusPx, 10, 34, 28);
   const dockH = clampUiNumber(prefs.dockHeightPx, 44, 78, 54);
   const dockBottom = clampUiNumber(prefs.dockBottomGapPx, 4, 36, 10);
-  const sectionGap = clampUiNumber(prefs.sectionGapPx, 8, 28, 14);
+  const sectionGap = clampUiNumber(prefs.sectionGapPx, 8, 28, 12);
   const pagePad = clampUiNumber(prefs.pagePaddingPx, 8, 32, 16);
   const contentMaxW = clampUiNumber(prefs.contentMaxWidthPx, 1000, 1920, 1600);
-  const glassBlur = clampUiNumber(prefs.glassBlurPx, 0, 24, 4);
+  const glassBlur = clampUiNumber(prefs.glassBlurPx, 0, 24, 2);
   const glassOpacity = clampUiNumber(prefs.glassOpacityPct, 8, 95, 18);
 
   const isFloating = prefs.headerStyle === 'floating';
@@ -1077,8 +1277,6 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
     isFloating || effectiveHeaderR > 0 ? Math.max(headerInset, isFloating ? 16 : 12) : headerInset;
   const effectiveHeaderBottom = isFloating ? Math.max(headerBottom, 14) : headerBottom;
 
-  const bgOpacity = clampUiNumber(prefs.bgOpacityPct, 15, 100, 100);
-  const bgBlur = clampUiNumber(prefs.bgBlurPx, 0, 18, 0);
   const tickerDuration =
     prefs.tickerSpeed === 'slow' ? '52s' : prefs.tickerSpeed === 'fast' ? '18s' : '34s';
 
@@ -1103,8 +1301,6 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   root.style.setProperty('--bh-content-max-w', `${contentMaxW}px`);
   root.style.setProperty('--bh-glass-blur', `${glassBlur}px`);
   root.style.setProperty('--bh-glass-opacity', `${glassOpacity}%`);
-  root.style.setProperty('--bh-bg-opacity', `${bgOpacity / 100}`);
-  root.style.setProperty('--bh-bg-blur', `${bgBlur}px`);
   root.style.setProperty('--bh-ticker-duration', tickerDuration);
 
   root.setAttribute('data-header-style', prefs.headerStyle);
@@ -1120,10 +1316,13 @@ export function applyCustomUiTokens(prefs: UiLayoutPreferences): void {
   root.setAttribute('data-card-density', prefs.cardDensity);
   root.setAttribute('data-card-depth', prefs.cardDepthMode ?? 'soft');
   root.setAttribute('data-bg-texture', prefs.backgroundTexture);
-  root.setAttribute('data-bg-scene', prefs.bgSceneMode ?? 'warehouse');
   root.setAttribute('data-ambient-orbs', prefs.ambientOrbsEnabled !== false ? 'true' : 'false');
   root.setAttribute('data-interactive-tilt', prefs.interactiveTiltEnabled !== false ? 'true' : 'false');
   root.setAttribute('data-table-grid', prefs.tableGridLines ? 'lines' : 'clean');
+  const isGlassCustomized =
+    glassOpacity !== DEFAULT_UI_LAYOUT_PREFS.glassOpacityPct ||
+    glassBlur !== DEFAULT_UI_LAYOUT_PREFS.glassBlurPx;
+  root.setAttribute('data-glass-custom', isGlassCustomized ? 'true' : 'false');
 
   // Inject media-query scoped device overrides (mobile / tablet / desktop)
   let styleEl = document.getElementById('bh-device-scoped-vars') as HTMLStyleElement | null;
@@ -1170,7 +1369,7 @@ export function resolveScopedUiOption<K extends keyof DeviceScopedUiOverrides>(
     const ov = prefs.deviceOverrides?.[scope]?.[key];
     if (ov !== undefined) return ov as NonNullable<DeviceScopedUiOverrides[K]>;
   }
-  return prefs[key] as NonNullable<DeviceScopedUiOverrides[K]>;
+  return prefs[key as keyof UiLayoutPreferences] as NonNullable<DeviceScopedUiOverrides[K]>;
 }
 
 export function updateScopedUiPrefs(
@@ -1214,7 +1413,7 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
         : [...DEFAULT_MOBILE_DOCK_TABS],
     overviewCardOrder: Array.from(new Set(next.overviewCardOrder)),
     motionLevel: next.motionLevel,
-    ambientAtmosphere: next.ambientAtmosphere ?? 'default',
+    ambientAtmosphere: VALID_ATMOSPHERES.has(next.ambientAtmosphere) ? next.ambientAtmosphere : 'default',
     autoDayNight: Boolean(next.autoDayNight),
     showRatesTicker: Boolean(next.showRatesTicker),
     ratesSourceUrl: typeof next.ratesSourceUrl === 'string' ? next.ratesSourceUrl.trim().slice(0, 500) : '',
@@ -1252,15 +1451,12 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
     cardRadiusPx: clampUiNumber(next.cardRadiusPx, 8, 32, 20),
     cardDensity: VALID_CARD_DENSITIES.has(next.cardDensity) ? next.cardDensity : 'normal',
     cardStyle: VALID_CARD_STYLES.has(next.cardStyle) ? next.cardStyle : 'glass',
-    sectionGapPx: clampUiNumber(next.sectionGapPx, 8, 28, 14),
+    sectionGapPx: clampUiNumber(next.sectionGapPx, 8, 28, 12),
     pagePaddingPx: clampUiNumber(next.pagePaddingPx, 8, 32, 16),
     contentMaxWidthPx: clampUiNumber(next.contentMaxWidthPx, 1000, 1920, 1600),
-    glassBlurPx: clampUiNumber(next.glassBlurPx, 0, 24, 4),
+    glassBlurPx: clampUiNumber(next.glassBlurPx, 0, 24, 2),
     glassOpacityPct: clampUiNumber(next.glassOpacityPct, 8, 95, 18),
     backgroundTexture: VALID_BG_TEXTURES.has(next.backgroundTexture) ? next.backgroundTexture : 'clean',
-    bgSceneMode: VALID_BG_SCENES.has(next.bgSceneMode) ? next.bgSceneMode : 'warehouse',
-    bgOpacityPct: clampUiNumber(next.bgOpacityPct, 15, 100, 100),
-    bgBlurPx: clampUiNumber(next.bgBlurPx, 0, 18, 0),
     ambientOrbsEnabled: next.ambientOrbsEnabled !== false,
     cardDepthMode: VALID_CARD_DEPTHS.has(next.cardDepthMode) ? next.cardDepthMode : 'soft',
     interactiveTiltEnabled: next.interactiveTiltEnabled !== false,
@@ -1271,7 +1467,6 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
     navIconSize: VALID_NAV_ICON_SIZES.has(next.navIconSize) ? next.navIconSize : 'md',
     dockAlign: VALID_DOCK_ALIGNS.has(next.dockAlign) ? next.dockAlign : 'center',
     overviewGridCols: VALID_OVERVIEW_GRID_COLS.has(next.overviewGridCols) ? next.overviewGridCols : 'auto',
-    showQuickActionsBar: next.showQuickActionsBar !== false,
     tableGridLines: Boolean(next.tableGridLines),
     deviceOverrides: sanitizeDeviceOverrides(next.deviceOverrides),
   };
@@ -1281,7 +1476,8 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
     // ignore storage quota errors
   }
   applyMotionLevelAttribute(safe.motionLevel);
-  applyAtmosphereAttribute(safe.ambientAtmosphere);
+  const currentScope = getViewportDeviceScope();
+  applyAtmosphereAttribute(resolveScopedUiOption(safe, currentScope, 'ambientAtmosphere'));
   applyCustomUiTokens(safe);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(UI_LAYOUT_CHANGED_EVENT));
@@ -1293,7 +1489,6 @@ export function saveUiLayoutPrefs(next: UiLayoutPreferences): UiLayoutPreference
 export function resetUiLayoutPrefs(): UiLayoutPreferences {
   try {
     localStorage.removeItem('bh_overview_cards');
-    localStorage.removeItem('bh_overview_exec_mode');
   } catch {
     // ignore
   }

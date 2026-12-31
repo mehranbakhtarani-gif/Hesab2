@@ -2,7 +2,9 @@ import { Icon } from "../Icon";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { getTodayShamsi, toPersianDigits } from "../../../core/domain/accountingData";
+import { isValidShamsiDate, normalizeFiscalYearCode, normalizeShamsiDatePadded } from "../../../core/domain/accountingPrimitives";
 import { detectDuplicateJournal } from "../../../core/services/enterpriseEngines";
+import { loadAiBusinessRules, suggestAccountForDescription } from "../../../core/services/aiAdvancedCopilot";
 import { AccountNode, JournalEntry, PartyRecord, VoucherType } from "../../../core/domain/types";
 import { AmountInput } from "../UiPrimitives";
 import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
@@ -31,6 +33,7 @@ export const NewJournalModal: React.FC<{
   onCreate: (entry: JournalEntry) => void;
   onUpdate?: (entry: JournalEntry) => void;
   nextSeq: number;
+  fiscalYear?: string;
 }> = ({
   open,
   prefill,
@@ -42,6 +45,7 @@ export const NewJournalModal: React.FC<{
   onCreate,
   onUpdate,
   nextSeq,
+  fiscalYear = '1404',
 }) => {
   const buildLinesFromSource = (src?: Partial<JournalEntry> | null): DraftJournalLine[] => {
     if (src?.lineItems && src.lineItems.length >= 2) {
@@ -215,7 +219,18 @@ export const NewJournalModal: React.FC<{
     );
   };
 
+  const isEditLockedFinal = Boolean(editJournal && editJournal.status === 'قطعی');
+
   const submitCore = (keepOpen = false) => {
+    if (isEditLockedFinal) {
+      setError('سند قطعی‌شده غیرقابل ویرایش است. برای اصلاح، از «سند معکوس / برگشتی» استفاده کنید.');
+      return;
+    }
+    const cleanDate = normalizeShamsiDatePadded(date.trim() || getTodayShamsi());
+    if (!isValidShamsiDate(cleanDate)) {
+      setError(`تاریخ سند (${date || 'خالی'}) از نظر تقویم شمسی معتبر نیست.`);
+      return;
+    }
     if (!description.trim()) {
       setError('شرح کلی سند روزنامه الزامی است.');
       return;
@@ -249,7 +264,7 @@ export const NewJournalModal: React.FC<{
     if (editJournal && onUpdate) {
       onUpdate({
         ...editJournal,
-        date: date.trim() || editJournal.date,
+        date: cleanDate,
         description: description.trim(),
         accountCode: cleanLines[0].accountCode,
         accountName: cleanLines[0].accountName,
@@ -275,11 +290,12 @@ export const NewJournalModal: React.FC<{
       const n = m ? Number(m[1]) : 0;
       return Number.isFinite(n) && n > max ? n : max;
     }, Math.max(530, 528 + nextSeq - 1));
-    const docNum = `DOC-1404-${String(maxExistingSeq + 1).padStart(4, '0')}`;
+    const fyCode = normalizeFiscalYearCode(fiscalYear);
+    const docNum = `DOC-${fyCode}-${String(maxExistingSeq + 1).padStart(4, '0')}`;
     onCreate({
       id: `j-${Date.now()}`,
       docNumber: docNum,
-      date: date.trim() || getTodayShamsi(),
+      date: cleanDate,
       description: description.trim(),
       accountCode: cleanLines[0].accountCode,
       accountName: cleanLines[0].accountName,
@@ -344,7 +360,7 @@ export const NewJournalModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={requestClose}
@@ -357,7 +373,7 @@ export const NewJournalModal: React.FC<{
         onSubmit={handleSubmit}
         onKeyDown={handleModalKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto shadow-2xl"
+        className="w-full max-w-4xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto shadow-2xl"
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <div className="min-w-0">
@@ -494,17 +510,9 @@ export const NewJournalModal: React.FC<{
           </div>
         )}
 
-        {confirmDiscard && (
-          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-            <span className="font-bold">تغییرات سند ذخیره نشده است. آیا مطمئن به بستن فرم هستید؟</span>
-            <div className="flex gap-1.5">
-              <button type="button" onClick={() => setConfirmDiscard(false)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">
-                ادامه ویرایش
-              </button>
-              <button type="button" onClick={() => { setConfirmDiscard(false); onClose(); }} className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer">
-                بستن بدون ذخیره
-              </button>
-            </div>
+        {isEditLockedFinal && (
+          <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-800 dark:text-rose-200 text-[11.5px] font-semibold">
+            🔒 سند {editJournal?.docNumber} قطعی شده و غیرقابل ویرایش است. برای اصلاح از «سند معکوس / برگشتی» استفاده کنید.
           </div>
         )}
 
@@ -554,6 +562,44 @@ export const NewJournalModal: React.FC<{
           />
         </label>
 
+        {description.trim().length >= 2 && (() => {
+          const suggestions = suggestAccountForDescription({
+            description,
+            journals: existingJournals,
+            rules: loadAiBusinessRules(),
+            availableAccounts: accounts,
+          });
+          if (suggestions.length === 0) return null;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] -mt-1">
+              <span className="inline-flex items-center gap-1 text-[#6760FD] dark:text-indigo-300 font-bold">
+                <Icon name="auto_awesome" className="w-3.5 h-3.5" />
+                <span>پیشنهاد کد حساب:</span>
+              </span>
+              {suggestions.map((sg) => (
+                <button
+                  key={sg.code}
+                  type="button"
+                  title={sg.reason}
+                  onClick={() => {
+                    setLines((prev) => {
+                      const targetIdx = prev.findIndex((l) => !l.accountCode.trim());
+                      const idx = targetIdx >= 0 ? targetIdx : 0;
+                      return prev.map((l, i) =>
+                        i === idx ? { ...l, accountCode: sg.code, accountName: sg.title } : l
+                      );
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#6760FD]/10 hover:bg-[#6760FD]/20 border border-[#6760FD]/25 text-[var(--aura-text-primary)] font-semibold cursor-pointer transition-colors"
+                >
+                  <span className="tabular-nums font-mono text-[#6760FD] dark:text-indigo-300">{sg.code}</span>
+                  <span>{sg.title}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })()}
+
         {/* Compound Lines Table */}
         <div className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 p-2.5 flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -597,7 +643,111 @@ export const NewJournalModal: React.FC<{
             </button>
           </div>
 
-          <div className="overflow-x-auto max-h-64">
+          {/* Mobile Stacked Card Editor (< md) */}
+          <div className="md:hidden space-y-2.5">
+            {lines.map((line, idx) => (
+              <div
+                key={line.id}
+                onFocus={() => setActiveLineIdx(idx)}
+                className={`p-3 rounded-xl border space-y-2 ${
+                  activeLineIdx === idx
+                    ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-primary/50 shadow-xs'
+                    : 'bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-low/75 border-light-outline-variant'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-[11px] text-light-on-surface-variant">
+                    آرتیکل #{toPersianDigits(idx + 1)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={lines.length <= 2}
+                    onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-500/15 disabled:opacity-30 cursor-pointer text-[11px] font-semibold"
+                  >
+                    <Icon name="delete" className="w-[14px] h-[14px]" />
+                    <span>حذف</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    list="journal-accounts-list"
+                    value={line.accountCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      const found = accounts.find((a) => a.code === code.trim());
+                      updateLine(idx, {
+                        accountCode: code,
+                        accountName: found ? found.title : line.accountName,
+                      });
+                    }}
+                    placeholder="کد حساب"
+                    className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={line.accountName}
+                    onChange={(e) => updateLine(idx, { accountName: e.target.value })}
+                    placeholder="عنوان حساب..."
+                    className="col-span-2 px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <AmountInput
+                    value={line.debit}
+                    onValueChange={(val) => {
+                      updateLine(idx, {
+                        debit: val,
+                        credit: Number(val) > 0 ? '0' : line.credit,
+                      });
+                    }}
+                    placeholder="بدهکار (ریال)"
+                    ariaLabel={`بدهکار ردیف ${idx + 1}`}
+                    className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-end"
+                  />
+                  <AmountInput
+                    value={line.credit}
+                    onValueChange={(val) => {
+                      updateLine(idx, {
+                        credit: val,
+                        debit: Number(val) > 0 ? '0' : line.debit,
+                      });
+                    }}
+                    placeholder="بستانکار (ریال)"
+                    ariaLabel={`بستانکار ردیف ${idx + 1}`}
+                    className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-end"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    list="journal-parties-list"
+                    value={line.partyName}
+                    onChange={(e) => updateLine(idx, { partyName: e.target.value })}
+                    placeholder="طرف‌حساب (اختیاری)"
+                    className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+                  />
+                  <input
+                    type="text"
+                    value={line.description}
+                    onChange={(e) => updateLine(idx, { description: e.target.value })}
+                    placeholder="شرح ردیف..."
+                    className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+                  />
+                </div>
+              </div>
+            ))}
+            <div className="p-2.5 rounded-xl bg-light-surface-container/70 dark:bg-dark-surface-container/70 flex items-center justify-between text-[11.5px] font-bold">
+              <span>جمع کل بدهکار / بستانکار:</span>
+              <span className="font-mono tabular-nums">
+                {toPersianDigits(totalDebit.toLocaleString('en-US'))} / {toPersianDigits(totalCredit.toLocaleString('en-US'))}
+              </span>
+            </div>
+          </div>
+
+          <div className="hidden md:block overflow-x-auto max-h-64">
             <table className="w-full min-w-[900px] text-start border-collapse text-[11px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -757,16 +907,16 @@ export const NewJournalModal: React.FC<{
             whileTap={motionAllowed ? { scale: 0.96 } : undefined}
             transition={BH_TRANSITION_FAST}
             onClick={triggerAutoBalance}
-            className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer"
+            className="min-h-[42px] md:min-h-0 px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer"
           >
             توازن خودکار روی ردیف فعال (F9)
           </motion.button>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end">
             <motion.button
               type="button"
               whileTap={motionAllowed ? { scale: 0.96 } : undefined}
               onClick={requestClose}
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer"
+              className="min-h-[42px] md:min-h-0 px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer"
             >
               انصراف
             </motion.button>
@@ -778,18 +928,18 @@ export const NewJournalModal: React.FC<{
                 transition={BH_TRANSITION_FAST}
                 disabled={!isBalanced}
                 onClick={() => submitCore(true)}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                className="min-h-[42px] md:min-h-0 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
                 ثبت و سند بعدی (Alt+Enter)
               </motion.button>
             )}
             <motion.button
               type="submit"
-              whileHover={motionAllowed && isBalanced ? { scale: 1.02 } : undefined}
-              whileTap={motionAllowed && isBalanced ? { scale: 0.96 } : undefined}
+              whileHover={motionAllowed && isBalanced && !isEditLockedFinal ? { scale: 1.02 } : undefined}
+              whileTap={motionAllowed && isBalanced && !isEditLockedFinal ? { scale: 0.96 } : undefined}
               transition={BH_TRANSITION_FAST}
-              disabled={!isBalanced}
-              className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
+              disabled={!isBalanced || isEditLockedFinal}
+              className="min-h-[42px] md:min-h-0 px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
             >
               {editJournal ? 'ذخیره تغییرات سند' : 'ثبت سند مرکب'}
             </motion.button>

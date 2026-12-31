@@ -93,7 +93,7 @@ export function BulkExcelImportModal<T>({
             <button
               type="button"
               onClick={() => void exportBulkImportTemplateXlsx(templateKind)}
-              className="inline-flex items-center gap-1 px-2.5 py-2 md:py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer min-h-[38px] md:min-h-0"
+              className="inline-flex items-center gap-1 px-2.5 py-2 md:py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer min-h-[38px] md:min-h-[36px]"
             >
               <Icon name="download" className="w-[15px] h-[15px]" />
               فایل نمونه اکسل (.xlsx)
@@ -115,13 +115,13 @@ export function BulkExcelImportModal<T>({
                     setUploadedRows(rows);
                     setPasteText(rows.slice(0, 80).map((r) => r.join(',')).join('\n'));
                   } else {
-                    setErrorMsg('فایل انتخابی ردیف معتبری ندارد.');
+                    setErrorMsg('فایل انتخابی ردیف معتبری ندارد؛ مطمئن شوید ردیف اول شامل عنوان ستون‌ها و ردیف‌های بعدی دارای داده هستند.');
                   }
                 } catch (err) {
                   setErrorMsg(
                     err instanceof Error && err.message
                       ? err.message
-                      : 'خطا در خواندن فایل اکسل/CSV. لطفاً فایل استاندارد XLSX یا CSV انتخاب کنید.'
+                      : 'خطا در خواندن فایل. اگر فایل با فرمت قدیمی .xls است، آن را با فرمت .xlsx یا CSV (UTF-8) ذخیره کرده و دوباره بارگذاری کنید.'
                   );
                 } finally {
                   setLoadingFile(false);
@@ -132,11 +132,27 @@ export function BulkExcelImportModal<T>({
               type="button"
               disabled={loadingFile}
               onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-1 px-3 py-2 md:py-1.5 rounded-lg bg-light-tertiary text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 min-h-[38px] md:min-h-0"
+              className="inline-flex items-center gap-1 px-3 py-2 md:py-1.5 rounded-lg bg-light-tertiary text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 min-h-[38px] md:min-h-[36px]"
             >
               <Icon name="upload_file" className="w-[15px] h-[15px]" />
               {loadingFile ? 'در حال خواندن...' : 'بارگذاری فایل اکسل / CSV'}
             </button>
+          </div>
+        </div>
+
+        {/* Compact 3-step import guide */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+          <div className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/60 flex items-center gap-1.5">
+            <span className="w-5 h-5 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-bold inline-flex items-center justify-center shrink-0">۱</span>
+            <span>فایل نمونه <span dir="ltr" className="font-mono">.xlsx</span> را دریافت کنید</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/60 flex items-center gap-1.5">
+            <span className="w-5 h-5 rounded-full bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-bold inline-flex items-center justify-center shrink-0">۲</span>
+            <span>فایل را بارگذاری یا ردیف‌ها را کپی کنید</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/60 flex items-center gap-1.5">
+            <span className="w-5 h-5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary font-bold inline-flex items-center justify-center shrink-0">۳</span>
+            <span>پیش‌نمایش را چک کرده و ثبت نهایی بزنید</span>
           </div>
         </div>
 
@@ -176,7 +192,7 @@ export function BulkExcelImportModal<T>({
           </div>
 
           {parsedResult.items.length > 0 && previewColumns.length > 0 && (
-            <div className="overflow-x-auto rounded-lg border border-light-outline-variant/60">
+            <div className="overflow-x-auto overflow-y-auto max-h-56 bh-table-sticky-head rounded-lg border border-light-outline-variant/60">
               <table className="w-full text-right text-[11px]">
                 <thead className="bg-light-surface-container dark:bg-dark-surface-container-high font-bold">
                   <tr>
@@ -209,7 +225,7 @@ export function BulkExcelImportModal<T>({
             whileTap={motionAllowed ? { scale: 0.96 } : undefined}
             transition={BH_TRANSITION_FAST}
             onClick={handleClose}
-            className="min-h-[44px] md:min-h-0 px-3.5 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container cursor-pointer font-semibold"
+            className="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container cursor-pointer font-semibold"
           >
             انصراف
           </motion.button>
@@ -226,7 +242,7 @@ export function BulkExcelImportModal<T>({
               setPasteText('');
               onClose();
             }}
-            className="min-h-[44px] md:min-h-0 px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
           >
             {confirmLabel
               ? confirmLabel(parsedResult.items.length)

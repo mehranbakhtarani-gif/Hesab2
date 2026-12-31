@@ -680,7 +680,6 @@ export const STATIC_ACTION_PALETTE_ENTRIES: ActionPaletteEntry[] = [
   { id: 'act-nav-reports', title: 'گزارش‌های مالی و سود و زیان', subtitle: 'ترازنامه، تراز آزمایشی، مرور حساب‌ها و جریان نقد', category: 'ناوبری', shortcut: 'F9', tab: 'reports', actionId: 'nav_reports' },
   { id: 'act-ai', title: 'دستیار هوشمند حسابدار (AI Copilot)', subtitle: 'تحلیل اسناد، پیش‌بینی نقدینگی و پرسش مالی', category: 'عملیات فوری', shortcut: 'Ctrl+J', actionId: 'open_ai' },
   { id: 'act-calc', title: 'ماشین‌حساب مهندسی و ریالی سریع', subtitle: 'محاسبه سریع، حاشیه سود و درج در فیلد', category: 'عملیات فوری', shortcut: 'Alt+C', actionId: 'open_calc' },
-  { id: 'act-zen-table', title: 'حالت تمرکز تمام‌صفحه جداول (Zen Mode)', subtitle: 'مخفی‌سازی نوار بالایی برای تمرکز بر ردیف‌های حسابداری', category: 'تنظیمات و سیستم', shortcut: 'Alt+F', actionId: 'toggle_zen' },
   { id: 'act-density', title: 'تغییر تراکم ردیف‌های جدول (فشرده/عادی)', subtitle: 'تنظیم ارتفاع ردیف‌ها برای نمایش داده بیشتر', category: 'تنظیمات و سیستم', shortcut: 'Alt+D', actionId: 'toggle_density' },
   { id: 'act-privacy', title: 'حالت حریم خصوصی (محو مبالغ مالی)', subtitle: 'پوشاندن مقادیر ریالی حساس در محیط عمومی', category: 'تنظیمات و سیستم', shortcut: 'Alt+H', actionId: 'toggle_privacy' },
   { id: 'act-offline-guide', title: 'راهنمای هوشمند آفلاین و همگام‌سازی', subtitle: 'بررسی ذخیره محلی، پشتیبان رمزنگاری‌شده و P2P', category: 'تنظیمات و سیستم', shortcut: 'Alt+G', actionId: 'open_offline_guide' },

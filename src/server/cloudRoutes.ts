@@ -33,6 +33,13 @@ function parsePositiveInt(raw: string): number | null {
 export function createCloudRouter(): Router {
   const router = Router();
   router.use(requireAuth);
+  router.use((req: AuthRequest, res, next) => {
+    if (req.authType !== 'firebase' || !req.user?.uid || req.user.uid.startsWith('local:')) {
+      res.status(401).json({ ok: false, error: 'برای همگام‌سازی ابری ورود با حساب گوگل الزامی است.' });
+      return;
+    }
+    next();
+  });
 
   router.get('/me', async (req: AuthRequest, res) => {
     try {

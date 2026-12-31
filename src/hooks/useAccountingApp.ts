@@ -34,6 +34,7 @@ import {
   buildFreshStoreOpeningData,
   buildReversalJournalEntry,
   buildSimpleCashflowEntry,
+  normalizeFiscalYearCode,
   prepareInvoiceIssueWithSettlement,
   seedInitialFifoLayers,
 } from '../core/domain/accountingCore';
@@ -97,15 +98,21 @@ import {
   createFullBackupSnapshot,
   flushPendingStorageWrites,
   FullBackupSnapshot,
+  getActiveCompanyId,
+  getAllScopedStorageKeys,
   getWorkspaceModeStored,
   loadStored,
   markRealStoreStarted,
+  readCompanyRegistry,
   reconcileAndHydrateVault,
+  registerOrSelectCompany,
   resetAllDemoData,
+  resolveCompanyStorageKey,
   saveStored,
   setWorkspaceModeStored,
   STORAGE_KEYS,
   subscribeQuotaExceeded,
+  syncCompanyRegistry,
   type VaultHydrationReport,
 } from '../core/storage/localStorage';
 
@@ -117,6 +124,7 @@ import {
   BankTransaction,
   BomFormulaRecord,
   ChequeItem,
+  CompanyRegistryEntry,
   CompanySettings,
   CostCenterRecord,
   CurrencyRate,
@@ -180,8 +188,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     toggleSidebarPinned,
     pinnedModules,
     togglePinModule,
-    zenTableMode,
-    setZenTableMode,
+    reorderPinnedModules,
     compactHeaderNav,
     setCompactHeaderNav,
     isOnline,
@@ -253,6 +260,8 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
   } = useOverlayState();
 
   const activeDeviceId = options?.activeDeviceId ?? getLastAuthDeviceId();
+  const [activeCompanyId, setActiveCompanyIdState] = useState<string>(() => getActiveCompanyId());
+  const [companies, setCompanies] = useState<CompanyRegistryEntry[]>(() => readCompanyRegistry().companies);
   const [workspaceMode, setWorkspaceModeState] = useState<WorkspaceMode>(() =>
     options?.hydrationReport?.detectedWorkspaceMode ?? getWorkspaceModeStored()
   );
@@ -454,8 +463,10 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
   useEffect(() => {
     const preset = UI_ACCENT_PRESETS.find((p) => p.id === userPrefs.uiAccentPreset) ?? UI_ACCENT_PRESETS[0];
     const custom = userPrefs.customThemeColors;
-    const hasCustomPrimary =
-      Boolean(custom?.primaryHex) && custom!.primaryHex!.toLowerCase() !== '#b50c08';
+    const rawPrimary = custom?.primaryHex?.toLowerCase();
+    const isLegacyDefaultHex =
+      rawPrimary === '#b50c08' || rawPrimary === '#3525cd' || rawPrimary === '#4f46e5';
+    const hasCustomPrimary = Boolean(custom?.primaryHex) && !isLegacyDefaultHex;
     const richPrimary = hasCustomPrimary ? custom!.primaryHex! : preset.primaryHex;
     const darkTextPrimary = hasCustomPrimary ? custom!.primaryHex! : preset.darkPrimaryHex;
     const rootStyle = document.documentElement.style;
@@ -525,37 +536,40 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
       }
       setIdbReady(true);
     } else {
-      void reconcileAndHydrateVault(Object.values(STORAGE_KEYS))
+      const cid = getActiveCompanyId();
+      const pick = (values: Record<string, unknown>, baseKey: string) =>
+        values[resolveCompanyStorageKey(baseKey, cid)] ?? values[baseKey];
+      void reconcileAndHydrateVault(getAllScopedStorageKeys(cid))
         .then((res) => {
           if (!active) return;
           const v = res.hydratedValues;
-          if (v[STORAGE_KEYS.journals]) setJournals(v[STORAGE_KEYS.journals] as JournalEntry[]);
-          if (v[STORAGE_KEYS.invoices]) setInvoices(v[STORAGE_KEYS.invoices] as InvoiceRecord[]);
-          if (v[STORAGE_KEYS.cheques]) setCheques(v[STORAGE_KEYS.cheques] as ChequeItem[]);
-          if (v[STORAGE_KEYS.assets]) setAssets(v[STORAGE_KEYS.assets] as FixedAsset[]);
-          if (v[STORAGE_KEYS.inventory]) setInventory(v[STORAGE_KEYS.inventory] as InventoryItem[]);
-          if (v[STORAGE_KEYS.movements]) setMovements(v[STORAGE_KEYS.movements] as WarehouseMovement[]);
-          if (v[STORAGE_KEYS.fifoLayers]) setFifoLayers(v[STORAGE_KEYS.fifoLayers] as FifoCostLayer[]);
-          if (v[STORAGE_KEYS.bankTxs]) setBankTxs(v[STORAGE_KEYS.bankTxs] as BankTransaction[]);
-          if (v[STORAGE_KEYS.currencies]) setCurrencies(v[STORAGE_KEYS.currencies] as CurrencyRate[]);
-          if (v[STORAGE_KEYS.parties]) setParties(v[STORAGE_KEYS.parties] as PartyRecord[]);
-          if (v[STORAGE_KEYS.accounts]) setAccounts(v[STORAGE_KEYS.accounts] as AccountNode[]);
-          if (v[STORAGE_KEYS.employees]) setEmployees(v[STORAGE_KEYS.employees] as EmployeeRecord[]);
-          if (v[STORAGE_KEYS.costCenters]) setCostCenters(v[STORAGE_KEYS.costCenters] as CostCenterRecord[]);
-          if (v[STORAGE_KEYS.importDossiers]) setImportDossiers(v[STORAGE_KEYS.importDossiers] as ImportDossier[]);
-          if (v[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(v[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
+          if (pick(v, STORAGE_KEYS.journals)) setJournals(pick(v, STORAGE_KEYS.journals) as JournalEntry[]);
+          if (pick(v, STORAGE_KEYS.invoices)) setInvoices(pick(v, STORAGE_KEYS.invoices) as InvoiceRecord[]);
+          if (pick(v, STORAGE_KEYS.cheques)) setCheques(pick(v, STORAGE_KEYS.cheques) as ChequeItem[]);
+          if (pick(v, STORAGE_KEYS.assets)) setAssets(pick(v, STORAGE_KEYS.assets) as FixedAsset[]);
+          if (pick(v, STORAGE_KEYS.inventory)) setInventory(pick(v, STORAGE_KEYS.inventory) as InventoryItem[]);
+          if (pick(v, STORAGE_KEYS.movements)) setMovements(pick(v, STORAGE_KEYS.movements) as WarehouseMovement[]);
+          if (pick(v, STORAGE_KEYS.fifoLayers)) setFifoLayers(pick(v, STORAGE_KEYS.fifoLayers) as FifoCostLayer[]);
+          if (pick(v, STORAGE_KEYS.bankTxs)) setBankTxs(pick(v, STORAGE_KEYS.bankTxs) as BankTransaction[]);
+          if (pick(v, STORAGE_KEYS.currencies)) setCurrencies(pick(v, STORAGE_KEYS.currencies) as CurrencyRate[]);
+          if (pick(v, STORAGE_KEYS.parties)) setParties(pick(v, STORAGE_KEYS.parties) as PartyRecord[]);
+          if (pick(v, STORAGE_KEYS.accounts)) setAccounts(pick(v, STORAGE_KEYS.accounts) as AccountNode[]);
+          if (pick(v, STORAGE_KEYS.employees)) setEmployees(pick(v, STORAGE_KEYS.employees) as EmployeeRecord[]);
+          if (pick(v, STORAGE_KEYS.costCenters)) setCostCenters(pick(v, STORAGE_KEYS.costCenters) as CostCenterRecord[]);
+          if (pick(v, STORAGE_KEYS.importDossiers)) setImportDossiers(pick(v, STORAGE_KEYS.importDossiers) as ImportDossier[]);
+          if (pick(v, STORAGE_KEYS.subcontractJobs)) setSubcontractJobs(pick(v, STORAGE_KEYS.subcontractJobs) as SubcontractJob[]);
           if (v[STORAGE_KEYS.operators]) setOperators(v[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
-          if (v[STORAGE_KEYS.snapshots]) setSnapshots(v[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
-          if (v[STORAGE_KEYS.company]) setCompany(v[STORAGE_KEYS.company] as CompanySettings);
-          if (v[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(v[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
+          if (pick(v, STORAGE_KEYS.snapshots)) setSnapshots(pick(v, STORAGE_KEYS.snapshots) as LocalSnapshotRecord[]);
+          if (pick(v, STORAGE_KEYS.company)) setCompany(pick(v, STORAGE_KEYS.company) as CompanySettings);
+          if (pick(v, STORAGE_KEYS.invoiceSettings)) setInvoiceSettings(pick(v, STORAGE_KEYS.invoiceSettings) as InvoicePrintSettings);
           if (v[STORAGE_KEYS.role]) setRole(v[STORAGE_KEYS.role] as UserRole);
           if (v[STORAGE_KEYS.userPrefs]) {
             const p = v[STORAGE_KEYS.userPrefs] as UserPreferences;
             const r = (v[STORAGE_KEYS.role] as UserRole) ?? role;
             setUserPrefs({ ...p, permissions: sanitizePermissionsForRole(r, p.permissions) });
           }
-          if (v[STORAGE_KEYS.enterprisePlus]) {
-            setEnterprisePlus(v[STORAGE_KEYS.enterprisePlus] as EnterprisePlusState);
+          if (pick(v, STORAGE_KEYS.enterprisePlus)) {
+            setEnterprisePlus(pick(v, STORAGE_KEYS.enterprisePlus) as EnterprisePlusState);
           }
           setWorkspaceModeState(res.detectedWorkspaceMode);
           if (res.newerFromIdbKeys.length > 0) {
@@ -574,6 +588,15 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
       unsubQuota();
     };
   }, [options?.hydrationReport, showToast]);
+
+  useEffect(() => {
+    if (!idbReady) return;
+    const synced = syncCompanyRegistry({
+      companyId: activeCompanyId,
+      company,
+    });
+    setCompanies(synced.companies);
+  }, [idbReady, activeCompanyId, company]);
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
@@ -905,9 +928,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
           setSettingsInitialTab('backup');
           setSettingsModalOpen(true);
           break;
-        case 'toggle_zen':
-          setZenTableMode((v) => !v);
-          break;
         case 'toggle_compact_nav':
           setCompactHeaderNav((v) => !v);
           break;
@@ -928,7 +948,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     []
   );
 
-  // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
+  // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, F1-F10, Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (sessionLocked) return;
@@ -970,11 +990,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
         setOfflineGuideOpen((v) => !v);
         return;
       }
-      if (e.altKey && lower === 'f') {
-        e.preventDefault();
-        setZenTableMode((v) => !v);
-        return;
-      }
       if (e.altKey && lower === 'c') {
         e.preventDefault();
         setCalculatorOpen((v) => !v);
@@ -1014,25 +1029,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
       }
 
       if (e.key === 'Escape') {
-        const hadModal =
-          quickSearchOpen ||
-          aiAssistantOpen ||
-          settingsModalOpen ||
-          auditLogOpen ||
-          reconcileOpen ||
-          timeMachineOpen ||
-          systemHealthOpen ||
-          shortcutHelpOpen ||
-          onboardingOpen ||
-          mobileQuickEntryOpen ||
-          newJournalModalOpen ||
-          actionPaletteOpen ||
-          offlineGuideOpen ||
-          offlineQueueOpen ||
-          Boolean(conflictItemTarget) ||
-          Boolean(sendCustomerInvoice) ||
-          Boolean(printTarget) ||
-          Boolean(selectedAccount);
         setQuickSearchOpen(false);
         setAiAssistantOpen(false);
         setSettingsModalOpen(false);
@@ -1052,9 +1048,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
         setSendCustomerInvoice(null);
         setPrintTarget(null);
         setSelectedAccount(null);
-        if (!hadModal && zenTableMode) {
-          setZenTableMode(false);
-        }
         return;
       }
 
@@ -1101,7 +1094,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     activeTab,
     recentTabs,
     newJournalModalOpen,
-    zenTableMode,
     quickSearchOpen,
     aiAssistantOpen,
     settingsModalOpen,
@@ -1408,6 +1400,24 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     if (!assertCanMutate('create_voucher')) {
       return;
     }
+    if (original.status !== 'قطعی') {
+      playAudioCue('warning', audioEnabled);
+      showToast(
+        `سند ${original.docNumber} پیش‌نویس است؛ به‌جای صدور سند معکوس می‌توانید مستقیماً آن را ویرایش یا حذف کنید.`
+      );
+      return;
+    }
+    if (original.reversalOfDocNumber) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`سند ${original.docNumber} خود یک سند برگشتی است و صدور برگشت روی آن مجاز نیست.`);
+      return;
+    }
+    const alreadyReversed = journals.find((j) => j.reversalOfDocNumber === original.docNumber);
+    if (alreadyReversed) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`برای سند ${original.docNumber} قبلاً سند معکوس (${alreadyReversed.docNumber}) صادر شده است.`);
+      return;
+    }
     const effectiveDate = reversalDate || getTodayShamsi();
     if (isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
       playAudioCue('warning', audioEnabled);
@@ -1650,13 +1660,13 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     inv: InvoiceRecord,
     customToast?: string,
     initialSettlement?: InvoiceInitialSettlement
-  ) => {
+  ): boolean => {
     if (!assertCanMutate('issue_invoice')) {
-      return;
+      return false;
     }
     if (inv.invoiceType !== 'proforma' && isDateInLockedPeriod(inv.date, company.lockedPeriodUntilShamsi)) {
       showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است. تاریخ فاکتور را اصلاح کنید.`);
-      return;
+      return false;
     }
     const deviceShortCode = getActiveDeviceShortCode();
     const autoDocNum = generateNextDocNumber(journals, 0, deviceShortCode);
@@ -1683,7 +1693,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     } catch (err) {
       playAudioCue('warning', audioEnabled);
       showToast(err instanceof Error ? err.message : 'خطا در صدور فاکتور و کنترل موجودی/توازن سند.');
-      return;
+      return false;
     }
     const finalInv = prepared.finalInvoice;
     const nextInvoices = [finalInv, ...invoices];
@@ -1762,6 +1772,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
             } ثبت شد.`
           : `فاکتور ${finalInv.invoiceNumber} با موفقیت صادر شد.`)
     );
+    return true;
   };
 
   const bulkImportInvoicesWithAccounting = (importedInvoices: InvoiceRecord[]) => {
@@ -2043,6 +2054,107 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     options?.onRequestAppLock?.();
   };
 
+  const handleSwitchOrCreateCompany = async (input: {
+    companyId?: string;
+    companyName: string;
+    fiscalYear: string;
+  }) => {
+    if (!assertCanMutate('manage_settings', { allowUninitialized: true })) {
+      return;
+    }
+    const cleanName = input.companyName.trim() || company.companyName;
+    const cleanFy = input.fiscalYear.trim() || company.fiscalYear || '1404';
+    const previousId = activeCompanyId;
+    const target = registerOrSelectCompany({
+      id: input.companyId,
+      companyName: cleanName,
+      fiscalYear: cleanFy,
+    });
+
+    if (target.id === previousId) {
+      setCompany((prev) => ({
+        ...prev,
+        companyName: target.companyName,
+        fiscalYear: cleanFy,
+      }));
+      const meta = syncCompanyRegistry({
+        companyId: target.id,
+        company: { ...company, companyName: target.companyName, fiscalYear: cleanFy },
+      });
+      setCompanies(meta.companies);
+      playAudioCue('click', audioEnabled);
+      showToast(`سال مالی فعال شرکت «${target.companyName}» به ${toPersianDigits(cleanFy)} تغییر یافت.`);
+      return;
+    }
+
+    await flushPendingStorageWrites();
+    lastPersistedValuesRef.current.clear();
+    const res = await reconcileAndHydrateVault(getAllScopedStorageKeys(target.id));
+    const v = res.hydratedValues;
+    const pick = <T,>(baseKey: string, fallback: T): T => {
+      const val = v[resolveCompanyStorageKey(baseKey, target.id)];
+      return val !== undefined ? (val as T) : fallback;
+    };
+
+    const existingCompanyRec = pick<CompanySettings | null>(STORAGE_KEYS.company, null);
+    const nextCompanySettings: CompanySettings = existingCompanyRec
+      ? { ...DEFAULT_COMPANY_SETTINGS, ...existingCompanyRec, fiscalYear: cleanFy }
+      : { ...DEFAULT_COMPANY_SETTINGS, companyName: target.companyName, fiscalYear: cleanFy };
+
+    setActiveCompanyIdState(target.id);
+    setJournals(pick(STORAGE_KEYS.journals, []));
+    setInvoices(pick(STORAGE_KEYS.invoices, []));
+    setCheques(pick(STORAGE_KEYS.cheques, []));
+    setAssets(pick(STORAGE_KEYS.assets, []));
+    setInventory(pick(STORAGE_KEYS.inventory, []));
+    setFifoLayers(pick(STORAGE_KEYS.fifoLayers, []));
+    setMovements(pick(STORAGE_KEYS.movements, []));
+    setBankTxs(pick(STORAGE_KEYS.bankTxs, []));
+    setCurrencies(pick(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES));
+    setParties(pick(STORAGE_KEYS.parties, []));
+    setAccounts(pick(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS));
+    setEmployees(pick(STORAGE_KEYS.employees, []));
+    setCostCenters(pick(STORAGE_KEYS.costCenters, []));
+    setImportDossiers(pick(STORAGE_KEYS.importDossiers, []));
+    setSubcontractJobs(pick(STORAGE_KEYS.subcontractJobs, []));
+    setSnapshots(pick(STORAGE_KEYS.snapshots, []));
+    setVoucherTemplates(pick(STORAGE_KEYS.voucherTemplates, []));
+    setPettyCash(pick(STORAGE_KEYS.pettyCash, []));
+    setRecurringVouchers(pick(STORAGE_KEYS.recurringVouchers, []));
+    setBankLoans(pick(STORAGE_KEYS.bankLoans, []));
+    setDyeLots(pick(STORAGE_KEYS.dyeLots, []));
+    setWarehouseSlips(pick(STORAGE_KEYS.warehouseSlips, []));
+    setBomFormulas(pick(STORAGE_KEYS.bomFormulas, []));
+    setInstallments(pick(STORAGE_KEYS.installments, []));
+    setPinnedInvoices(pick(STORAGE_KEYS.pinnedInvoices, []));
+    setOfflineQueue(pick(STORAGE_KEYS.offlineQueue, []));
+    setAuditLogs(pick(STORAGE_KEYS.auditLogs, []));
+    setNotifications(pick(STORAGE_KEYS.notifications, []));
+    setSavedFilterPresets(pick(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS));
+    setEnterprisePlus(pick(STORAGE_KEYS.enterprisePlus, createEmptyEnterprisePlusState()));
+    setInvoiceSettings(pick(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS));
+    setCompany(nextCompanySettings);
+
+    const nextMode: WorkspaceMode = existingCompanyRec ? res.detectedWorkspaceMode : 'real';
+    setWorkspaceModeState(nextMode);
+    setWorkspaceModeStored(nextMode);
+    saveStored(STORAGE_KEYS.company, nextCompanySettings);
+    if (!existingCompanyRec) {
+      saveStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS);
+    }
+
+    const meta = syncCompanyRegistry({
+      companyId: target.id,
+      company: nextCompanySettings,
+    });
+    setCompanies(meta.companies);
+    setActiveTab('overview');
+    playAudioCue('success', audioEnabled);
+    showToast(
+      `دفتر شرکت «${nextCompanySettings.companyName}» (سال مالی ${toPersianDigits(cleanFy)}) با جداسازی کامل داده‌ها بارگذاری شد.`
+    );
+  };
+
   const handleFinalizeAllDrafts = (): number => {
     if (!assertCanMutate('finalize_voucher')) {
       return 0;
@@ -2114,7 +2226,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     }
 
     const docMap = new Map<string, string>();
-    const fiscalYear = company.fiscalYear || '1404';
+    const fiscalYear = normalizeFiscalYearCode(company.fiscalYear);
     editableDrafts.forEach((d, idx) => {
       docMap.set(d.id, `DOC-${fiscalYear}-${String(maxFinalizedSeq + 1 + idx).padStart(4, '0')}`);
     });
@@ -2211,6 +2323,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
   return {
     accounts,
     actionPaletteOpen,
+    activeCompanyId,
     activeTab,
     aiAssistantOpen,
     aiModels,
@@ -2225,6 +2338,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     bomFormulas,
     calculatorOpen,
     cheques,
+    companies,
     compactHeaderNav,
     company,
     conflictItemTarget,
@@ -2253,6 +2367,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     handleRunShortcutAction,
     handleSelectTab,
     handleSelectiveReset,
+    handleSwitchOrCreateCompany,
     handleSwitchOperator,
     handleUpdateJournal,
     highContrast,
@@ -2373,7 +2488,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     setVoiceLaunchRequest,
     setVoucherTemplates: guardedSetVoucherTemplates,
     setWarehouseSlips: guardedSetWarehouseSlips,
-    setZenTableMode,
     settingsInitialTab,
     settingsModalOpen,
     shortcutHelpOpen,
@@ -2390,6 +2504,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     toggleFullWidthMode,
     toggleNavLayoutMode,
     togglePinModule,
+    reorderPinnedModules,
     toggleSidebarPinned,
     userPrefs,
     voiceLaunchRequest,
@@ -2397,6 +2512,5 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     warehouseSlips,
     workspaceMode,
     workspaceSetupRequired: workspaceMode === 'uninitialized',
-    zenTableMode,
   };
 }

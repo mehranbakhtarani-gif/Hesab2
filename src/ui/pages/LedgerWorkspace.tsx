@@ -9,6 +9,7 @@ import {
   normalizeDigitsToAscii,
   toPersianDigits,
 } from '../../core/domain/accountingData';
+import { isDateInFiscalYear, normalizeFiscalYearCode } from '../../core/domain/accountingCore';
 import {
   downloadCsvFile,
   exportBulkImportTemplateXlsx,
@@ -19,21 +20,40 @@ import { parseHolooJournalRows } from '../../core/services/holooExcelImport';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
 import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
-import { ColumnPreferenceMap, CurrencyUnit, JournalEntry, RbacPermissions, VoucherTemplateRecord, VoucherType } from '../../core/domain/types';
+import {
+  ChequeItem,
+  ColumnPreferenceMap,
+  CurrencyUnit,
+  InvoiceRecord,
+  InvoiceStatus,
+  JournalEntry,
+  PartyRecord,
+  RbacPermissions,
+  VoucherTemplateRecord,
+  VoucherType,
+} from '../../core/domain/types';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from '../components/ParityOverlays';
-import { AmountInput, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
+import { AmountInput, BottomSheetGrabHandle, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
 import { QuickPeekCard } from '../components/QuickPeekCard';
 import { TactileCopyButton } from '../components/MotionPrimitives';
+import { buildUnifiedApprovalQueue } from '../../core/services/bikaranErpEngine';
+import { ApprovalWorkflowPanel } from '../components/ledger/ApprovalWorkflowPanel';
 
 interface LedgerWorkspaceProps {
   journals: JournalEntry[];
+  invoices?: InvoiceRecord[];
+  parties?: PartyRecord[];
+  cheques?: ChequeItem[];
+  operatorName?: string;
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   templates: VoucherTemplateRecord[];
   onAddTemplate: (tpl: VoucherTemplateRecord) => void;
   onDeleteTemplate: (id: string) => void;
   onFinalizeJournal: (id: string) => void;
+  onUpdateInvoiceStatus?: (id: string, status: InvoiceStatus) => void;
+  onNotify?: (msg: string) => void;
   onOpenNewJournal: (template?: Partial<JournalEntry>) => void;
   onBulkImportJournals?: (entries: JournalEntry[]) => void;
   onEditJournal?: (entry: JournalEntry) => void;
@@ -41,6 +61,7 @@ interface LedgerWorkspaceProps {
   onPrintJournal: (entry: JournalEntry) => void;
   onPrintThermalJournal?: (entry: JournalEntry, size?: 'thermal_80mm' | 'thermal_58mm') => void;
   onSelectAccount: (code: string, title: string) => void;
+  fiscalYear?: string;
 }
 
 const VOUCHER_TYPES: ('همه' | VoucherType)[] = [
@@ -55,12 +76,18 @@ const VOUCHER_TYPES: ('همه' | VoucherType)[] = [
 
 export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   journals,
+  invoices = [],
+  parties = [],
+  cheques = [],
+  operatorName,
   currencyUnit,
   permissions,
   templates,
   onAddTemplate,
   onDeleteTemplate,
   onFinalizeJournal,
+  onUpdateInvoiceStatus,
+  onNotify,
   onOpenNewJournal,
   onBulkImportJournals,
   onEditJournal,
@@ -68,7 +95,21 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   onPrintJournal,
   onPrintThermalJournal,
   onSelectAccount,
+  fiscalYear = '1404',
 }) => {
+  const normalizedFy = normalizeFiscalYearCode(fiscalYear);
+  const [ledgerView, setLedgerView] = useState<'journals' | 'approvals'>('journals');
+  const [fiscalScope, setFiscalScope] = useState<'active_year' | 'all'>('active_year');
+  const pendingApprovalCount = useMemo(
+    () =>
+      buildUnifiedApprovalQueue({
+        journals,
+        invoices,
+        parties,
+        cheques,
+      }).filter((item) => !item.decision).length,
+    [journals, invoices, parties, cheques]
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'همه' | 'قطعی' | 'پیش‌نویس'>('همه');
   const [typeFilter, setTypeFilter] = useState<'همه' | VoucherType>('همه');
@@ -84,7 +125,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   const [quickPeekJournal, setQuickPeekJournal] = useState<JournalEntry | null>(null);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [batchJournalText, setBatchJournalText] = useState(
-    '1404/10/01,70401,هزینه اجاره و شارژ,اجاره انبار مرکزی دی‌ماه,45000000,10201,مالک انبار'
+    () => `${normalizedFy}/10/01,70401,هزینه اجاره و شارژ,اجاره انبار مرکزی دی‌ماه,45000000,10201,مالک انبار`
   );
   const [uploadedJournalRows, setUploadedJournalRows] = useState<string[][] | null>(null);
   const [journalImportError, setJournalImportError] = useState('');
@@ -127,24 +168,32 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
     });
   };
 
+  const yearScopedJournals = useMemo(
+    () =>
+      fiscalScope === 'active_year'
+        ? journals.filter((j) => isDateInFiscalYear(j.date, normalizedFy))
+        : journals,
+    [journals, fiscalScope, normalizedFy]
+  );
+
   const duplicatePairs = useMemo(() => {
     const seen = new Map<string, JournalEntry>();
     const dups: JournalEntry[] = [];
-    for (const j of journals) {
+    for (const j of yearScopedJournals) {
       const key = `${normalizeDigitsToAscii(j.date)}::${j.accountCode}::${Math.max(j.debit, j.credit)}`;
       if (seen.has(key)) dups.push(j);
       else seen.set(key, j);
     }
     return dups;
-  }, [journals]);
+  }, [yearScopedJournals]);
 
   const costCenters = useMemo(() => {
     const set = new Set<string>();
-    journals.forEach((j) => {
+    yearScopedJournals.forEach((j) => {
       if (j.costCenter) set.add(j.costCenter);
     });
     return ['همه', ...Array.from(set)];
-  }, [journals]);
+  }, [yearScopedJournals]);
 
   const hasActiveFilters =
     Boolean(search.trim()) ||
@@ -167,7 +216,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
 
   const debouncedSearch = useDebouncedValue(search, 200);
   const filtered = useMemo(() => {
-    const list = journals.filter((j) => {
+    const list = yearScopedJournals.filter((j) => {
       if (statusFilter !== 'همه' && j.status !== statusFilter) return false;
       if (typeFilter !== 'همه' && (j.voucherType ?? 'عمومی') !== typeFilter) return false;
       if (costCenterFilter !== 'همه' && j.costCenter !== costCenterFilter) return false;
@@ -189,7 +238,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       }
       return normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en') * dir;
     });
-  }, [journals, statusFilter, typeFilter, costCenterFilter, dateFrom, dateTo, debouncedSearch, sortBy, sortDir]);
+  }, [yearScopedJournals, statusFilter, typeFilter, costCenterFilter, dateFrom, dateTo, debouncedSearch, sortBy, sortDir]);
 
   const { totalDebit, totalCredit } = useMemo(
     () =>
@@ -289,7 +338,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       {/* Header & Quick Voucher Templates */}
       <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -298,10 +347,64 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               دفتر روزنامه، کل و اسناد حسابداری
             </h1>
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              نمایش {toPersianDigits(filtered.length)} سند از {toPersianDigits(journals.length)} سند ثبت‌شده · کنترل توازن دوبل و قالب‌های آماده
+              نمایش {toPersianDigits(filtered.length)} سند از {toPersianDigits(yearScopedJournals.length)} سند{' '}
+              {fiscalScope === 'active_year' ? `سال مالی ${toPersianDigits(normalizedFy)}` : 'کل سنوات'} · کنترل توازن دوبل و قالب‌های آماده
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setFiscalScope('active_year')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  fiscalScope === 'active_year'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                سال مالی {toPersianDigits(normalizedFy)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiscalScope('all')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  fiscalScope === 'all'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                همه سال‌ها
+              </button>
+            </div>
+            <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setLedgerView('journals')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  ledgerView === 'journals'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                <Icon name="menu_book" className="w-[14px] h-[14px]" aria-hidden="true" />
+                دفتر اسناد
+              </button>
+              <button
+                type="button"
+                onClick={() => setLedgerView('approvals')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  ledgerView === 'approvals'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                <Icon name="fact_check" className="w-[14px] h-[14px]" aria-hidden="true" />
+                کارتابل تایید
+                {pendingApprovalCount > 0 && (
+                  <span className="tabular-nums">({toPersianDigits(pendingApprovalCount)})</span>
+                )}
+              </button>
+            </div>
             <TableColumnCustomizer
               columns={[
                 { key: 'date', label: 'تاریخ سند' },
@@ -538,7 +641,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 dir="ltr"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                placeholder="1404/09/01"
+                placeholder={`${normalizedFy}/01/01`}
                 className="w-28 px-2 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
               />
             </label>
@@ -549,7 +652,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 dir="ltr"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                placeholder="1404/09/30"
+                placeholder={`${normalizedFy}/12/29`}
                 className="w-28 px-2 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
               />
             </label>
@@ -648,8 +751,22 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         </div>
       </article>
 
-      {/* Journals Table */}
-      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+      {/* Approval Queue OR Journals Table */}
+      {ledgerView === 'approvals' ? (
+        <ApprovalWorkflowPanel
+          journals={journals}
+          invoices={invoices}
+          parties={parties}
+          cheques={cheques}
+          currencyUnit={currencyUnit}
+          canApprove={permissions.canFinalizeVoucher}
+          operatorName={operatorName}
+          onFinalizeJournal={onFinalizeJournal}
+          onUpdateInvoiceStatus={onUpdateInvoiceStatus}
+          onNotify={onNotify}
+        />
+      ) : (
+      <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento">
         {filtered.length === 0 ? (
           <EmptyState
             icon="search_off"
@@ -861,18 +978,22 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                               قطعی‌سازی
                             </button>
                           )}
-                          {onEditJournal && permissions.canCreateVoucher && (
+                          {onEditJournal && permissions.canCreateVoucher && j.status !== 'قطعی' && (
                             <button
                               type="button"
                               onClick={() => onEditJournal(j)}
                               aria-label={`ویرایش سند ${j.docNumber}`}
-                              title="ویرایش آرتیکل‌های سند"
+                              title="ویرایش آرتیکل‌های سند پیش‌نویس"
                               className="p-1.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary cursor-pointer"
                             >
                               <Icon name="edit" className="w-[15px] h-[15px]" aria-hidden="true" />
                             </button>
                           )}
-                          {onReverseJournal && permissions.canCreateVoucher && (
+                          {onReverseJournal &&
+                            permissions.canCreateVoucher &&
+                            j.status === 'قطعی' &&
+                            !j.reversalOfDocNumber &&
+                            !journals.some((r) => r.reversalOfDocNumber === j.docNumber) && (
                             <button
                               type="button"
                               onClick={() => onReverseJournal(j)}
@@ -980,11 +1101,12 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           </>
         )}
       </article>
+      )}
 
       {/* Custom Template Creator Modal */}
       {tplModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           onClick={() => setTplModalOpen(false)}
@@ -1010,8 +1132,9 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               setTplModalOpen(false);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
+            <BottomSheetGrabHandle />
             <h2 className="font-title text-[15px] font-bold">ذخیره قالب آماده سند حسابداری</h2>
             <input type="text" required value={tplLabel} onChange={(e) => setTplLabel(e.target.value)} placeholder="عنوان قالب (مثلاً پرداخت حمل بار)..." className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1038,18 +1161,19 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       {/* Split Compare Two Vouchers Modal */}
       {compareOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           onClick={() => setCompareOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
+            className="w-full max-w-3xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
+            <BottomSheetGrabHandle />
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-[15px] font-bold">مقایسه تطبیقی ۲ سند حسابداری</h2>
-              <button type="button" onClick={() => setCompareOpen(false)} className="p-1 cursor-pointer">
+              <button type="button" onClick={() => setCompareOpen(false)} aria-label="بستن مقایسه اسناد" className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer">
                 <Icon name="close" className="" />
               </button>
             </div>
@@ -1086,12 +1210,13 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       {/* Batch Journal Excel/CSV Import Modal */}
       {batchModalOpen && onBulkImportJournals && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
           role="dialog"
           aria-modal="true"
           onClick={() => setBatchModalOpen(false)}
         >
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
+            <BottomSheetGrabHandle />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-title text-[15px] font-bold">ورود گروهی اسناد روزنامه از اکسل / CSV</h2>
@@ -1225,21 +1350,21 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         if (!doc) return null;
         return (
           <div
-            className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
+            className="fixed inset-0 z-[90] flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
             role="dialog"
             aria-modal="true"
             onClick={() => setInspectedJournalId(null)}
           >
             <aside
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md h-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 overflow-y-auto flex flex-col gap-3.5 text-[12px]"
+              className="w-full max-w-md h-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 overflow-y-auto flex flex-col gap-3.5 text-[12px]"
             >
               <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
                 <div>
                   <h2 className="font-title text-[15px] font-bold font-mono">{doc.docNumber}</h2>
                   <div className="text-[11px] text-light-on-surface-variant">{doc.date} · {doc.voucherType ?? 'عمومی'} · {doc.status}</div>
                 </div>
-                <button type="button" onClick={() => setInspectedJournalId(null)} aria-label="بستن جزئیات سند" className="p-1 cursor-pointer">
+                <button type="button" onClick={() => setInspectedJournalId(null)} aria-label="بستن جزئیات سند" className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer shrink-0">
                   <Icon name="close" className="" />
                 </button>
               </div>
@@ -1275,7 +1400,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                       <div className="font-bold">{line.accountCode} · {line.accountName}</div>
                       <div className="text-light-on-surface-variant">{line.description}</div>
                     </button>
-                    <div className="font-mono tabular-nums sensitive-money shrink-0">
+                    <div className="tabular-nums font-semibold sensitive-money shrink-0">
                       {line.debit > 0 ? `بد: ${formatMoney(line.debit, currencyUnit, false)}` : `بس: ${formatMoney(line.credit, currencyUnit, false)}`}
                     </div>
                   </div>
@@ -1286,21 +1411,37 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => onFinalizeJournal(doc.id)}
-                    className="flex-1 py-2 rounded-xl bg-success text-white font-bold cursor-pointer"
+                    className="flex-1 min-h-[38px] py-2 rounded-xl bg-success text-white font-bold cursor-pointer"
                   >
                     قطعی‌سازی سند
                   </button>
                 )}
-                {onEditJournal && permissions.canCreateVoucher && (
+                {onEditJournal && permissions.canCreateVoucher && doc.status !== 'قطعی' && (
                   <button
                     type="button"
                     onClick={() => {
                       setInspectedJournalId(null);
                       onEditJournal(doc);
                     }}
-                    className="flex-1 py-2 rounded-xl bg-light-primary/10 text-light-primary font-bold cursor-pointer"
+                    className="flex-1 min-h-[38px] py-2 rounded-xl bg-light-primary/10 text-light-primary font-bold cursor-pointer"
                   >
                     ویرایش
+                  </button>
+                )}
+                {onReverseJournal &&
+                  permissions.canCreateVoucher &&
+                  doc.status === 'قطعی' &&
+                  !doc.reversalOfDocNumber &&
+                  !journals.some((r) => r.reversalOfDocNumber === doc.docNumber) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectedJournalId(null);
+                      onReverseJournal(doc);
+                    }}
+                    className="flex-1 min-h-[38px] py-2 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-200 font-bold cursor-pointer"
+                  >
+                    سند معکوس
                   </button>
                 )}
                 <button

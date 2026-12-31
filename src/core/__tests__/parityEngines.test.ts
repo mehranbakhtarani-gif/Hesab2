@@ -78,8 +78,8 @@ test('Party sorting, collection reminder, and broker commissions compute reliabl
 test('Action palette search matches Persian and English shortcut keywords', () => {
   const res1 = filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, 'فاکتور');
   assert.ok(res1.some((e) => e.tab === 'invoices'));
-  const res2 = filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, 'Alt+F');
-  assert.ok(res2.some((e) => e.actionId === 'toggle_zen'));
+  const res2 = filterPaletteItems(STATIC_ACTION_PALETTE_ENTRIES, 'Alt+D');
+  assert.ok(res2.some((e) => e.actionId === 'toggle_density'));
 });
 
 test('Financial heatmap and offline queue conflict resolution work cleanly', () => {

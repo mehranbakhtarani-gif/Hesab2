@@ -23,7 +23,6 @@ interface StudioLivePreviewStageProps {
   userPrefs: UserPreferences;
   navLayoutMode: 'topbar' | 'rail';
   fullWidthMode: boolean;
-  execMode: boolean;
   cardVis: Record<OverviewCardKey, boolean>;
   previewActiveTab: NavTab;
   onSelectPreviewTab: (tab: NavTab) => void;
@@ -41,10 +40,10 @@ const SCOPE_LABELS: Record<AllTargetScope, string> = {
 };
 
 const TAB_TITLE_MAP: Record<StudioPreviewTab, string> = {
-  appearance: 'پوسته، شیشه و دکمه‌ها',
-  header: 'هدر، ابزارها و نوار ارز',
+  appearance: 'فضا، شیشه و نور',
+  header: 'هدر، ابزارها و نرخ ارز',
   navigation: 'ناوبری، سایدبار و داک',
-  cards: 'کارت‌های واقعی داشبورد',
+  cards: 'چیدمان کارت‌ها و صفحه',
 };
 
 export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
@@ -55,7 +54,6 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
   userPrefs,
   navLayoutMode,
   fullWidthMode,
-  execMode,
   cardVis,
   previewActiveTab,
   onSelectPreviewTab,
@@ -64,15 +62,21 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
   pinned = false,
   onTogglePin,
 }) => {
+  const ambientAtmosphere = resolveScopedUiOption(layout, targetScope, 'ambientAtmosphere');
+  const backgroundTexture = resolveScopedUiOption(layout, targetScope, 'backgroundTexture');
+  const glassBlurPx = resolveScopedUiValue(layout, targetScope, 'glassBlurPx');
+  const glassOpacityPct = resolveScopedUiValue(layout, targetScope, 'glassOpacityPct');
+  const ambientOrbsEnabled = resolveScopedUiOption(layout, targetScope, 'ambientOrbsEnabled');
+  const cardDepth = resolveScopedUiOption(layout, targetScope, 'cardDepthMode');
+
   const isDarkSurface =
-    themeMode === 'dark' || themeMode === 'aura' || layout.ambientAtmosphere === 'oled';
+    themeMode === 'dark' || themeMode === 'aura' || ambientAtmosphere === 'oled';
 
   const accentDef =
-    UI_ACCENT_PRESETS.find((p) => p.id === (userPrefs.uiAccentPreset ?? 'billion-crimson')) ??
+    UI_ACCENT_PRESETS.find((p) => p.id === (userPrefs.uiAccentPreset ?? 'aura-luminous')) ??
     UI_ACCENT_PRESETS[0];
   const accentHex = isDarkSurface ? accentDef.darkPrimaryHex : accentDef.primaryHex;
 
-  // Resolve device-scoped geometry and visual styles
   const headerH = resolveScopedUiValue(layout, targetScope, 'headerHeightPx');
   const headerR = resolveScopedUiValue(layout, targetScope, 'headerRadiusPx');
   const headerTop = resolveScopedUiValue(layout, targetScope, 'headerTopGapPx');
@@ -80,10 +84,17 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
   const headerInset = resolveScopedUiValue(layout, targetScope, 'headerSideInsetPx');
   const headerMaxW = resolveScopedUiValue(layout, targetScope, 'headerMaxWidthPx');
   const headerStyle = resolveScopedUiOption(layout, targetScope, 'headerStyle');
+  const headerShadow = resolveScopedUiOption(layout, targetScope, 'headerShadow');
+  const showHeaderBrandTitle = resolveScopedUiOption(layout, targetScope, 'showHeaderBrandTitle');
+  const showBrandSubtitle = resolveScopedUiOption(layout, targetScope, 'showBrandSubtitle');
+  const showCompanyBadge = resolveScopedUiOption(layout, targetScope, 'showCompanyBadge');
+  const showHeaderNav = resolveScopedUiOption(layout, targetScope, 'showHeaderNav');
+  const compactHeaderTabs = resolveScopedUiOption(layout, targetScope, 'compactHeaderTabs');
 
   const navWidth = resolveScopedUiValue(layout, targetScope, 'navWidthPx');
   const navStyle = resolveScopedUiOption(layout, targetScope, 'navStyle');
   const navSize = resolveScopedUiOption(layout, targetScope, 'navSize');
+  const navIconSize = resolveScopedUiOption(layout, targetScope, 'navIconSize');
   const navTabH = resolveScopedUiValue(layout, targetScope, 'navTabHeightPx');
   const navTabPx = resolveScopedUiValue(layout, targetScope, 'navTabPaddingPx');
   const navGap = resolveScopedUiValue(layout, targetScope, 'navItemGapPx');
@@ -94,18 +105,29 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
   const dockRadius = resolveScopedUiValue(layout, targetScope, 'dockRadiusPx');
   const dockBottom = resolveScopedUiValue(layout, targetScope, 'dockBottomGapPx');
   const dockShowLabels = resolveScopedUiOption(layout, targetScope, 'dockShowLabels');
+  const dockAlign = resolveScopedUiOption(layout, targetScope, 'dockAlign');
+  const showFloatingActionDock = resolveScopedUiOption(
+    layout,
+    targetScope,
+    'showFloatingActionDock'
+  );
 
   const cardRadius = resolveScopedUiValue(layout, targetScope, 'cardRadiusPx');
   const sectionGap = resolveScopedUiValue(layout, targetScope, 'sectionGapPx');
   const pagePadding = resolveScopedUiValue(layout, targetScope, 'pagePaddingPx');
   const cardStyle = resolveScopedUiOption(layout, targetScope, 'cardStyle');
   const cardDensity = resolveScopedUiOption(layout, targetScope, 'cardDensity');
+  const overviewGridCols = resolveScopedUiOption(layout, targetScope, 'overviewGridCols');
+  const tableGridLines = resolveScopedUiOption(layout, targetScope, 'tableGridLines');
 
   const isMobileFrame = targetScope === 'mobile';
   const isTabletFrame = targetScope === 'tablet';
   const showMiniSidebar = !isMobileFrame && !isTabletFrame && navLayoutMode === 'rail';
-  const showMiniDock = isMobileFrame || isTabletFrame || activeTab === 'navigation';
-  const showMiniHeaderNav = !isMobileFrame && !showMiniSidebar && layout.showHeaderNav !== false;
+  const showMiniMobileDock = isMobileFrame || isTabletFrame;
+  const showMiniDesktopDock = !isMobileFrame && !isTabletFrame && showFloatingActionDock !== false;
+  const showMiniDock = showMiniMobileDock || showMiniDesktopDock;
+  const showMiniHeaderNav =
+    !isMobileFrame && !isTabletFrame && !showMiniSidebar && showHeaderNav !== false;
 
   const effectiveHeaderR = headerStyle === 'floating' ? Math.max(headerR, 24) : headerR;
   const effectiveHeaderInset =
@@ -126,64 +148,51 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
     .map((id) => HEADER_ACTION_META.find((m) => m.id === id))
     .filter((x): x is (typeof HEADER_ACTION_META)[number] => Boolean(x));
 
-  const visibleCards = layout.overviewCardOrder.filter((key) => {
-    if (cardVis[key] === false) return false;
-    if (execMode && (key === 'hubMap' || key === 'ledgers')) return false;
-    return true;
-  });
+  const visibleCards = layout.overviewCardOrder.filter((key) => cardVis[key] !== false);
+  const showAmbientOrbs = ambientOrbsEnabled !== false && layout.motionLevel !== 'off';
 
-  const bgSceneMode = layout.bgSceneMode ?? 'warehouse';
-  const bgOpacity = Math.max(0.15, Math.min(1, (layout.bgOpacityPct ?? 100) / 100));
-  const showAmbientOrbs = layout.ambientOrbsEnabled !== false && layout.motionLevel !== 'off';
-  const headerShadow = layout.headerShadow ?? 'soft';
-  const cardDepth = layout.cardDepthMode ?? 'soft';
-  const dockAlign = layout.dockAlign ?? 'center';
-  const navIconSize = layout.navIconSize ?? 'md';
   const miniIconCls =
     navIconSize === 'sm' ? 'w-2 h-2' : navIconSize === 'lg' ? 'w-3.5 h-3.5' : 'w-2.5 h-2.5';
   const miniDockIconCls =
     navIconSize === 'sm' ? 'w-2.5 h-2.5' : navIconSize === 'lg' ? 'w-4 h-4' : 'w-3 h-3';
 
-  // Canvas background matching themeMode + bgSceneMode + ambientAtmosphere + texture
   const canvasGradient =
-    layout.ambientAtmosphere === 'oled' && isDarkSurface
+    ambientAtmosphere === 'oled' && isDarkSurface
       ? 'linear-gradient(155deg, #020306 0%, #070a14 100%)'
-      : layout.ambientAtmosphere === 'paper'
+      : ambientAtmosphere === 'paper'
       ? isDarkSurface
         ? 'linear-gradient(145deg, #1d1610 0%, #2a2016 100%)'
         : 'linear-gradient(145deg, #fcf5e8 0%, #f1e2c9 100%)'
-      : layout.ambientAtmosphere === 'calm-aurora'
+      : ambientAtmosphere === 'calm-aurora'
       ? isDarkSurface
         ? 'linear-gradient(145deg, #0c1228 0%, #192444 55%, #0e2926 100%)'
         : 'linear-gradient(145deg, #e7ecff 0%, #dff2ff 55%, #d3fae8 100%)'
-      : layout.ambientAtmosphere === 'ocean-mist'
+      : ambientAtmosphere === 'ocean-mist'
       ? isDarkSurface
         ? 'linear-gradient(145deg, #071b28 0%, #0d2e3d 100%)'
         : 'linear-gradient(145deg, #daf1ff 0%, #c8fbf0 100%)'
-      : bgSceneMode === 'studio-clean'
-      ? isDarkSurface
-        ? '#0b1120'
-        : '#f1f5f9'
+      : themeMode === 'aura'
+      ? 'radial-gradient(circle at 50% 20%, #100b2a 0%, #03040a 75%)'
       : isDarkSurface
-      ? 'linear-gradient(145deg, #0d1526 0%, #17233b 100%)'
-      : 'linear-gradient(145deg, #eef2f7 0%, #dde6f2 100%)';
+      ? 'linear-gradient(155deg, #182238 0%, #1f2d4b 100%)'
+      : 'linear-gradient(145deg, #f2f5fc 0%, #e4ecf8 100%)';
 
   const textureOverlay =
-    layout.backgroundTexture === 'mesh'
+    backgroundTexture === 'mesh'
       ? {
           backgroundImage: isDarkSurface
-            ? 'linear-gradient(to right, rgba(226,232,240,0.065) 1px, transparent 1px), linear-gradient(to bottom, rgba(226,232,240,0.065) 1px, transparent 1px)'
+            ? 'linear-gradient(to right, rgba(226,232,240,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(226,232,240,0.07) 1px, transparent 1px)'
             : 'linear-gradient(to right, rgba(15,23,42,0.065) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,23,42,0.065) 1px, transparent 1px)',
           backgroundSize: '18px 18px',
         }
-      : layout.backgroundTexture === 'dots'
+      : backgroundTexture === 'dots'
       ? {
           backgroundImage: isDarkSurface
             ? 'radial-gradient(rgba(226,232,240,0.14) 1px, transparent 1px)'
             : 'radial-gradient(rgba(15,23,42,0.15) 1px, transparent 1px)',
           backgroundSize: '12px 12px',
         }
-      : layout.backgroundTexture === 'diagonal'
+      : backgroundTexture === 'diagonal'
       ? {
           backgroundImage: isDarkSurface
             ? 'repeating-linear-gradient(135deg, rgba(226,232,240,0.06) 0, rgba(226,232,240,0.06) 1px, transparent 1px, transparent 10px)'
@@ -212,28 +221,28 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
         : cardDensity === 'spacious'
         ? '10px 11px'
         : '7px 9px',
-    backdropFilter: cardStyle === 'flat' ? 'none' : `blur(${Math.min(14, layout.glassBlurPx)}px)`,
+    backdropFilter: cardStyle === 'flat' ? 'none' : `blur(${Math.min(14, glassBlurPx)}px)`,
     backgroundColor:
       cardStyle === 'flat'
         ? isDarkSurface
-          ? 'rgba(20, 30, 50, 0.88)'
-          : 'rgba(241, 245, 249, 0.9)'
+          ? 'rgba(16, 22, 39, 0.88)'
+          : 'rgba(241, 245, 255, 0.9)'
         : cardStyle === 'elevated'
         ? isDarkSurface
-          ? 'rgba(18, 27, 46, 0.94)'
+          ? 'rgba(20, 28, 48, 0.94)'
           : 'rgba(255, 255, 255, 0.94)'
         : cardStyle === 'bordered'
         ? isDarkSurface
-          ? 'rgba(18, 27, 46, 0.84)'
-          : 'rgba(255, 255, 255, 0.84)'
+          ? 'rgba(20, 28, 48, 0.82)'
+          : 'rgba(255, 255, 255, 0.82)'
         : isDarkSurface
-        ? `rgba(17, 25, 42, ${Math.min(0.95, Math.max(0.28, layout.glassOpacityPct / 100 + 0.16))})`
-        : `rgba(255, 255, 255, ${Math.min(0.96, Math.max(0.28, layout.glassOpacityPct / 100 + 0.2))})`,
+        ? `rgba(22, 31, 52, ${Math.min(0.95, Math.max(0.2, glassOpacityPct / 100 + 0.12))})`
+        : `rgba(255, 255, 255, ${Math.min(0.96, Math.max(0.22, glassOpacityPct / 100 + 0.16))})`,
     border:
       cardStyle === 'flat'
         ? '1px solid transparent'
         : cardStyle === 'bordered'
-        ? `1.5px solid ${isDarkSurface ? 'rgba(226,232,240,0.3)' : 'rgba(15,23,42,0.24)'}`
+        ? `1.5px solid ${isDarkSurface ? 'rgba(195,192,255,0.32)' : 'rgba(15,23,42,0.24)'}`
         : `1px solid ${isDarkSurface ? 'rgba(226,232,240,0.16)' : 'rgba(15,23,42,0.1)'}`,
     boxShadow: resolvedShadow,
   };
@@ -282,7 +291,12 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                   className="w-1 rounded-t-xs"
                   style={{
                     height: `${h}%`,
-                    backgroundColor: idx === 5 ? accentHex : isDarkSurface ? 'rgba(148,163,184,0.4)' : 'rgba(100,116,139,0.35)',
+                    backgroundColor:
+                      idx === 5
+                        ? accentHex
+                        : isDarkSurface
+                        ? 'rgba(148,163,184,0.4)'
+                        : 'rgba(100,116,139,0.35)',
                   }}
                 />
               ))}
@@ -306,7 +320,13 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                 isDarkSurface ? 'border-white/10' : 'border-slate-900/8'
               } ${isDenseTable ? 'py-0.5' : 'py-1'}`}
             >
-              <span className="truncate opacity-85">{row.name}</span>
+              <span
+                className={`truncate opacity-85 ${
+                  tableGridLines ? 'pe-1.5 border-e border-current/15' : ''
+                }`}
+              >
+                {row.name}
+              </span>
               <span className="font-bold tabular-nums">{toPersianDigits(row.val)}</span>
             </div>
           ))}
@@ -332,7 +352,9 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                     : 'bg-amber-500/18 text-amber-700 dark:text-amber-300'
                 }`}
               >
-                <span className={`w-1 h-1 rounded-full ${w.ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span
+                  className={`w-1 h-1 rounded-full ${w.ok ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                />
                 <span className="truncate">{w.name}</span>
               </span>
             ))}
@@ -346,7 +368,9 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-1 text-[8px] font-bold">
             <span className="truncate">تراز نقدینگی ۷ روزه</span>
-            <span className="tabular-nums text-sky-600 dark:text-sky-400">{toPersianDigits('94')}٪</span>
+            <span className="tabular-nums text-sky-600 dark:text-sky-400">
+              {toPersianDigits('94')}٪
+            </span>
           </div>
           <div className="h-1.5 rounded-full bg-slate-400/25 overflow-hidden flex">
             <span className="h-full rounded-full" style={{ width: '68%', backgroundColor: accentHex }} />
@@ -355,7 +379,6 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
       );
     }
 
-    // calendar heatmap
     return (
       <div className="space-y-1">
         <div className="text-[8px] font-bold opacity-80 truncate">{label}</div>
@@ -380,16 +403,16 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface-container/80 dark:bg-dark-surface-container/80 overflow-hidden shadow-sm">
-      {/* Stage Top Pill Header */}
-      <div className="px-3 py-1.5 flex items-center justify-between gap-2 border-b border-light-outline-variant/65 dark:border-dark-outline-variant/65 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90">
+    <div className="border border-[var(--aura-divider)] rounded-2xl overflow-hidden bg-[var(--aura-surface-subtle)]">
+      {/* Stage Top Bar */}
+      <div className="px-3 py-1.5 flex items-center justify-between gap-2 border-b border-[var(--aura-divider)]">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" aria-hidden="true" />
-          <span className="text-[10.5px] font-bold text-light-on-surface dark:text-dark-on-surface truncate">
-            پیش‌نمایش زنده: {TAB_TITLE_MAP[activeTab]}
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-bold text-[var(--aura-text-primary)] truncate">
+            {TAB_TITLE_MAP[activeTab]}
           </span>
-          <span className="px-1.5 py-0.5 rounded-md bg-light-primary/12 text-light-primary dark:text-dark-primary text-[9px] font-bold shrink-0 whitespace-nowrap">
-            {SCOPE_LABELS[targetScope]}
+          <span className="text-[10px] font-semibold text-[var(--aura-text-accent)] shrink-0">
+            · {SCOPE_LABELS[targetScope]}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -398,10 +421,10 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
               type="button"
               onClick={onTogglePin}
               aria-pressed={pinned}
-              className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap ${
+              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                 pinned
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant hover:text-light-on-surface'
+                  ? 'bg-[#3525CD] text-white'
+                  : 'text-[var(--aura-text-muted)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)]'
               }`}
             >
               <Icon name="push_pin" className="w-3 h-3" aria-hidden="true" />
@@ -411,9 +434,9 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
           <button
             type="button"
             onClick={onToggleOpen}
-            className="text-[10px] font-bold text-light-primary dark:text-dark-primary hover:underline cursor-pointer inline-flex items-center gap-0.5 shrink-0 whitespace-nowrap"
+            className="text-[10.5px] font-bold text-[var(--aura-text-accent)] hover:underline cursor-pointer inline-flex items-center gap-0.5 shrink-0 whitespace-nowrap"
           >
-            <span>{open ? 'جمع کردن' : 'نمایش زنده'}</span>
+            <span>{open ? 'جمع' : 'باز کردن'}</span>
             <Icon name={open ? 'expand_less' : 'expand_more'} className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
@@ -421,38 +444,23 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
 
       {open && (
         <div
-          className={`p-2 bg-slate-900/[0.04] dark:bg-black/25 ${
-            pinned ? 'max-h-[148px] overflow-y-auto overscroll-contain' : ''
+          className={`p-2 bg-slate-900/[0.03] dark:bg-black/25 ${
+            pinned ? 'max-h-[154px] overflow-y-auto overscroll-contain' : ''
           }`}
         >
           {/* Device Viewport Silhouette Frame */}
           <div
-            className={`mx-auto transition-all duration-200 overflow-hidden border shadow-md relative ${
-              isDarkSurface
-                ? 'border-white/18 text-slate-100'
-                : 'border-slate-900/16 text-slate-900'
+            className={`mx-auto transition-all duration-200 overflow-hidden border relative ${
+              isDarkSurface ? 'border-white/15 text-slate-100' : 'border-slate-900/14 text-slate-900'
             } ${
               isMobileFrame
-                ? 'w-[228px] max-w-full rounded-[22px]'
+                ? 'w-[228px] max-w-full rounded-[20px]'
                 : isTabletFrame
-                ? 'w-[298px] max-w-full rounded-[18px]'
+                ? 'w-[300px] max-w-full rounded-[16px]'
                 : 'w-full rounded-xl'
             }`}
             style={{ background: canvasGradient }}
           >
-            {bgSceneMode === 'warehouse' && (
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background: isDarkSurface
-                    ? 'radial-gradient(circle at 60% 45%, rgba(56, 189, 248, 0.14), rgba(15, 23, 42, 0.3) 65%)'
-                    : 'radial-gradient(circle at 60% 45%, rgba(14, 165, 233, 0.1), rgba(255, 255, 255, 0.22) 65%)',
-                  opacity: bgOpacity,
-                  filter: (layout.bgBlurPx ?? 0) > 0 ? `blur(${Math.min(6, Math.round((layout.bgBlurPx ?? 0) / 3))}px)` : undefined,
-                }}
-              />
-            )}
             {showAmbientOrbs && (
               <>
                 <span
@@ -460,9 +468,9 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                   className="absolute -top-6 -start-6 w-24 h-24 rounded-full pointer-events-none blur-xl"
                   style={{
                     backgroundColor:
-                      layout.ambientAtmosphere === 'paper'
+                      ambientAtmosphere === 'paper'
                         ? 'rgba(245, 158, 11, 0.25)'
-                        : layout.ambientAtmosphere === 'ocean-mist'
+                        : ambientAtmosphere === 'ocean-mist'
                         ? 'rgba(6, 182, 212, 0.28)'
                         : 'rgba(99, 102, 241, 0.28)',
                   }}
@@ -472,7 +480,7 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                   className="absolute -bottom-6 -end-6 w-24 h-24 rounded-full pointer-events-none blur-xl"
                   style={{
                     backgroundColor:
-                      layout.ambientAtmosphere === 'paper'
+                      ambientAtmosphere === 'paper'
                         ? 'rgba(217, 119, 6, 0.22)'
                         : 'rgba(16, 185, 129, 0.24)',
                   }}
@@ -495,7 +503,7 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                 }`}
               >
                 <span className="tabular-nums">{toPersianDigits('09:41')}</span>
-                <span className="w-10 h-1.5 rounded-full bg-current opacity-35" />
+                <span className="w-10 h-1 rounded-full bg-current opacity-35" />
                 <span className="tabular-nums">{toPersianDigits('5G')}</span>
               </div>
             ) : (
@@ -512,14 +520,14 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 </div>
                 <span className="text-[8px] font-semibold opacity-75">
-                  {isTabletFrame ? 'نمایشگر تبلت · ۷۶۸px+' : 'Billion Hesab ERP · دسکتاپ'}
+                  {isTabletFrame ? 'تبلت · ۷۶۸ تا ۱۰۲۳px' : 'دسکتاپ · ۱۰۲۴px+'}
                 </span>
               </div>
             )}
 
             {/* Inner Viewport Surface */}
             <div className="relative z-10 flex flex-col">
-              {/* Mini Header Wrapper respecting topGap / bottomGap / sideInset */}
+              {/* Mini Header Wrapper */}
               <div
                 className="transition-all"
                 style={{
@@ -551,16 +559,20 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                         ? isDarkSurface
                           ? '#131d31'
                           : '#ffffff'
+                        : headerStyle === 'floating'
+                        ? isDarkSurface
+                          ? 'rgba(18, 27, 46, 0.9)'
+                          : 'rgba(255, 255, 255, 0.88)'
                         : isDarkSurface
-                        ? 'rgba(18, 27, 46, 0.84)'
-                        : 'rgba(255, 255, 255, 0.86)',
+                        ? 'rgba(18, 27, 46, 0.72)'
+                        : 'rgba(255, 255, 255, 0.72)',
                     boxShadow:
                       headerShadow === 'none'
                         ? 'none'
                         : headerShadow === 'strong'
                         ? '0 10px 22px -6px rgba(15, 23, 42, 0.36)'
                         : headerStyle === 'floating'
-                        ? '0 6px 14px -6px rgba(15, 23, 42, 0.28)'
+                        ? '0 6px 14px -6px rgba(15, 23, 42, 0.24)'
                         : headerStyle === 'solid'
                         ? '0 2px 6px -3px rgba(15, 23, 42, 0.16)'
                         : 'none',
@@ -582,15 +594,15 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                     >
                       <Icon name={layout.brandIconName || 'trending_up'} className="w-2.5 h-2.5" />
                     </span>
-                    {layout.showHeaderBrandTitle !== false && (
+                    {showHeaderBrandTitle !== false && (
                       <div className="leading-none">
                         <div className="text-[8.5px] font-extrabold truncate">بیلیون حساب</div>
-                        {layout.showBrandSubtitle && !isMobileFrame && (
+                        {showBrandSubtitle && !isMobileFrame && (
                           <div className="text-[6.8px] opacity-65">۱۴۰۴ · ERP</div>
                         )}
                       </div>
                     )}
-                    {layout.showCompanyBadge && !isMobileFrame && (
+                    {showCompanyBadge && !isMobileFrame && !isTabletFrame && (
                       <span
                         className={`px-1 py-0.5 rounded-full text-[6.5px] font-bold border truncate max-w-[44px] ${
                           isDarkSurface ? 'bg-slate-800/80 border-white/15' : 'bg-slate-100 border-slate-900/12'
@@ -613,10 +625,10 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                       } ${navStyle === 'boxed' ? 'rounded-md' : 'rounded-full'}`}
                       style={{ gap: `${Math.max(1, Math.round(navGap * 0.55))}px` }}
                     >
-                      {orderedNavItems.slice(0, isTabletFrame ? 3 : 4).map((item) => {
+                      {orderedNavItems.slice(0, 4).map((item) => {
                         const isAct = previewActiveTab === item.id;
                         const ic = layout.navTabIcons?.[item.id] || item.icon;
-                        const showLabel = !layout.compactHeaderTabs || isAct;
+                        const showLabel = !compactHeaderTabs || isAct;
                         return (
                           <button
                             key={`stage-top-${item.id}`}
@@ -710,7 +722,7 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                 </div>
               )}
 
-              {/* Mini Content Body (Optional Sidebar + Realistic Cards Grid) */}
+              {/* Mini Content Body */}
               <div
                 className="flex items-stretch transition-all mx-auto"
                 style={{
@@ -746,7 +758,7 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                           className="w-full px-1.5 py-1 rounded-md flex items-center gap-1 text-[7.5px] font-bold cursor-pointer truncate"
                           style={isAct ? { backgroundColor: accentHex, color: '#fff' } : undefined}
                         >
-                          <Icon name={ic} className="w-2.5 h-2.5 shrink-0" />
+                          <Icon name={ic} className={`${miniIconCls} shrink-0`} />
                           <span className="truncate">{item.label}</span>
                         </button>
                       );
@@ -755,66 +767,43 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                 )}
 
                 <div className="flex-1 min-w-0 space-y-1.5">
-                  {/* Quick actions & appearance bar strip */}
-                  {(activeTab === 'appearance' || (activeTab === 'cards' && layout.showQuickActionsBar !== false)) && (
-                    <div
-                      className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl border"
-                      style={{
-                        backgroundColor: isDarkSurface
-                          ? 'rgba(22, 33, 56, 0.88)'
-                          : 'rgba(255, 255, 255, 0.88)',
-                        borderColor: isDarkSurface
-                          ? 'rgba(226, 232, 240, 0.25)'
-                          : 'rgba(15, 23, 42, 0.18)',
-                      }}
-                    >
-                      <span className="text-[7.5px] font-bold opacity-85 truncate">
-                        {activeTab === 'cards' ? 'نوار دسترسی سریع داشبورد' : 'کنتراست دکمه‌های شیشه‌ای و اقدام سریع'}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="bh-glass-btn px-1.5 py-0.5 rounded-full text-[7.5px] inline-flex items-center gap-0.5">
-                          <Icon name="bolt" className="w-2.5 h-2.5" style={{ color: accentHex }} />
-                          <span>فاکتور سریع</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Real Bento Cards Preview Grid */}
                   <div
                     className={`grid ${
                       isMobileFrame
                         ? 'grid-cols-1'
-                        : layout.overviewGridCols === '3col' && !isTabletFrame
+                        : overviewGridCols === '3col' && !isTabletFrame
                         ? 'grid-cols-3'
                         : 'grid-cols-2'
                     }`}
                     style={{ gap: `${Math.max(4, Math.round(sectionGap * 0.35))}px` }}
                   >
-                    {visibleCards.slice(0, isMobileFrame ? 2 : layout.overviewGridCols === '3col' ? 3 : 4).map((ck) => (
-                      <div key={`stage-card-${ck}`} style={cardSurfaceStyle} className="min-w-0">
-                        {renderMiniCardBody(ck)}
-                      </div>
-                    ))}
+                    {visibleCards
+                      .slice(0, isMobileFrame ? 2 : overviewGridCols === '3col' && !isTabletFrame ? 3 : 4)
+                      .map((ck) => (
+                        <div key={`stage-card-${ck}`} style={cardSurfaceStyle} className="min-w-0">
+                          {renderMiniCardBody(ck)}
+                        </div>
+                      ))}
                   </div>
                 </div>
               </div>
 
               {/* Mini Mobile/Tablet Interactive Bottom Dock */}
-              {showMiniDock && (
+              {showMiniMobileDock && (
                 <div
-                  className="px-2 transition-all"
+                  className="px-2 transition-all flex justify-center"
                   style={{ paddingBottom: `${Math.max(4, Math.round(dockBottom * 0.45))}px` }}
                 >
                   <div
-                    className={`mx-auto flex items-center px-1 border shadow-md transition-all overflow-hidden ${
-                      dockAlign === 'spread' ? 'justify-between px-2' : 'justify-around'
+                    className={`flex items-center px-1 border shadow-md transition-all overflow-hidden ${
+                      dockAlign === 'spread' ? 'justify-between px-2' : 'justify-center'
                     }`}
                     style={{
-                      width: `${dockWidth}%`,
+                      width: dockAlign === 'spread' ? `${isTabletFrame ? Math.max(dockWidth, 82) : dockWidth}%` : 'fit-content',
+                      maxWidth: `${isTabletFrame ? Math.max(dockWidth, 86) : dockWidth}%`,
                       minHeight: `${Math.max(28, Math.round(dockHeight * 0.56))}px`,
                       borderRadius: `${Math.min(24, Math.round(dockRadius * 0.72))}px`,
-                      gap: `${Math.max(1, Math.round(navGap * 0.5))}px`,
+                      gap: `${Math.max(2, Math.round(navGap * 0.6))}px`,
                       backgroundColor: isDarkSurface
                         ? 'rgba(14, 21, 38, 0.94)'
                         : 'rgba(255, 255, 255, 0.94)',
@@ -823,7 +812,10 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                         : 'rgba(15, 23, 42, 0.16)',
                     }}
                   >
-                    {layout.mobileDockTabs.map((tabId) => {
+                    {(isTabletFrame
+                      ? orderedNavItems.slice(0, 6).map((x) => x.id)
+                      : layout.mobileDockTabs
+                    ).map((tabId) => {
                       const meta = PRIMARY_NAV_ITEMS.find((p) => p.id === tabId);
                       if (!meta) return null;
                       const isAct = previewActiveTab === tabId;
@@ -849,6 +841,33 @@ export const StudioLivePreviewStage: React.FC<StudioLivePreviewStageProps> = ({
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+              )}
+
+              {/* Mini Desktop SmartFloatingDock Preview */}
+              {showMiniDesktopDock && (
+                <div className="px-2 pb-1.5 flex justify-end">
+                  <div
+                    className="inline-flex items-center gap-1 px-1.5 py-1 rounded-full border shadow-md text-[7.5px] font-bold"
+                    style={{
+                      backgroundColor: isDarkSurface
+                        ? 'rgba(14, 21, 38, 0.92)'
+                        : 'rgba(255, 255, 255, 0.94)',
+                      borderColor: isDarkSurface
+                        ? 'rgba(226, 232, 240, 0.22)'
+                        : 'rgba(15, 23, 42, 0.16)',
+                    }}
+                  >
+                    <span
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-white"
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      <Icon name="bolt" className="w-2.5 h-2.5" />
+                      <span>ابزار سریع</span>
+                    </span>
+                    <Icon name="receipt_long" className="w-2.5 h-2.5 opacity-70" />
+                    <Icon name="smart_toy" className="w-2.5 h-2.5 opacity-70" />
                   </div>
                 </div>
               )}

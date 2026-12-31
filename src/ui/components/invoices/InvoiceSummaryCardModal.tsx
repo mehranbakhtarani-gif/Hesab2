@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from '../Icon';
 import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from '../MotionPrimitives';
+import { ModalPortal } from '../ModalPortal';
 import { formatMoney, toPersianDigits } from '../../../core/domain/accountingData';
 import type { CurrencyUnit, InvoiceRecord } from '../../../core/domain/types';
 
@@ -47,8 +48,9 @@ export const InvoiceSummaryCardModal: React.FC<InvoiceSummaryCardModalProps> = (
   };
 
   return (
-    <AnimatePresence>
-      {invoice && (
+    <ModalPortal>
+      <AnimatePresence>
+        {invoice && (
         <motion.div
           key="invoice-summary-card-backdrop"
           role="dialog"
@@ -153,6 +155,7 @@ export const InvoiceSummaryCardModal: React.FC<InvoiceSummaryCardModalProps> = (
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 };

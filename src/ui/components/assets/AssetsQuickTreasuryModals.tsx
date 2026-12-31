@@ -27,6 +27,7 @@ interface AssetsQuickTreasuryModalsProps {
   setShiftOpen: (open: boolean) => void;
   shiftCountedCash: string;
   setShiftCountedCash: (val: string) => void;
+  cashboxBookBalanceIrr?: number;
 }
 
 export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps> = ({
@@ -51,7 +52,11 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
   setShiftOpen,
   shiftCountedCash,
   setShiftCountedCash,
-}) => (
+  cashboxBookBalanceIrr = 22_500_000,
+}) => {
+  const [transferErr, setTransferErr] = React.useState('');
+
+  return (
   <>
     {/* Bank SMS Parser Modal */}
     <MobileBottomSheet
@@ -107,7 +112,10 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
     {/* Fund Transfer Modal */}
     <MobileBottomSheet
       open={transferOpen}
-      onClose={() => setTransferOpen(false)}
+      onClose={() => {
+        setTransferErr('');
+        setTransferOpen(false);
+      }}
       ariaLabel="انتقال وجه بین صندوق، بانک و تنخواه"
       maxWidthClass="max-w-md"
     >
@@ -116,27 +124,43 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
         onKeyDown={(e) => handleFormEnterKeyDown(e)}
         onSubmit={(e) => {
           e.preventDefault();
+          setTransferErr('');
+          if (txFrom === txTo) {
+            setTransferErr('حساب مبدا و حساب مقصد نمی‌توانند یکسان باشند.');
+            return;
+          }
+          const amt = Math.round(Number(txAmt) || 0);
+          if (!Number.isFinite(amt) || amt <= 0) {
+            setTransferErr('مبلغ انتقال باید بزرگ‌تر از صفر باشد.');
+            return;
+          }
           setSmartDefault('cashbox', txFrom);
-          onFundTransfer(txFrom, txTo, Math.max(1000, Number(txAmt) || 0), txNote);
+          onFundTransfer(txFrom, txTo, amt, txNote);
           triggerHaptic('success');
+          setTransferErr('');
           setTransferOpen(false);
         }}
         className="flex flex-col gap-3 text-[12px]"
       >
         <h2 className="font-title text-[15px] font-bold">انتقال وجه بین صندوق، بانک و تنخواه</h2>
-        <select value={txFrom} onChange={(e) => setTxFrom(e.target.value)} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+        {transferErr && (
+          <div role="alert" className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold">
+            {transferErr}
+          </div>
+        )}
+        <select value={txFrom} onChange={(e) => { setTransferErr(''); setTxFrom(e.target.value); }} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
           <option value="صندوق مرکزی (۱۰۱۰۱)">از: صندوق مرکزی (۱۰۱۰۱)</option>
           <option value="بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)">از: بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)</option>
         </select>
-        <select value={txTo} onChange={(e) => setTxTo(e.target.value)} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+        <select value={txTo} onChange={(e) => { setTransferErr(''); setTxTo(e.target.value); }} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
           <option value="بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)">به: بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)</option>
           <option value="صندوق مرکزی (۱۰۱۰۱)">به: صندوق مرکزی (۱۰۱۰۱)</option>
           <option value="تنخواه‌گردان دفتر تهران (۱۰۱۰۲)">به: تنخواه‌گردان دفتر تهران (۱۰۱۰۲)</option>
         </select>
-        <AmountInput ariaLabel="مبلغ انتقال (ریال)" showWords value={txAmt} onValueChange={setTxAmt} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+        <AmountInput ariaLabel="مبلغ انتقال (ریال)" showWords value={txAmt} onValueChange={(v) => { setTransferErr(''); setTxAmt(v); }} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
         <input type="text" value={txNote} onChange={(e) => setTxNote(e.target.value)} placeholder="شرح انتقال" className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={() => setTransferOpen(false)} className="min-h-[42px] px-3.5 py-1.5 rounded-xl bg-light-surface-container cursor-pointer">انصراف</button>
+          <button type="button" onClick={() => { setTransferErr(''); setTransferOpen(false); }} className="min-h-[42px] px-3.5 py-1.5 rounded-xl bg-light-surface-container cursor-pointer">انصراف</button>
           <button type="submit" className="min-h-[42px] px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">ثبت سند انتقال</button>
         </div>
       </form>
@@ -154,7 +178,7 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
         <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container space-y-1">
           <div className="flex justify-between">
             <span>موجودی دفتری صندوق (۱۰۱۰۱):</span>
-            <strong className="bh-money sensitive-money">{formatMoney(22_500_000, currencyUnit)}</strong>
+            <strong className="bh-money sensitive-money">{formatMoney(cashboxBookBalanceIrr, currencyUnit)}</strong>
           </div>
           <div className="flex justify-between">
             <span>موجودی شمارش‌شده فیزیکی:</span>
@@ -162,7 +186,7 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
           </div>
           <div className="flex justify-between border-t border-light-outline-variant pt-1">
             <span>کسری / اضافی صندوق:</span>
-            <strong className="bh-money sensitive-money">{formatMoney((Number(shiftCountedCash) || 0) - 22_500_000, currencyUnit)}</strong>
+            <strong className="bh-money sensitive-money">{formatMoney((Number(shiftCountedCash) || 0) - cashboxBookBalanceIrr, currencyUnit)}</strong>
           </div>
         </div>
         <label className="flex flex-col gap-1">
@@ -194,4 +218,5 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
       </div>
     </MobileBottomSheet>
   </>
-);
+  );
+};

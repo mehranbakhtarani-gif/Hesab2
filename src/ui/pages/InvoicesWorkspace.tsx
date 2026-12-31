@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from '../components/MotionPrimitives';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
-import { authFetch } from '../../lib/firebase';
+import { aiFetch } from '../../lib/firebase';
 import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
@@ -18,7 +18,12 @@ import {
   numberToPersianWords,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { normalizeAndValidateSayadiId } from '../../core/domain/accountingCore';
+import {
+  isDateInFiscalYear,
+  normalizeAndValidateSayadiId,
+  normalizeFiscalYearCode,
+} from '../../core/domain/accountingCore';
+import { isValidShamsiDate } from '../../core/domain/accountingPrimitives';
 import { getActiveDeviceShortCode } from '../../core/sync/types';
 import { downloadCsvFile } from '../../core/services/exportUtils';
 import { parseHolooInvoiceRows } from '../../core/services/holooExcelImport';
@@ -62,6 +67,9 @@ import {
   saveInvoiceDraft,
   type SavedInvoiceComposerDraft,
 } from '../components/invoices/invoiceDraftStorage';
+import { computePartyCreditProfile } from '../../core/services/bikaranErpEngine';
+import { getCreditTierClasses } from '../components/parties/PartyCreditRiskCard';
+import { SalesPipelineBoard } from '../components/invoices/SalesPipelineBoard';
 import {
   AgingBucketKey,
   ColumnPreferenceMap,
@@ -83,11 +91,13 @@ import {
   RbacPermissions,
   SavedInvoiceFilterPreset,
 } from '../../core/domain/types';
+import type { ChequeItem } from '../../core/domain/types';
 
 interface InvoicesWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
   parties: PartyRecord[];
+  cheques?: ChequeItem[];
   costCenters: CostCenterRecord[];
   currencies: CurrencyRate[];
   company?: CompanySettings;
@@ -150,6 +160,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
   inventory,
   parties,
+  cheques = [],
   costCenters,
   currencies,
   company = DEFAULT_COMPANY_SETTINGS,
@@ -181,6 +192,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   serialLots = [],
 }) => {
   const motionAllowed = useMotionAllowed();
+  const normalizedFy = normalizeFiscalYearCode(company.fiscalYear);
+  const [fiscalScope, setFiscalScope] = useState<'active_year' | 'all'>('active_year');
   const [filterType, setFilterType] = useState<'all' | InvoiceType>('all');
   const [statusFilter, setStatusFilter] = useState<string>('همه');
   const [searchScope, setSearchScope] = useState<'all' | 'partyName' | 'invoiceNumber'>('all');
@@ -209,6 +222,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newPresetLabel, setNewPresetLabel] = useState('');
   const [showPresetCreator, setShowPresetCreator] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
 
   // Advanced Parity Modals (Mixed Settle F9, Consolidated Statement, Split Compare, Inline OCR)
   const [mixedSettleTarget, setMixedSettleTarget] = useState<InvoiceRecord | null>(null);
@@ -263,7 +277,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newPartyEmail, setNewPartyEmail] = useState('');
   const [newWarehouse, setNewWarehouse] = useState(() => getSmartDefault('warehouse', 'انبار مرکزی FIFO'));
   const [newDate, setNewDate] = useState(() => getTodayShamsi());
-  const [newDueDate, setNewDueDate] = useState('۱۴۰۴/۱۰/۲۸');
+  const [newDueDate, setNewDueDate] = useState(() => `${toPersianDigits(normalizedFy)}/10/28`);
   const [newCurrency, setNewCurrency] = useState<ForeignCurrencyCode>(invoiceSettings.defaultCurrency);
 
   interface DraftInvoiceLine {
@@ -312,7 +326,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [settleChequeNumber, setSettleChequeNumber] = useState('');
   const [settleChequeSayadiId, setSettleChequeSayadiId] = useState('');
   const [settleChequeBank, setSettleChequeBank] = useState('بانک ملت');
-  const [settleChequeDueDate, setSettleChequeDueDate] = useState('۱۴۰۴/۱۱/۱۵');
+  const [settleChequeDueDate, setSettleChequeDueDate] = useState(() => `${toPersianDigits(normalizedFy)}/11/15`);
   const [formError, setFormError] = useState('');
   const [landedOpen, setLandedOpen] = useState(false);
   const [freightCost, setFreightCost] = useState('0');
@@ -324,6 +338,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [driverName, setDriverName] = useState('');
   const [plateNumber, setPlateNumber] = useState('');
   const [receiverName, setReceiverName] = useState('');
+
+  useEffect(() => {
+    if (composerOpen) return;
+    setNewDueDate(`${toPersianDigits(normalizedFy)}/10/28`);
+    setSettleChequeDueDate(`${toPersianDigits(normalizedFy)}/11/15`);
+  }, [normalizedFy, composerOpen]);
 
   // Auto-save invoice composer draft whenever user types customer or items
   useEffect(() => {
@@ -396,12 +416,20 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     return item.salePriceWholesale ?? Math.round(item.fifoUnitCost * 1.25);
   };
 
-  const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
+  const yearScopedInvoices = useMemo(
+    () =>
+      fiscalScope === 'active_year'
+        ? invoices.filter((inv) => isDateInFiscalYear(inv.date, normalizedFy))
+        : invoices,
+    [invoices, fiscalScope, normalizedFy]
+  );
+
+  const agingBreakdown = useMemo(() => computeAgingBreakdown(yearScopedInvoices), [yearScopedInvoices]);
 
   const debouncedFilter = useDebouncedValue(tableQuickFilter, 200);
   const filteredInvoices = useMemo(() => {
     const q = debouncedFilter.trim().toLowerCase();
-    const base = filterAndSortInvoices(invoices, {
+    const base = filterAndSortInvoices(yearScopedInvoices, {
       search: searchScope === 'all' ? debouncedFilter : '',
       filterType,
       statusFilter,
@@ -427,8 +455,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     });
     const pinSet = new Set(pinnedIds);
     return [...scoped].sort((a, b) => Number(pinSet.has(b.id)) - Number(pinSet.has(a.id)));
-  }, [invoices, debouncedFilter, searchScope, filterType, statusFilter, onlyNeedsAction, onlyCreditOpen, onlyFx, onlyReserved, onlyHighValue, agingBucket, dateFrom, dateTo, sortField, sortDir, pinnedIds]);
+  }, [yearScopedInvoices, debouncedFilter, searchScope, filterType, statusFilter, onlyNeedsAction, onlyCreditOpen, onlyFx, onlyReserved, onlyHighValue, agingBucket, dateFrom, dateTo, sortField, sortDir, pinnedIds]);
   const invoiceWindow = useWindowedRows(filteredInvoices, { rowHeight: 56, viewportHeight: 620, threshold: 100 });
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const pinnedIdSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
 
   const hasActiveFilters =
     filterType !== 'all' ||
@@ -630,7 +660,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 ...l,
                 sku: match.sku,
                 productName: match.name,
-                lotNumber: match.lotNumber || 'LOT-1404',
+                lotNumber: match.lotNumber || `LOT-${normalizedFy}`,
                 unit: match.unit || 'کیلوگرم',
                 unitPrice: String(tierPrice),
               }
@@ -641,7 +671,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         ...createEmptyDraftLine(prev[0]?.discountPct, prev[0]?.vatPct),
         sku: match.sku,
         productName: match.name,
-        lotNumber: match.lotNumber || 'LOT-1404',
+        lotNumber: match.lotNumber || `LOT-${normalizedFy}`,
         unit: match.unit || 'کیلوگرم',
         unitPrice: String(tierPrice),
       };
@@ -672,9 +702,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         e.preventDefault();
         setComposerOpen(true);
       } else if (e.key === 'F9' && permissions.canIssueInvoice) {
+        const canSettleInv = (i: InvoiceRecord) =>
+          i.status !== 'تسویه شده' && i.status !== 'ابطال‌شده' && i.invoiceType !== 'proforma';
         const candidate =
-          filteredInvoices.find((i) => selectedIds.includes(i.id) && i.status !== 'تسویه شده') ??
-          filteredInvoices.find((i) => i.status !== 'تسویه شده');
+          filteredInvoices.find((i) => selectedIds.includes(i.id) && canSettleInv(i)) ??
+          filteredInvoices.find(canSettleInv);
         if (candidate) {
           e.preventDefault();
           e.stopPropagation();
@@ -742,8 +774,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds, focusedRowIdx]);
 
-  const submitInvoiceRecord = (asReserve: boolean, keepOpen = false) => {
+  const submitInvoiceRecord = (asReserve: boolean, keepOpen = false, forcePendingApproval = false) => {
     const effectiveDate = newDate.trim() || getTodayShamsi();
+    if (!isValidShamsiDate(effectiveDate)) {
+      setFormError('تاریخ صدور فاکتور معتبر نیست (فرمت صحیح: ۱۴۰۴/۰۱/۰۱).');
+      return;
+    }
+    const effectiveDueDate = newDueDate.trim() || `${toPersianDigits(normalizedFy)}/10/28`;
+    if (!isValidShamsiDate(effectiveDueDate)) {
+      setFormError('تاریخ سررسید فاکتور معتبر نیست.');
+      return;
+    }
     if (!asReserve && isDateInLockedPeriod(effectiveDate, company.lockedPeriodUntilShamsi)) {
       setFormError(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان صدور فاکتور در این تاریخ وجود ندارد.`);
       return;
@@ -767,9 +808,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
     const prefix =
       newType === 'proforma'
-        ? 'PRF-1404-'
+        ? `PRF-${normalizedFy}-`
         : newType === 'sale_return' || newType === 'purchase_return'
-        ? 'RET-1404-'
+        ? `RET-${normalizedFy}-`
         : invoiceSettings.invoicePrefix;
     const nextSeq = computeNextInvoiceSeq(invoices, invoiceSettings.nextInvoiceSeq);
     const nextNumber = generateNextInvoiceNumber(prefix, nextSeq, getActiveDeviceShortCode());
@@ -788,6 +829,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     const canSettleNow = !asReserve && newType !== 'proforma' && newType !== 'waste' && paidSum > 0;
     let validatedChequeSayadiId: string | undefined;
     if (canSettleNow && chequeNum > 0) {
+      if (settleChequeDueDate.trim() && !isValidShamsiDate(settleChequeDueDate.trim())) {
+        setFormError('تاریخ سررسید چک تسویه معتبر نیست.');
+        return;
+      }
       try {
         validatedChequeSayadiId = normalizeAndValidateSayadiId(settleChequeSayadiId);
       } catch (err) {
@@ -816,7 +861,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       );
       const resolvedSku =
         line.sku || matchedInvItem?.sku || `SKU-${Math.floor(1000 + Math.random() * 8999)}`;
-      const resolvedLot = line.lotNumber || matchedInvItem?.lotNumber || 'LOT-1404';
+      const resolvedLot = line.lotNumber || matchedInvItem?.lotNumber || `LOT-${normalizedFy}`;
       return {
         id: `it-${Date.now()}-${idx}`,
         sku: resolvedSku,
@@ -847,8 +892,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       partyEmail: newPartyEmail.trim() || undefined,
       partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
       warehouse: newWarehouse,
-      date: newDate.trim() || getTodayShamsi(),
-      dueDate: newDueDate.trim() || '۱۴۰۴/۱۰/۲۸',
+      date: effectiveDate,
+      dueDate: effectiveDueDate,
       subtotal: composerTotals.subtotal,
       discountAmount: composerTotals.discountAmount,
       vatAmount: composerTotals.vatAmount,
@@ -860,7 +905,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       foreignAmount: composerTotals.foreignAmount,
       daysOverdue: 0,
       status:
-        asReserve || newType === 'proforma'
+        forcePendingApproval
+          ? 'در انتظار تایید'
+          : asReserve || newType === 'proforma'
           ? 'پیش‌نویس'
           : isInstantPaid
           ? 'تسویه شده'
@@ -938,7 +985,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       {/* Header + AR Aging Summary */}
       <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -947,12 +994,63 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               مدیریت فاکتورها، پیش‌فاکتورها و تعهدات طرف‌حساب
             </h1>
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              نمایش {toPersianDigits(filteredInvoices.length)} فاکتور از {toPersianDigits(invoices.length)} · مانده اعتباری باز:{' '}
+              نمایش {toPersianDigits(filteredInvoices.length)} فاکتور از {toPersianDigits(yearScopedInvoices.length)}{' '}
+              {fiscalScope === 'active_year' ? `(سال مالی ${toPersianDigits(normalizedFy)})` : '(کل سنوات)'} · مانده اعتباری باز:{' '}
               <span className="font-bold sensitive-money">{formatMoney(totalOpenAmount, currencyUnit)}</span>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setFiscalScope('active_year')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  fiscalScope === 'active_year'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                سال مالی {toPersianDigits(normalizedFy)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiscalScope('all')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  fiscalScope === 'all'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                همه سال‌ها
+              </button>
+            </div>
+            <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  viewMode === 'table'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                <Icon name="table_rows" className="w-[14px] h-[14px]" aria-hidden="true" />
+                جدول
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('pipeline')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  viewMode === 'pipeline'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                <Icon name="view_kanban" className="w-[14px] h-[14px]" aria-hidden="true" />
+                قیف فروش
+              </button>
+            </div>
             <TableColumnCustomizer
               columns={[
                 { key: 'date', label: 'تاریخ / سررسید' },
@@ -1168,7 +1266,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               aria-label="از تاریخ شمسی"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              placeholder="از تاریخ: 1404/06/01"
+              placeholder={`از تاریخ: ${normalizedFy}/01/01`}
               className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
             />
           </div>
@@ -1180,7 +1278,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               aria-label="تا تاریخ شمسی"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              placeholder="تا تاریخ: 1404/09/30"
+              placeholder={`تا تاریخ: ${normalizedFy}/12/29`}
               className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
             />
           </div>
@@ -1321,12 +1419,44 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
       </article>
 
-      {/* Invoices Table + Adaptive Side Split-View Inspector (tablet landscape & desktop) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+      {/* Invoices View: Sales Pipeline Kanban OR Table + Adaptive Split-View Inspector */}
+      {viewMode === 'pipeline' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+          <div className={inspectedInvoice ? 'lg:col-span-7 xl:col-span-8 min-w-0' : 'lg:col-span-12 min-w-0'}>
+            <SalesPipelineBoard
+              invoices={filteredInvoices}
+              parties={parties}
+              currencyUnit={currencyUnit}
+              canMutate={permissions.canIssueInvoice}
+              onSelectInvoice={(inv) => setInspectedInvoice(inv)}
+              onConvertProformaToSale={onConvertProformaToSale}
+              onUpdateInvoiceStatus={onUpdateInvoiceStatus}
+              onOpenNewInvoice={() => setComposerOpen(true)}
+            />
+          </div>
+          {inspectedInvoice && (
+            <div className="lg:col-span-5 xl:col-span-4 min-w-0 lg:sticky lg:top-[76px]">
+              <InvoiceInspectorDrawer
+                invoice={inspectedInvoice}
+                currencyUnit={currencyUnit}
+                permissions={permissions}
+                onClose={() => setInspectedInvoice(null)}
+                onPrintInvoice={onPrintInvoice}
+                onPrintThermalInvoice={onPrintThermalInvoice}
+                onSendToCustomer={onSendToCustomer}
+                onOpenSummaryCard={(inv) => setSummaryCardTarget(inv)}
+                onCreateCorrectiveInvoice={onCreateCorrectiveInvoice}
+                onUpdateInvoiceStatus={onUpdateInvoiceStatus}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
         <article
           className={`${
             inspectedInvoice ? 'lg:col-span-7 xl:col-span-8' : 'lg:col-span-12'
-          } bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0`}
+          } bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento min-w-0`}
         >
           {filteredInvoices.length === 0 ? (
             <EmptyState
@@ -1343,8 +1473,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             {/* Mobile Card View (<md) */}
             <div className="md:hidden space-y-2.5">
               {filteredInvoices.map((inv) => {
-                const isSelected = selectedIds.includes(inv.id);
-                const isPinned = pinnedIds.includes(inv.id);
+                const isSelected = selectedIdSet.has(inv.id);
+                const isPinned = pinnedIdSet.has(inv.id);
                 return (
                   <SwipeableActionCard
                     key={inv.id}
@@ -1395,8 +1525,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             </button>
                             <TactileCopyButton value={inv.invoiceNumber} label="کپی شماره فاکتور" compact />
                           </div>
-                          <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                            {INVOICE_TYPE_LABELS[inv.invoiceType]} · {inv.date}
+                          <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
+                            {INVOICE_TYPE_LABELS[inv.invoiceType]} · {toPersianDigits(inv.date)}
                           </div>
                         </div>
                       </div>
@@ -1415,8 +1545,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     <div className="flex items-center justify-between gap-2 text-[12px]">
                       <div className="min-w-0">
                         <div className="font-bold truncate">{inv.partyName}</div>
-                        <div className="text-[11px] text-light-on-surface-variant truncate">
-                          سررسید: {inv.dueDate}
+                        <div className="text-[11px] text-light-on-surface-variant truncate tabular-nums">
+                          سررسید: {toPersianDigits(inv.dueDate)}
                         </div>
                       </div>
                       <div className="text-end shrink-0 tabular-nums sensitive-money">
@@ -1467,7 +1597,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         <Icon name="send" className="w-[15px] h-[15px]" />
                         <span>ارسال</span>
                       </button>
-                      {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                      {inv.status !== 'تسویه شده' && inv.status !== 'ابطال‌شده' && inv.invoiceType !== 'proforma' && permissions.canIssueInvoice && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1568,7 +1698,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       <input
                         type="checkbox"
                         aria-label={`انتخاب فاکتور ${inv.invoiceNumber}`}
-                        checked={selectedIds.includes(inv.id)}
+                        checked={selectedIdSet.has(inv.id)}
                         onChange={() => toggleSelectOne(inv.id)}
                       />
                     </td>
@@ -1597,7 +1727,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                                 {inv.creditAmount > 0 ? formatMoney(inv.creditAmount, currencyUnit) : 'تسویه شده'}
                               </span>
                               <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">سررسید:</span>
-                              <span className="tabular-nums">{inv.dueDate || '—'}</span>
+                              <span className="tabular-nums">{inv.dueDate ? toPersianDigits(inv.dueDate) : '—'}</span>
                             </div>
                           </div>
                         }
@@ -1634,7 +1764,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             </div>
                             <div className="pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center justify-between text-[11px]">
                               <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تاریخ صدور:</span>
-                              <span className="font-semibold tabular-nums">{inv.date}</span>
+                              <span className="font-semibold tabular-nums">{toPersianDigits(inv.date)}</span>
                             </div>
                           </div>
                         }
@@ -1647,9 +1777,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     </td>
                     {colPrefs.date !== false && (
                       <td className="hidden lg:table-cell py-2.5 px-2 tabular-nums">
-                        <div>{inv.date}</div>
+                        <div>{toPersianDigits(inv.date)}</div>
                         <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          سررسید: {inv.dueDate}
+                          سررسید: {toPersianDigits(inv.dueDate)}
                         </div>
                       </td>
                     )}
@@ -1688,8 +1818,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           onClick={() => onTogglePin(inv.id)}
                           title="سنجاق به بالای فهرست"
                           aria-label={`سنجاق فاکتور ${inv.invoiceNumber}`}
-                          className={`p-1.5 rounded-lg border cursor-pointer ${
-                            pinnedIds.includes(inv.id)
+                          className={`inline-flex items-center justify-center min-h-[32px] min-w-[32px] p-1.5 rounded-lg border cursor-pointer ${
+                            pinnedIdSet.has(inv.id)
                               ? 'bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-300'
                               : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
                           }`}
@@ -1701,7 +1831,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           onClick={() => onPrintInvoice(inv)}
                           title="پیش‌نمایش چاپ و دانلود PDF"
                           aria-label={`چاپ و PDF فاکتور ${inv.invoiceNumber}`}
-                          className="p-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary cursor-pointer"
+                          className="inline-flex items-center justify-center min-h-[32px] min-w-[32px] p-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary cursor-pointer"
                         >
                           <Icon name="print" className="w-[16px] h-[16px]" />
                         </button>
@@ -1711,7 +1841,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             onClick={() => onPrintThermalInvoice(inv, 'thermal_80mm')}
                             title="چاپ مستقیم فیش حرارتی ۸۰ و ۵۸ میلی‌متری"
                             aria-label={`چاپ فیش فاکتور ${inv.invoiceNumber}`}
-                            className="p-1.5 rounded-lg bg-sky-600/12 text-sky-800 dark:text-sky-200 border border-sky-500/35 hover:bg-sky-600 hover:text-white cursor-pointer"
+                            className="inline-flex items-center justify-center min-h-[32px] min-w-[32px] p-1.5 rounded-lg bg-sky-600/12 text-sky-800 dark:text-sky-200 border border-sky-500/35 hover:bg-sky-600 hover:text-white cursor-pointer"
                           >
                             <Icon name="receipt_long" className="w-[16px] h-[16px]" />
                           </button>
@@ -1721,21 +1851,21 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           onClick={() => onSendToCustomer(inv)}
                           title="ارسال به مشتری (واتساپ، تلگرام، بله، روبیکا، ایمیل، لینک)"
                           aria-label={`ارسال به مشتری ${inv.invoiceNumber}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white text-[11px] font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-1 min-h-[32px] px-2 py-1 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           <Icon name="send" className="w-[14px] h-[14px]" />
                           <span>ارسال</span>
                         </button>
-                        {inv.invoiceType === 'proforma' && permissions.canIssueInvoice && (
+                        {inv.invoiceType === 'proforma' && inv.status !== 'ابطال‌شده' && permissions.canIssueInvoice && (
                           <button
                             type="button"
                             onClick={() => onConvertProformaToSale(inv)}
-                            className="px-2 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                            className="min-h-[32px] px-2 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                           >
                             تبدیل به فروش
                           </button>
                         )}
-                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                        {inv.status !== 'تسویه شده' && inv.status !== 'ابطال‌شده' && inv.invoiceType !== 'proforma' && permissions.canIssueInvoice && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1746,7 +1876,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               setMixCheque('0');
                             }}
                             title="تسویه ترکیبی نقد، بانک/POS و چک (F9)"
-                            className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold hover:bg-light-primary hover:text-white cursor-pointer"
+                            className="min-h-[32px] px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold hover:bg-light-primary hover:text-white cursor-pointer whitespace-nowrap"
                           >
                             تسویه (F9)
                           </button>
@@ -1800,6 +1930,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {contextMenu && (
         <ContextMenuPortal
@@ -1843,7 +1974,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 _onNotify?.('شماره فاکتور کپی شد.');
               },
             },
-            ...(contextMenu.invoice.status !== 'تسویه شده' && permissions.canIssueInvoice
+            ...(contextMenu.invoice.status !== 'تسویه شده' &&
+            contextMenu.invoice.status !== 'ابطال‌شده' &&
+            contextMenu.invoice.invoiceType !== 'proforma' &&
+            permissions.canIssueInvoice
               ? [
                   {
                     id: 'settle',
@@ -1871,7 +2005,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         <div
           role="toolbar"
           aria-label="اقدامات گروهی فاکتورهای انتخاب‌شده"
-          className="no-print fixed bottom-[calc(5.1rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-[75] max-w-[calc(100vw-1.5rem)] bh-float-bar-in"
+          className="no-print fixed bottom-[calc(var(--bh-dock-height,54px)+var(--bh-dock-bottom-gap,10px)+14px+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-1/2 -translate-x-1/2 z-[75] max-w-[calc(100vw-1.5rem)] bh-float-bar-in"
         >
           <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-900/94 dark:bg-slate-950/94 text-white backdrop-blur-xl border border-white/15 shadow-2xl px-3.5 py-2.5 text-[11.5px]">
             <div className="flex items-center gap-2 pe-1">
@@ -1939,7 +2073,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       {composerOpen && (
         <motion.div
           key="invoice-composer-backdrop"
-          className={`fixed inset-0 z-50 flex items-center justify-center ${composerZenMode ? 'p-0' : 'p-4'} bg-slate-950/55 backdrop-blur-sm`}
+          className={`fixed inset-0 z-[90] flex ${composerZenMode ? 'items-center justify-center p-0' : 'items-end sm:items-center justify-center p-0 sm:p-4'} bg-slate-950/55 backdrop-blur-sm`}
           role="dialog"
           aria-modal="true"
           aria-label="صدور فاکتور جدید"
@@ -1985,8 +2119,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${composerZenMode ? 'max-w-6xl h-[96dvh] rounded-xl' : 'max-w-4xl max-h-[92dvh] rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto`}
+            className={`w-full ${composerZenMode ? 'max-w-6xl h-[96dvh] rounded-xl' : 'max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 overflow-y-auto`}
           >
+            {!composerZenMode && (
+              <div className="sm:hidden w-10 h-1 rounded-full bg-light-outline-variant mx-auto shrink-0" aria-hidden="true" />
+            )}
             <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
               <div>
                 <h2 className="font-title text-[16px] font-bold">صدور فاکتور چندسطری / پیش‌فاکتور</h2>
@@ -2027,7 +2164,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       setComposerOpen(false);
                     }
                   }}
-                  className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer"
+                  aria-label="بستن فرم فاکتور"
+                  className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer"
                 >
                   <Icon name="close" className="" />
                 </button>
@@ -2095,7 +2233,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     const reader = new FileReader();
                     reader.onload = async () => {
                       try {
-                        const resp = await authFetch('/api/ai/vision-scan', {
+                        const resp = await aiFetch('/api/ai/vision-scan', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
@@ -2104,7 +2242,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             note: 'فاکتور فروش یا خرید',
                           }),
                         });
-                        const data = await resp.json();
+                        const data = (await resp.json().catch(() => ({}))) as {
+                          ok?: boolean;
+                          error?: string;
+                          extracted?: {
+                            partyName?: string;
+                            productOrDescription?: string;
+                            quantity?: number;
+                            unitPriceIrr?: number;
+                          };
+                        };
                         if (data.ok && data.extracted) {
                           if (data.extracted.partyName) setNewPartyName(data.extracted.partyName);
                           setDraftLines((prev) =>
@@ -2112,9 +2259,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               idx === 0
                                 ? {
                                     ...l,
-                                    productName: data.extracted.productOrDescription || l.productName,
-                                    qty: data.extracted.quantity ? String(data.extracted.quantity) : l.qty,
-                                    unitPrice: data.extracted.unitPriceIrr ? String(data.extracted.unitPriceIrr) : l.unitPrice,
+                                    productName: data.extracted!.productOrDescription || l.productName,
+                                    qty: data.extracted!.quantity ? String(data.extracted!.quantity) : l.qty,
+                                    unitPrice: data.extracted!.unitPriceIrr ? String(data.extracted!.unitPriceIrr) : l.unitPrice,
                                   }
                                 : l
                             )
@@ -2123,8 +2270,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         } else {
                           setOcrInlineStatus(data.error || 'خطا در تحلیل تصویر OCR');
                         }
-                      } catch {
-                        setOcrInlineStatus('سرویس OCR در دسترس نیست.');
+                      } catch (err) {
+                        const errMsg = err instanceof Error && err.message ? err.message : '';
+                        setOcrInlineStatus(errMsg || 'سرویس OCR در دسترس نیست.');
                       } finally {
                         setOcrInlineLoading(false);
                       }
@@ -2350,7 +2498,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               updateDraftLine(line.id, {
                                 productName: val,
                                 sku: match.sku,
-                                lotNumber: match.lotNumber || 'LOT-1404',
+                                lotNumber: match.lotNumber || `LOT-${normalizedFy}`,
                                 unit: match.unit || 'کیلوگرم',
                                 unitPrice: String(resolved.effectivePriceIrr),
                                 discountPct: resolved.discountPct > 0 ? String(resolved.discountPct) : line.discountPct,
@@ -2403,7 +2551,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                           type="text"
                           value={line.lotNumber}
                           onChange={(e) => updateDraftLine(line.id, { lotNumber: e.target.value })}
-                          placeholder="LOT-1404"
+                          placeholder={`LOT-${normalizedFy}`}
                           className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
                         />
                       </label>
@@ -2708,7 +2856,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               setSettleChequeSayadiId(e.target.value);
                               setFormError('');
                             }}
-                            placeholder="1404882910044112"
+                            placeholder={`${normalizedFy}882910044112`}
                             className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                           />
                         </label>
@@ -2729,7 +2877,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             dir="ltr"
                             value={settleChequeDueDate}
                             onChange={(e) => setSettleChequeDueDate(e.target.value)}
-                            placeholder="1404/11/15"
+                            placeholder={`${normalizedFy}/11/15`}
                             className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                           />
                         </label>
@@ -2771,22 +2919,42 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 const creditPreview = Math.max(0, composerTotals.grandTotal - paidPreview);
                 if (creditPreview <= 0) return null;
                 const matched = parties.find((p) => p.name === newPartyName.trim());
-                if (!matched || matched.creditLimit <= 0) return null;
+                if (!matched) return null;
+                const creditProfile = computePartyCreditProfile(matched, invoices, cheques);
                 const partyOpenBal =
                   (matched.openingBalance || 0) +
                   invoices
                     .filter((i) => i.partyName === matched.name && i.status !== 'ابطال‌شده' && i.invoiceType === 'sale')
                     .reduce((s, i) => s + (i.creditAmount || 0), 0);
-                const check = evaluateInvoiceCreditLimit({
-                  party: matched,
-                  currentNetBalanceIrr: partyOpenBal,
-                  newInvoiceCreditIrr: creditPreview,
-                });
-                if (!check.exceeded) return null;
+                const check =
+                  matched.creditLimit > 0
+                    ? evaluateInvoiceCreditLimit({
+                        party: matched,
+                        currentNetBalanceIrr: partyOpenBal,
+                        newInvoiceCreditIrr: creditPreview,
+                      })
+                    : { exceeded: false, messageFa: '' };
+                const isRisky = creditProfile.tier === 'پرریسک' || creditProfile.tier === 'مسدود اعتباری';
+                if (!check.exceeded && !isRisky) return null;
                 return (
-                  <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200 px-3 py-2 text-[11px] font-semibold flex items-center gap-2">
-                    <Icon name="warning" className="w-[16px] h-[16px] shrink-0" />
-                    <span>{check.messageFa}</span>
+                  <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200 px-3 py-2 text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <Icon name="warning" className="w-[16px] h-[16px] shrink-0 mt-0.5" />
+                      <div className="flex flex-col gap-0.5">
+                        {check.exceeded && <span>{check.messageFa}</span>}
+                        <span className={getCreditTierClasses(creditProfile.tier)}>
+                          امتیاز اعتبار مشتری: {creditProfile.score.toLocaleString('fa-IR')} ({creditProfile.tier})
+                          {creditProfile.reasons[0] ? ` — ${creditProfile.reasons[0]}` : ''}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => submitInvoiceRecord(false, false, true)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold hover:bg-amber-700 cursor-pointer shrink-0"
+                    >
+                      ثبت و ارسال به کارتابل تایید
+                    </button>
                   </div>
                 );
               })()}

@@ -44,9 +44,45 @@ export function getShamsiMonthDays(year: number, month: number): number {
   return isShamsiLeapYear(year) ? 30 : 29;
 }
 
+export function normalizeFiscalYearCode(fiscalYearRaw?: string): string {
+  const digits = normalizeDigitsToAscii(fiscalYearRaw || '').replace(/\D/g, '');
+  const m = digits.match(/(\d{4})/);
+  if (m) {
+    const y = Number(m[1]);
+    if (y >= 1300 && y <= 1500) return String(y);
+  }
+  return '1404';
+}
+
+export function getNextFiscalYearCode(fiscalYearRaw?: string): string {
+  const yr = Number(normalizeFiscalYearCode(fiscalYearRaw));
+  return String(yr + 1);
+}
+
+export function getFiscalYearDateBounds(fiscalYearRaw?: string): {
+  year: string;
+  startDate: string;
+  endDate: string;
+} {
+  const year = normalizeFiscalYearCode(fiscalYearRaw);
+  const yrNum = Number(year);
+  return {
+    year,
+    startDate: `${year}/01/01`,
+    endDate: `${year}/12/${isShamsiLeapYear(yrNum) ? '30' : '29'}`,
+  };
+}
+
+export function isDateInFiscalYear(dateStr: string, fiscalYearRaw?: string): boolean {
+  if (!fiscalYearRaw || !fiscalYearRaw.trim()) return true;
+  const normDate = normalizeShamsiDatePadded(dateStr || '');
+  const m = normDate.match(/^(\d{4})\/\d{2}\/\d{2}$/);
+  if (!m) return false;
+  return m[1] === normalizeFiscalYearCode(fiscalYearRaw);
+}
+
 export function getFiscalYearEndDate(fiscalYearRaw: string): string {
-  const y = parseInt(normalizeDigitsToAscii(fiscalYearRaw || '').replace(/\D/g, ''), 10);
-  const year = Number.isFinite(y) && y >= 1300 ? y : 1404;
+  const year = Number(normalizeFiscalYearCode(fiscalYearRaw));
   return `${year}/12/${isShamsiLeapYear(year) ? '30' : '29'}`;
 }
 

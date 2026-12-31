@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { normalizeAndValidateSayadiId, SHOP_EXPENSE_CATEGORIES } from '../../core/domain/accountingCore';
+import {
+  getFiscalYearEndDate,
+  isValidShamsiDate,
+  normalizeAndValidateSayadiId,
+  normalizeFiscalYearCode,
+  normalizeShamsiDatePadded,
+  SHOP_EXPENSE_CATEGORIES,
+} from '../../core/domain/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
@@ -23,6 +30,7 @@ interface QuickCashflowModalProps {
   open: boolean;
   initialKind?: SimpleCashflowKind;
   currencyUnit: CurrencyUnit;
+  fiscalYear?: string;
   parties: PartyRecord[];
   invoices: InvoiceRecord[];
   onClose: () => void;
@@ -33,11 +41,13 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
   open,
   initialKind = 'receipt_from_party',
   currencyUnit,
+  fiscalYear = '1404',
   parties,
   invoices,
   onClose,
   onSubmit,
 }) => {
+  const defaultDueDate = getFiscalYearEndDate(normalizeFiscalYearCode(fiscalYear));
   const [kind, setKind] = useState<SimpleCashflowKind>(initialKind);
   const [channel, setChannel] = useState<SimpleCashflowChannel>('bank');
   const motionAllowed = useMotionAllowed();
@@ -49,7 +59,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
   const [chequeNumber, setChequeNumber] = useState('');
   const [chequeSayadiId, setChequeSayadiId] = useState('');
   const [chequeBank, setChequeBank] = useState('بانک ملت');
-  const [chequeDueDate, setChequeDueDate] = useState('۱۴۰۴/۱۱/۱۵');
+  const [chequeDueDate, setChequeDueDate] = useState(defaultDueDate);
   const [autoSettle, setAutoSettle] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -58,12 +68,13 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
     setKind(initialKind);
     setChannel(initialKind === 'shop_expense' ? 'cash' : 'bank');
     setDate(getTodayShamsi());
+    setChequeDueDate(defaultDueDate);
     setAmountStr('');
     setNote('');
     setChequeNumber('');
     setChequeSayadiId('');
     setErrorMsg('');
-  }, [open, initialKind]);
+  }, [open, initialKind, defaultDueDate]);
 
   const unitLabel = currencyUnit === 'IRT' ? 'تومان' : 'ریال';
 
@@ -104,9 +115,20 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       setErrorMsg('نام مشتری یا طرف‌حساب را وارد یا انتخاب کنید.');
       return;
     }
+    const cleanDate = normalizeShamsiDatePadded(date.trim() || getTodayShamsi());
+    if (!isValidShamsiDate(cleanDate)) {
+      setErrorMsg('تاریخ سند از نظر تقویم شمسی معتبر نیست.');
+      return;
+    }
     const effectiveChannel = kind === 'shop_expense' && channel === 'cheque' ? 'bank' : channel;
     let normalizedSayadi: string | undefined;
+    let cleanDueDate: string | undefined;
     if (effectiveChannel === 'cheque') {
+      cleanDueDate = normalizeShamsiDatePadded(chequeDueDate.trim() || defaultDueDate);
+      if (!isValidShamsiDate(cleanDueDate)) {
+        setErrorMsg('تاریخ سررسید چک از نظر تقویم شمسی معتبر نیست.');
+        return;
+      }
       try {
         normalizedSayadi = normalizeAndValidateSayadiId(chequeSayadiId);
       } catch (err) {
@@ -119,7 +141,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       kind,
       channel: effectiveChannel,
       amountIrr,
-      date: date.trim() || getTodayShamsi(),
+      date: cleanDate,
       partyName: partyName.trim() || undefined,
       expenseCategoryCode: kind === 'shop_expense' ? expenseCode : undefined,
       expenseCategoryTitle: kind === 'shop_expense' ? expCat?.title : undefined,
@@ -127,7 +149,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       chequeNumber: effectiveChannel === 'cheque' ? chequeNumber.trim() || undefined : undefined,
       chequeSayadiId: effectiveChannel === 'cheque' ? normalizedSayadi : undefined,
       chequeBank: effectiveChannel === 'cheque' ? chequeBank.trim() || undefined : undefined,
-      chequeDueDate: effectiveChannel === 'cheque' ? chequeDueDate.trim() || undefined : undefined,
+      chequeDueDate: effectiveChannel === 'cheque' ? cleanDueDate : undefined,
       autoSettleOpenInvoices: kind !== 'shop_expense' ? autoSettle : false,
     });
     onClose();
@@ -142,19 +164,22 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
     setAmountStr(String(displayVal));
   };
 
-  const kindMeta: Record<SimpleCashflowKind, { title: string; submitLabel: string; accent: string }> = {
+  const kindMeta: Record<SimpleCashflowKind, { title: string; shortTitle: string; submitLabel: string; accent: string }> = {
     receipt_from_party: {
       title: 'دریافت از مشتری',
+      shortTitle: 'دریافت',
       submitLabel: 'ثبت دریافتی',
       accent: 'bg-emerald-600 hover:bg-emerald-700',
     },
     payment_to_party: {
       title: 'پرداخت به طرف‌حساب',
+      shortTitle: 'پرداخت',
       submitLabel: 'ثبت پرداختی',
       accent: 'bg-sky-600 hover:bg-sky-700',
     },
     shop_expense: {
       title: 'هزینه روزانه مغازه',
+      shortTitle: 'هزینه مغازه',
       submitLabel: 'ثبت هزینه مغازه',
       accent: 'bg-amber-600 hover:bg-amber-700',
     },
@@ -166,7 +191,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ثبت سریع دریافت، پرداخت و هزینه مغازه"
@@ -241,7 +266,8 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
                       className="absolute inset-0 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shadow-sm ring-1 ring-slate-900/5 dark:ring-slate-100/10"
                     />
                   )}
-                  <span className="relative z-10">{kindMeta[itemKind].title}</span>
+                  <span className="relative z-10 sm:hidden">{kindMeta[itemKind].shortTitle}</span>
+                  <span className="relative z-10 hidden sm:inline">{kindMeta[itemKind].title}</span>
                 </button>
               );
             }
@@ -343,7 +369,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => setChannel(ch.id)}
-                  className={`min-h-[44px] md:min-h-[36px] px-2.5 rounded-xl border text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[44px] md:min-h-[36px] px-1.5 sm:px-2.5 rounded-xl border text-[11px] sm:text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'border-light-primary bg-light-primary/12 text-light-primary dark:text-dark-primary'
                       : 'border-light-outline-variant dark:border-dark-outline-variant bg-white/70 dark:bg-dark-surface-container/60'
@@ -479,7 +505,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="sticky bottom-0 -mx-4 sm:-mx-5 px-4 sm:px-5 pt-2.5 pb-1 bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-sm flex items-center justify-end gap-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <motion.button
             type="button"
             whileTap={motionAllowed ? { scale: 0.96 } : undefined}

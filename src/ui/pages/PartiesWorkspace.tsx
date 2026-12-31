@@ -19,7 +19,7 @@ import { parseHolooPartyRows } from '../../core/services/holooExcelImport';
 import { loadStored, saveStored } from '../../core/storage/localStorage';
 import { isEditableTarget } from '../../hooks/useAccountingShortcuts';
 import { useDebouncedValue, useWindowedRows } from '../hooks/usePerf';
-import { AutoAccountMapping, CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../../core/domain/types';
+import { AutoAccountMapping, ChequeItem, CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../../core/domain/types';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { LiveTableTotalsBar } from '../components/ParityOverlays';
 import { QuickPeekCard } from '../components/QuickPeekCard';
@@ -29,16 +29,33 @@ import {
   ReceivablesFollowupDrawer,
 } from '../components/PartiesAndReportsExtras';
 import { PartyStatementModal } from '../components/HolooCorporatePanels';
-import { AmountInput, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
+import { AmountInput, BottomSheetGrabHandle, EmptyState, handleFormEnterKeyDown } from '../components/UiPrimitives';
 import type { JournalEntry } from '../../core/domain/types';
+import { computePartyCreditProfile, type PartyCreditProfile } from '../../core/services/bikaranErpEngine';
+import { getCreditTierClasses, PartyCreditRiskCard } from '../components/parties/PartyCreditRiskCard';
+import { CrmPipelinePanel } from '../components/parties/CrmPipelinePanel';
+import { SupportTicketsPanel } from '../components/parties/SupportTicketsPanel';
+import { CustomerSupplierPortalPanel } from '../components/parties/CustomerSupplierPortalPanel';
+import {
+  canEditField,
+  canViewField,
+  getEntityCustomValues,
+  loadCustomSchemaState,
+  saveCustomSchemaState,
+  setEntityCustomValue,
+  type CustomSchemaStoreState,
+} from '../../core/services/portalSchemaBiEngine';
+import type { UserRole } from '../../core/domain/types';
 
 interface PartiesWorkspaceProps {
   parties: PartyRecord[];
   invoices: InvoiceRecord[];
   journals?: JournalEntry[];
+  cheques?: ChequeItem[];
   currencyUnit: CurrencyUnit;
   companyName?: string;
   accountMapping?: AutoAccountMapping;
+  currentRole?: UserRole;
   onNotify?: (msg: string) => void;
   onAddParty: (party: PartyRecord) => void;
   onBulkImportParties?: (parties: PartyRecord[]) => void;
@@ -58,9 +75,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   parties,
   invoices,
   journals = [],
+  cheques = [],
   currencyUnit,
   companyName = 'بیلیون حساب',
   accountMapping,
+  currentRole = 'cfo',
   onNotify = () => undefined,
   onAddParty,
   onBulkImportParties,
@@ -72,11 +91,24 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [statementParty, setStatementParty] = useState<PartyRecord | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | PartyRecord['partyType']>('all');
   const [onlyOverLimit, setOnlyOverLimit] = useState(false);
+  const [onlyHighRisk, setOnlyHighRisk] = useState(false);
+  const [partiesTab, setPartiesTab] = useState<'directory' | 'crm' | 'support' | 'portal'>('directory');
+  const [schemaState, setSchemaState] = useState<CustomSchemaStoreState>(() => loadCustomSchemaState());
+  const partyCustomFields = useMemo(
+    () => schemaState.fields.filter((f) => f.entity === 'parties'),
+    [schemaState.fields]
+  );
+  const canViewCustomFields = canViewField(schemaState, currentRole, 'customFields');
+  const canEditCustomFields = canEditField(schemaState, currentRole, 'customFields');
+  const canViewCredit = canViewField(schemaState, currentRole, 'creditLimit');
   const [sortField, setSortField] = useState<PartySortField | null>('netBalanceIrr');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [followupOpen, setFollowupOpen] = useState(false);
   const [brokerPanelOpen, setBrokerPanelOpen] = useState(false);
   const [inspectedPartyId, setInspectedPartyId] = useState<string | null>(null);
+  useEffect(() => {
+    setSchemaState(loadCustomSchemaState());
+  }, [inspectedPartyId, partiesTab, currentRole]);
   const [focusedIdx, setFocusedIdx] = useState<number>(-1);
   const [quickPeekParty, setQuickPeekParty] = useState<typeof filtered[number] | null>(null);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
@@ -199,11 +231,31 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     [parties, invoices, journals]
   );
 
+  const creditProfileById = useMemo(() => {
+    const map = new Map<string, PartyCreditProfile>();
+    for (const p of parties) {
+      map.set(p.id, computePartyCreditProfile(p, invoices, cheques));
+    }
+    return map;
+  }, [parties, invoices, cheques]);
+
+  const highRiskCount = useMemo(
+    () =>
+      Array.from(creditProfileById.values()).filter(
+        (c) => c.tier === 'پرریسک' || c.tier === 'مسدود اعتباری'
+      ).length,
+    [creditProfileById]
+  );
+
   const debouncedSearch = useDebouncedValue(search, 200);
   const filtered = useMemo(() => {
     const base = summaries.filter((row) => {
       if (typeFilter !== 'all' && row.party.partyType !== typeFilter) return false;
       if (onlyOverLimit && !row.overCreditLimit) return false;
+      if (onlyHighRisk) {
+        const cp = creditProfileById.get(row.party.id);
+        if (!cp || (cp.tier !== 'پرریسک' && cp.tier !== 'مسدود اعتباری')) return false;
+      }
       if (
         debouncedSearch.trim() &&
         !matchesSearchQuery(
@@ -216,7 +268,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       return true;
     });
     return sortPartiesByField(base, sortField, sortDir);
-  }, [summaries, typeFilter, onlyOverLimit, debouncedSearch, sortField, sortDir]);
+  }, [summaries, typeFilter, onlyOverLimit, onlyHighRisk, creditProfileById, debouncedSearch, sortField, sortDir]);
   const partyWindow = useWindowedRows(filtered, { rowHeight: 54, viewportHeight: 620, threshold: 100 });
 
   const toggleSort = (field: PartySortField) => {
@@ -326,6 +378,22 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       setFormErr('نام طرف‌حساب و کد تفصیلی الزامی است.');
       return;
     }
+    const normCode = code.trim().toLowerCase();
+    if (parties.some((p) => p.id !== editingId && p.code.trim().toLowerCase() === normCode)) {
+      setFormErr('کد تفصیلی واردشده تکراری است و قبلاً برای طرف‌حساب دیگری ثبت شده است.');
+      return;
+    }
+    const parsedCredit = Number(creditLimit);
+    if (!Number.isFinite(parsedCredit) || parsedCredit < 0) {
+      setFormErr('سقف اعتبار نمی‌تواند منفی یا نامعتبر باشد.');
+      return;
+    }
+    const parsedDiscount = Number(discountPct);
+    if (!Number.isFinite(parsedDiscount) || parsedDiscount < 0 || parsedDiscount > 100) {
+      setFormErr('درصد تخفیف توافقی باید بین ۰ تا ۱۰۰ باشد.');
+      return;
+    }
+    setFormErr('');
     const payload: PartyRecord = {
       id: editingId ?? `p-${Date.now()}`,
       code: code.trim(),
@@ -337,9 +405,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       email: email.trim(),
       city: city.trim(),
       address: address.trim(),
-      creditLimit: Math.max(0, Number(creditLimit) || 0),
+      creditLimit: Math.round(parsedCredit),
       priceTier,
-      discountPct: Math.min(100, Math.max(0, Number(discountPct) || 0)),
+      discountPct: parsedDiscount,
       commissionRate: partyType === 'broker' ? Number(commissionRate) || 0 : undefined,
       openingBalance: 0,
       status: 'فعال',
@@ -353,7 +421,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -368,6 +436,52 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setPartiesTab('directory')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  partiesTab === 'directory'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                اشخاص و اعتبارسنجی
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartiesTab('crm')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  partiesTab === 'crm'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                سرنخ‌ها و فرصت‌ها (CRM)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartiesTab('support')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  partiesTab === 'support'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                خدمات پس از فروش
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartiesTab('portal')}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
+                  partiesTab === 'portal'
+                    ? 'bg-light-primary text-white shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                پورتال مشتری/تامین‌کننده
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setFollowupOpen(true)}
@@ -428,6 +542,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </div>
         </div>
 
+        {partiesTab === 'directory' && (
+        <>
         {/* Filter Bar (Sticky search on mobile) */}
         <div className="sticky top-[62px] z-20 sm:static grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-sm sm:backdrop-blur-none pb-1.5 -mx-1 px-1 rounded-xl sm:rounded-none sm:mx-0 sm:px-0 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <div className="sm:col-span-2 lg:col-span-5 relative">
@@ -457,17 +573,28 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </button>
             ))}
           </div>
-          <div className="lg:col-span-2 flex justify-end">
+          <div className="lg:col-span-2 flex flex-col gap-1.5 justify-end">
             <button
               type="button"
               onClick={() => setOnlyOverLimit((v) => !v)}
-              className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer min-h-[36px] ${
+              className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer min-h-[34px] ${
                 onlyOverLimit
                   ? 'bg-light-error-container text-light-on-error-container border-light-primary'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
               }`}
             >
               عبور از سقف اعتبار ({toPersianDigits(overLimitCount)})
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyHighRisk((v) => !v)}
+              className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer min-h-[34px] ${
+                onlyHighRisk
+                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40'
+                  : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
+              }`}
+            >
+              پرریسک اعتباری ({toPersianDigits(highRiskCount)})
             </button>
           </div>
         </div>
@@ -537,13 +664,43 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Esc</kbd> پاک‌سازی فیلتر</span>
           </div>
         </div>
+        </>
+        )}
       </article>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+      {partiesTab === 'crm' && (
+        <CrmPipelinePanel
+          currencyUnit={currencyUnit}
+          partiesCount={parties.length}
+          onConvertLeadToParty={(newParty) => onAddParty(newParty)}
+          onNotify={onNotify}
+        />
+      )}
+
+      {partiesTab === 'support' && (
+        <SupportTicketsPanel
+          parties={parties}
+          invoices={invoices}
+          onNotify={onNotify}
+        />
+      )}
+
+      {partiesTab === 'portal' && (
+        <CustomerSupplierPortalPanel
+          parties={parties}
+          invoices={invoices}
+          cheques={cheques}
+          currencyUnit={currencyUnit}
+          onNotify={onNotify}
+        />
+      )}
+
+      {partiesTab === 'directory' && (
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
         <article
           className={`${
             inspected ? 'xl:col-span-8' : 'xl:col-span-12'
-          } min-w-0 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento`}
+          } min-w-0 bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento`}
         >
           {filtered.length === 0 ? (
             <EmptyState
@@ -712,7 +869,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                     {sortField === 'netBalanceIrr' && <span className="text-[11px]">{sortDir === 'asc' ? '▲' : '▼'}</span>}
                   </button>
                 </th>
-                <th className="py-2 px-2 text-end">عملیات</th>
+                <th className="py-2 px-2 text-end bh-sticky-col-end">عملیات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
@@ -788,7 +945,16 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                     <div className="text-light-on-surface-variant">{row.party.phone || '—'}</div>
                   </td>
                   <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
-                    {row.party.creditLimit > 0 ? formatMoney(row.party.creditLimit, currencyUnit, false) : '—'}
+                    <div>{row.party.creditLimit > 0 ? formatMoney(row.party.creditLimit, currencyUnit, false) : '—'}</div>
+                    {(() => {
+                      const cp = creditProfileById.get(row.party.id);
+                      if (!cp) return null;
+                      return (
+                        <div className={`text-[10.5px] font-semibold ${getCreditTierClasses(cp.tier)}`}>
+                          اعتبار {cp.score.toLocaleString('fa-IR')} · {cp.tier}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
                     <span
@@ -807,7 +973,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                           }`}
                     </span>
                   </td>
-                  <td className="py-2.5 px-2 text-end">
+                  <td className="py-2.5 px-2 text-end bh-sticky-col-end">
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
@@ -884,9 +1050,14 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              const parsedCredit = Number(inlineCredit);
+                              if (!Number.isFinite(parsedCredit) || parsedCredit < 0) {
+                                onNotify('سقف اعتبار باید عددی نامنفی باشد.');
+                                return;
+                              }
                               onUpdateParty({
                                 ...row.party,
-                                creditLimit: Math.max(0, Number(inlineCredit) || 0),
+                                creditLimit: Math.round(parsedCredit),
                                 status: inlineStatus,
                               });
                               setInlineEditId(null);
@@ -933,6 +1104,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           open={followupOpen}
           summaries={summaries}
           invoices={invoices}
+          cheques={cheques}
           companyName={companyName}
           currencyUnit={currencyUnit}
           onNotify={onNotify}
@@ -991,6 +1163,90 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </button>
             </div>
 
+            {canViewCredit && (() => {
+              const cp = creditProfileById.get(inspected.party.id);
+              if (!cp) return null;
+              return (
+                <PartyCreditRiskCard
+                  profile={cp}
+                  currencyUnit={currencyUnit}
+                  onApplyRecommendedLimit={(nextLimit) => {
+                    onUpdateParty({ ...inspected.party, creditLimit: nextLimit });
+                    onNotify(`سقف اعتبار «${inspected.party.name}» به مبلغ پیشنهادی به‌روزرسانی شد.`);
+                  }}
+                />
+              );
+            })()}
+
+            {canViewCustomFields && partyCustomFields.length > 0 && (
+              <div className="p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold">فیلدهای سفارشی (No-Code)</span>
+                  {!canEditCustomFields && (
+                    <span className="text-[10px] text-light-on-surface-variant">فقط مشاهده</span>
+                  )}
+                </div>
+                <div className="flex flex-col gap-2">
+                  {partyCustomFields.map((field) => {
+                    const values = getEntityCustomValues(schemaState, 'parties', inspected.party.id);
+                    const rawVal = values[field.key];
+                    const updateVal = (val: string | number | boolean) => {
+                      const next = setEntityCustomValue(schemaState, 'parties', inspected.party.id, field.key, val);
+                      setSchemaState(next);
+                      saveCustomSchemaState(next);
+                    };
+                    if (field.type === 'boolean') {
+                      return (
+                        <label key={field.id} className="inline-flex items-center justify-between gap-2 text-[11px]">
+                          <span>{field.label}</span>
+                          <input
+                            type="checkbox"
+                            disabled={!canEditCustomFields}
+                            checked={Boolean(rawVal)}
+                            onChange={(e) => updateVal(e.target.checked)}
+                          />
+                        </label>
+                      );
+                    }
+                    if (field.type === 'select') {
+                      return (
+                        <label key={field.id} className="flex flex-col gap-0.5 text-[11px]">
+                          <span className="text-light-on-surface-variant">{field.label}{field.required ? ' *' : ''}</span>
+                          <select
+                            disabled={!canEditCustomFields}
+                            value={String(rawVal ?? '')}
+                            onChange={(e) => updateVal(e.target.value)}
+                            className="px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px] disabled:opacity-60"
+                          >
+                            <option value="">انتخاب کنید...</option>
+                            {(field.options ?? []).map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    }
+                    return (
+                      <label key={field.id} className="flex flex-col gap-0.5 text-[11px]">
+                        <span className="text-light-on-surface-variant">{field.label}{field.required ? ' *' : ''}</span>
+                        <input
+                          type={field.type === 'number' ? 'number' : 'text'}
+                          dir={field.type === 'number' || field.type === 'date' ? 'ltr' : 'rtl'}
+                          disabled={!canEditCustomFields}
+                          value={rawVal === undefined ? '' : String(rawVal)}
+                          onChange={(e) =>
+                            updateVal(field.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)
+                          }
+                          placeholder={field.type === 'date' ? '1404/01/01' : ''}
+                          className="px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px] disabled:opacity-60"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <div className="text-[11px] font-bold">فاکتورهای مرتبط ({toPersianDigits(inspectedInvoices.length)}):</div>
               {inspectedInvoices.map((inv) => (
@@ -1018,11 +1274,12 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </aside>
         )}
       </div>
+      )}
 
       {/* Add/Edit Party Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
           role="dialog"
           aria-modal="true"
           onClick={() => setModalOpen(false)}
@@ -1032,8 +1289,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             onKeyDown={(e) => handleFormEnterKeyDown(e)}
             onSubmit={handleSave}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
+            className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
+            <BottomSheetGrabHandle />
             <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
               <div className="flex items-center gap-2 min-w-0">
                 <h2 className="font-title text-[15px] font-bold truncate">
@@ -1046,7 +1304,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                   </span>
                 )}
               </div>
-              <button type="button" onClick={() => setModalOpen(false)} className="cursor-pointer shrink-0">
+              <button type="button" onClick={() => setModalOpen(false)} aria-label="بستن فرم طرف‌حساب" className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer shrink-0">
                 <Icon name="close" className="" />
               </button>
             </div>
@@ -1144,12 +1402,13 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       {/* Batch Party Holoo / Excel / CSV Import Modal */}
       {batchImportOpen && onBulkImportParties && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
           role="dialog"
           aria-modal="true"
           onClick={() => setBatchImportOpen(false)}
         >
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
+            <BottomSheetGrabHandle />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای طرف‌حساب‌ها از اکسل / هلو / CSV</h2>
@@ -1294,61 +1553,61 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         const closingIrr = summary.netBalanceIrr;
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
             role="dialog"
             aria-modal="true"
             onClick={() => setConfirmPartyId(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="print-sheet w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white dark:bg-dark-surface-container-low text-slate-900 dark:text-dark-on-surface border border-light-outline-variant p-6 shadow-2xl space-y-4 text-[12.5px]"
+              className="print-sheet w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white dark:bg-dark-surface-container-low text-slate-900 dark:text-dark-on-surface border border-light-outline-variant p-6 shadow-2xl space-y-4 text-[12.5px] print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:p-2 print:rounded-none"
             >
               <div className="flex items-start justify-between border-b-2 border-slate-800 dark:border-dark-outline-variant pb-3">
                 <div>
                   <h2 className="font-title text-[17px] font-bold">گواهی تاییدیه مانده حساب طرف‌حساب</h2>
                   <p className="text-[11.5px] text-slate-600 dark:text-dark-on-surface-variant">{companyName}</p>
                 </div>
-                <div className="text-end text-[11px] font-mono">
-                  <div>تاریخ صدور: {getTodayShamsi()}</div>
-                  <div>کد تفصیلی: <strong>{p.code}</strong></div>
+                <div className="text-end text-[11px] tabular-nums space-y-0.5">
+                  <div>تاریخ صدور: {toPersianDigits(getTodayShamsi())}</div>
+                  <div>کد تفصیلی: <strong className="font-mono">{p.code}</strong></div>
                 </div>
               </div>
               <p className="leading-relaxed text-[12px]">
                 بدین‌وسیله گواهی می‌شود مطابق دفاتر مالی <strong>{companyName}</strong>، خلاصه وضعیت حساب فی‌مابین با{' '}
                 <strong>{p.name}</strong> (شناسه ملی: <span className="font-mono">{p.nationalId || 'ثبت‌نشده'}</span> / کد اقتصادی:{' '}
                 <span className="font-mono">{p.economicCode || 'ثبت‌نشده'}</span>) تا تاریخ{' '}
-                <strong>{getTodayShamsi()}</strong> به شرح زیر است:
+                <strong className="tabular-nums">{toPersianDigits(getTodayShamsi())}</strong> به شرح زیر است:
               </p>
-              <div className="rounded-xl border border-slate-300 dark:border-dark-outline-variant overflow-hidden">
+              <div className="rounded-xl border border-slate-300 dark:border-dark-outline-variant overflow-hidden break-inside-avoid">
                 <table className="w-full text-right text-[12px]">
                   <tbody className="divide-y divide-slate-200 dark:divide-dark-outline-variant">
                     <tr className="bg-slate-50 dark:bg-dark-surface-container">
                       <td className="px-3.5 py-2 font-semibold">مانده اول دوره</td>
-                      <td className="px-3.5 py-2 text-end font-mono tabular-nums">{formatMoney(p.openingBalance, currencyUnit)}</td>
+                      <td className="px-3.5 py-2 text-end tabular-nums">{formatMoney(p.openingBalance, currencyUnit)}</td>
                     </tr>
                     <tr>
                       <td className="px-3.5 py-2 font-semibold">جمع فروش / صورتحساب‌های صادرشده</td>
-                      <td className="px-3.5 py-2 text-end font-mono tabular-nums">{formatMoney(summary.totalSalesIrr, currencyUnit)}</td>
+                      <td className="px-3.5 py-2 text-end tabular-nums">{formatMoney(summary.totalSalesIrr, currencyUnit)}</td>
                     </tr>
                     <tr className="bg-slate-50 dark:bg-dark-surface-container">
                       <td className="px-3.5 py-2 font-semibold">جمع دریافت‌ها و تسویه‌ها</td>
-                      <td className="px-3.5 py-2 text-end font-mono tabular-nums">{formatMoney(settledPaymentsIrr, currencyUnit)}</td>
+                      <td className="px-3.5 py-2 text-end tabular-nums">{formatMoney(settledPaymentsIrr, currencyUnit)}</td>
                     </tr>
                     <tr className="bg-emerald-50/80 dark:bg-emerald-950/30 font-bold text-[13.5px]">
                       <td className="px-3.5 py-2.5">مانده نهایی ({closingIrr === 0 ? 'تسویه' : closingIrr > 0 ? 'بدهکار' : 'بستانکار'})</td>
-                      <td className="px-3.5 py-2.5 text-end font-mono tabular-nums">{formatMoney(Math.abs(closingIrr), currencyUnit)}</td>
+                      <td className="px-3.5 py-2.5 text-end tabular-nums">{formatMoney(Math.abs(closingIrr), currencyUnit)}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-dark-surface-container border border-slate-200 dark:border-dark-outline-variant text-[11.5px]">
-                مبلغ مانده به حروف: <strong>{numberToPersianWords(Math.abs(closingIrr), 'IRR')}</strong>{' '}
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-dark-surface-container border border-slate-200 dark:border-dark-outline-variant text-[11.5px] break-inside-avoid">
+                مبلغ مانده به حروف: <strong>{numberToPersianWords(Math.abs(closingIrr), currencyUnit)}</strong>{' '}
                 {closingIrr === 0 ? '' : closingIrr > 0 ? '(بدهکار)' : '(بستانکار)'}
               </div>
               <p className="text-[11px] text-slate-600 dark:text-dark-on-surface-variant leading-relaxed">
                 خواهشمند است در صورت تایید مانده فوق، ذیل این گواهی را مهر و امضاء فرموده و جهت تکمیل پرونده حسابرسی اعاده نمایید.
               </p>
-              <div className="grid grid-cols-2 gap-8 pt-6 text-center text-[11.5px]">
+              <div className="grid grid-cols-2 gap-8 pt-6 text-center text-[11.5px] break-inside-avoid print:break-inside-avoid">
                 <div className="border-t border-dashed border-slate-400 pt-2">
                   مهر و امضاء مدیر مالی / {companyName}
                 </div>

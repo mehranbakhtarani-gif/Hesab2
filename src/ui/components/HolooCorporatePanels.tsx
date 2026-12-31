@@ -8,7 +8,8 @@ import {
   normalizeIranianPhoneForWhatsApp,
   toPersianDigits,
 } from '../../core/domain/accountingData';
-import { resolveAccountCode } from '../../core/domain/accountingPrimitives';
+import { isValidShamsiDate, resolveAccountCode } from '../../core/domain/accountingPrimitives';
+import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
 import {
   buildElementImageBlob,
   buildElementPdfBlob,
@@ -620,13 +621,17 @@ export const PartyStatementModal: React.FC<{
                 صورت‌حساب ریز گردش مشتری / طرف‌حساب: {party.name}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                کد تفصیلی: {party.code || '—'} · موبایل: {recipientPhone || 'ثبت‌نشده'}
+                کد تفصیلی: <span className="font-mono">{party.code || '—'}</span> · موبایل:{' '}
+                <span dir="ltr" className="tabular-nums">{recipientPhone ? toPersianDigits(recipientPhone) : 'ثبت‌نشده'}</span>
               </div>
             </div>
-            <div className="text-left text-[11px] text-slate-600 space-y-1">
-              <div>تاریخ صدور گزارش: {getTodayShamsi()}</div>
+            <div className="text-left text-[11px] text-slate-600 space-y-1 tabular-nums">
+              <div>تاریخ صدور گزارش: {toPersianDigits(getTodayShamsi())}</div>
               <div>
-                بازه گزارش: {fromDate || toDate ? `${fromDate || 'ابتدا'} تا ${toDate || 'امروز'}` : 'کل گردش ثبت‌شده'}
+                بازه گزارش:{' '}
+                {fromDate || toDate
+                  ? `${fromDate ? toPersianDigits(fromDate) : 'ابتدا'} تا ${toDate ? toPersianDigits(toDate) : 'امروز'}`
+                  : 'کل گردش ثبت‌شده'}
               </div>
             </div>
           </div>
@@ -651,17 +656,17 @@ export const PartyStatementModal: React.FC<{
                 </tr>
               ) : (
                 statement.rows.map((r, i) => (
-                  <tr key={`off-${r.docNumber}-${i}`} className="border-b border-slate-200">
-                    <td className="py-2 px-2 font-mono whitespace-nowrap">{r.date}</td>
+                  <tr key={`off-${r.docNumber}-${i}`} className="border-b border-slate-200 break-inside-avoid">
+                    <td className="py-2 px-2 tabular-nums whitespace-nowrap">{toPersianDigits(r.date)}</td>
                     <td className="py-2 px-2 font-mono whitespace-nowrap">{r.docNumber}</td>
                     <td className="py-2 px-2">{r.description}</td>
-                    <td className="py-2 px-2 text-end font-mono tabular-nums">
+                    <td className="py-2 px-2 text-end tabular-nums">
                       {r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}
                     </td>
-                    <td className="py-2 px-2 text-end font-mono tabular-nums">
+                    <td className="py-2 px-2 text-end tabular-nums">
                       {r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}
                     </td>
-                    <td className="py-2 px-2 text-end font-mono font-bold tabular-nums whitespace-nowrap">
+                    <td className="py-2 px-2 text-end font-bold tabular-nums whitespace-nowrap">
                       {r.runningBalance === 0
                         ? '۰'
                         : `${formatMoney(Math.abs(r.runningBalance), currencyUnit, false)} ${
@@ -674,7 +679,7 @@ export const PartyStatementModal: React.FC<{
             </tbody>
           </table>
 
-          <div className="mt-5 p-3.5 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-between text-[12px] font-bold">
+          <div className="mt-5 p-3.5 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-between text-[12px] font-bold tabular-nums break-inside-avoid">
             <span>جمع بدهکار: {formatMoney(statement.totalDebit, currencyUnit)}</span>
             <span>جمع بستانکار: {formatMoney(statement.totalCredit, currencyUnit)}</span>
             <span className="text-slate-900">مانده نهایی: {closingStatusLabel}</span>
@@ -684,13 +689,13 @@ export const PartyStatementModal: React.FC<{
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl bh-dialog-shell print-sheet"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl bh-dialog-shell print-sheet print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:rounded-none"
       >
         <div className="bh-dialog-header p-4 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-title text-[15px] font-bold">صورت‌حساب ریز گردش — {party.name}</h2>
-            <p className="text-[11px] text-light-on-surface-variant">
-              {companyName} · کد تفصیلی: <span className="font-mono">{party.code}</span> · تاریخ گزارش: {getTodayShamsi()}
+            <p className="text-[11px] text-light-on-surface-variant tabular-nums">
+              {companyName} · کد تفصیلی: <span className="font-mono">{party.code}</span> · تاریخ گزارش: {toPersianDigits(getTodayShamsi())}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 no-print">
@@ -800,17 +805,17 @@ export const PartyStatementModal: React.FC<{
                   </tr>
                 ) : (
                   statement.rows.map((r, i) => (
-                    <tr key={`${r.docNumber}-${i}`} className="border-b border-light-outline-variant/50">
-                      <td className="py-2 px-2 font-mono whitespace-nowrap">{r.date}</td>
+                    <tr key={`${r.docNumber}-${i}`} className="border-b border-light-outline-variant/50 break-inside-avoid">
+                      <td className="py-2 px-2 tabular-nums whitespace-nowrap">{toPersianDigits(r.date)}</td>
                       <td className="py-2 px-2 font-mono whitespace-nowrap">{r.docNumber}</td>
                       <td className="py-2 px-2">{r.description}</td>
-                      <td className="py-2 px-2 text-end font-mono tabular-nums">
+                      <td className="py-2 px-2 text-end tabular-nums">
                         {r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}
                       </td>
-                      <td className="py-2 px-2 text-end font-mono tabular-nums">
+                      <td className="py-2 px-2 text-end tabular-nums">
                         {r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}
                       </td>
-                      <td className="py-2 px-2 text-end font-mono font-bold tabular-nums whitespace-nowrap">
+                      <td className="py-2 px-2 text-end font-bold tabular-nums whitespace-nowrap">
                         {r.runningBalance === 0
                           ? '۰'
                           : `${formatMoney(Math.abs(r.runningBalance), currencyUnit, false)} ${
@@ -824,7 +829,7 @@ export const PartyStatementModal: React.FC<{
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container font-bold">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container font-bold tabular-nums break-inside-avoid">
             <span>جمع بدهکار: {formatMoney(statement.totalDebit, currencyUnit)}</span>
             <span>جمع بستانکار: {formatMoney(statement.totalCredit, currencyUnit)}</span>
             <span className="text-light-primary dark:text-dark-primary">
@@ -853,6 +858,7 @@ export const OpeningBalanceWizardModal: React.FC<{
   accountMapping?: AutoAccountMapping;
   lockedPeriodUntilShamsi?: string;
   accounts?: AccountNode[];
+  fiscalYear?: string;
   onEmitOpeningJournal: (journal: JournalEntry) => void;
   onClose: () => void;
 }> = ({
@@ -863,13 +869,22 @@ export const OpeningBalanceWizardModal: React.FC<{
   accountMapping,
   lockedPeriodUntilShamsi,
   accounts,
+  fiscalYear = '1404',
   onEmitOpeningJournal,
   onClose,
 }) => {
-  const [date, setDate] = useState('۱۴۰۴/۰۱/۰۱');
+  const defaultOpeningDate = `${toPersianDigits(normalizeFiscalYearCode(fiscalYear))}/01/01`;
+  const [date, setDate] = useState(defaultOpeningDate);
   const [cashAccounts] = useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
   const [errorMsg, setErrorMsg] = useState('');
   const capitalCode = resolveAccountCode('capital', accountMapping);
+
+  useEffect(() => {
+    if (open) {
+      setDate(`${toPersianDigits(normalizeFiscalYearCode(fiscalYear))}/01/01`);
+      setErrorMsg('');
+    }
+  }, [open, fiscalYear]);
 
   const previewResult = useMemo<{ journal: JournalEntry | null; error: string }>(() => {
     try {
@@ -1062,6 +1077,7 @@ export const ChequeAverageMaturityModal: React.FC<{
   const [newLabel, setNewLabel] = useState('');
   const [newDate, setNewDate] = useState(() => getTodayShamsi());
   const [newAmt, setNewAmt] = useState('');
+  const [manualErr, setManualErr] = useState('');
   const motionAllowed = useMotionAllowed();
 
   const candidateCheques = useMemo(() => {
@@ -1114,10 +1130,20 @@ export const ChequeAverageMaturityModal: React.FC<{
   };
 
   const addManual = () => {
-    if ((Number(newAmt) || 0) <= 0) return;
+    setManualErr('');
+    const amt = Number(newAmt);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setManualErr('مبلغ ردیف دستی باید بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    const due = newDate.trim() || baseDate;
+    if (!isValidShamsiDate(due)) {
+      setManualErr('تاریخ سررسید ردیف دستی نامعتبر است (فرمت صحیح: ۱۴۰۴/۱۲/۲۰).');
+      return;
+    }
     setManualRows((prev) => [
       ...prev,
-      { id: `m-${Date.now()}`, label: newLabel.trim() || `فاکتور/چک دستی ${prev.length + 1}`, dueDate: newDate.trim() || baseDate, amount: newAmt },
+      { id: `m-${Date.now()}`, label: newLabel.trim() || `فاکتور/چک دستی ${prev.length + 1}`, dueDate: due, amount: newAmt },
     ]);
     setNewLabel('');
     setNewAmt('');
@@ -1225,6 +1251,11 @@ export const ChequeAverageMaturityModal: React.FC<{
         </div>
 
         {/* Add Custom Invoice/Cheque Line */}
+        {manualErr && (
+          <div role="alert" className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
+            {manualErr}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-xl border border-dashed border-light-outline-variant dark:border-dark-outline-variant">
           <input
             type="text"

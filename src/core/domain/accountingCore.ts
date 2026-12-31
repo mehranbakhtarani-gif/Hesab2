@@ -45,8 +45,10 @@ import {
   getAccountTitleFromChart,
   getShamsiMonthDays,
   getShamsiWeekdayIndex,
+  isDateInFiscalYear,
   isShamsiDateLocked,
   normalizeBalancedLines,
+  normalizeFiscalYearCode,
   normalizeShamsiDatePadded,
   parseShamsiParts,
   resolveAccountCode,
@@ -59,15 +61,19 @@ export {
   assertValidShamsiDate,
   DEFAULT_AUTO_ACCOUNT_MAPPING,
   getAccountTitleFromChart,
+  getFiscalYearDateBounds,
   getFiscalYearEndDate,
+  getNextFiscalYearCode,
   getNextFiscalYearStartDate,
   getShamsiMonthDays,
   getShamsiWeekdayIndex,
+  isDateInFiscalYear,
   isDateInLockedPeriod,
   isShamsiDateLocked,
   isShamsiLeapYear,
   isValidShamsiDate,
   normalizeBalancedLines,
+  normalizeFiscalYearCode,
   normalizeShamsiDatePadded,
   parseShamsiParts,
   resolveAccountCode,
@@ -3254,6 +3260,12 @@ export function buildReversalJournalEntry(params: {
   lockedPeriodUntilShamsi?: string;
 }): JournalEntry {
   const { original, docNumber, date, reason, lockedPeriodUntilShamsi } = params;
+  if (original.status === 'پیش‌نویس') {
+    throw new Error('برای سند پیش‌نویس نیازی به سند معکوس نیست؛ آن را مستقیماً ویرایش یا حذف کنید.');
+  }
+  if (original.reversalOfDocNumber || original.reference?.startsWith('REV-')) {
+    throw new Error(`سند ${original.docNumber} خود یک سند معکوس است و قابل برگشت مجدد نیست.`);
+  }
   const revDate = date || getTodayShamsi();
   assertValidShamsiDate(revDate, 'سند معکوس');
   assertPeriodUnlocked(revDate, lockedPeriodUntilShamsi, 'سند معکوس');
@@ -3300,6 +3312,7 @@ export function buildReversalJournalEntry(params: {
     credit: total,
     status: 'قطعی',
     reference: `REV-${original.docNumber}`,
+    reversalOfDocNumber: original.docNumber,
     lineItems: lines,
   };
 }
@@ -3437,19 +3450,41 @@ export function computeOverviewMetrics(params: {
   targetHeatmapYearMonth?: string;
   accountMapping?: AutoAccountMapping;
   accounts?: AccountNode[];
+  fiscalYear?: string;
+  includeAllFiscalYears?: boolean;
 }): LiveOverviewMetrics {
   const {
-    journals,
-    invoices,
-    cheques,
-    bankTxs,
+    journals: rawJournals,
+    invoices: rawInvoices,
+    cheques: rawCheques,
+    bankTxs: rawBankTxs,
     inventory,
     assets,
     currencyUnit = 'IRR',
     targetHeatmapYearMonth,
     accountMapping,
     accounts,
+    fiscalYear,
+    includeAllFiscalYears = false,
   } = params;
+
+  const shouldScopeYear = Boolean(fiscalYear && fiscalYear.trim() && !includeAllFiscalYears);
+  const journals = shouldScopeYear
+    ? rawJournals.filter((j) => isDateInFiscalYear(j.date, fiscalYear))
+    : rawJournals;
+  const invoices = shouldScopeYear
+    ? rawInvoices.filter((inv) => isDateInFiscalYear(inv.date, fiscalYear))
+    : rawInvoices;
+  const cheques = shouldScopeYear
+    ? rawCheques.filter(
+        (c) =>
+          isDateInFiscalYear(c.dueDate, fiscalYear) ||
+          (c.issueDate ? isDateInFiscalYear(c.issueDate, fiscalYear) : false)
+      )
+    : rawCheques;
+  const bankTxs = shouldScopeYear
+    ? rawBankTxs.filter((b) => isDateInFiscalYear(b.date, fiscalYear))
+    : rawBankTxs;
 
   const postedJournalsCount = journals.filter((j) => j.status === 'قطعی').length;
   const draftJournalsCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
@@ -3464,10 +3499,9 @@ export function computeOverviewMetrics(params: {
   const reconciledBankCount = bankTxs.filter((b) => b.reconciled).length;
   const bankReconcilePct =
     totalBankCount > 0 ? Math.round((reconciledBankCount / totalBankCount) * 100) : 100;
-  const activeBankAccountsCount = Math.max(
-    1,
-    new Set(bankTxs.map((b) => b.bankName.split('—')[0].trim())).size
-  );
+  const activeBankAccountsCount = new Set(
+    bankTxs.map((b) => b.bankName.split('—')[0].trim()).filter(Boolean)
+  ).size;
 
   // Open AR & AP from invoices + active cheques
   let openReceivablesIrr = 0;
@@ -3621,7 +3655,12 @@ export function computeOverviewMetrics(params: {
     }
     monthTurnover.set(month, cur);
   }
-  const sixMonthTurnover = [6, 7, 8, 9, 10, 11].map((monthNum) => {
+  const activeMonths = Array.from(monthTurnover.keys()).sort((a, b) => a - b);
+  const maxActiveMonth = activeMonths.length > 0 ? activeMonths[activeMonths.length - 1] : 11;
+  const endMonth = Math.max(6, Math.min(12, maxActiveMonth));
+  const startMonth = endMonth - 5;
+  const windowMonths = Array.from({ length: 6 }, (_, idx) => startMonth + idx);
+  const sixMonthTurnover = windowMonths.map((monthNum) => {
     const t = monthTurnover.get(monthNum) ?? { dr: 0, cr: 0 };
     return {
       month: PERSIAN_MONTHS[monthNum - 1],
@@ -3858,7 +3897,11 @@ export function computeOverviewMetrics(params: {
     ? normalizeDigitsToAscii(targetHeatmapYearMonth)
     : (() => {
         const cur = parseShamsiParts(getTodayShamsi());
-        const curKey = `${cur.year}/${String(cur.month).padStart(2, '0')}`;
+        const scopedFyNum = shouldScopeYear ? Number(normalizeFiscalYearCode(fiscalYear)) : cur.year;
+        const curKey =
+          cur.year === scopedFyNum
+            ? `${cur.year}/${String(cur.month).padStart(2, '0')}`
+            : `${scopedFyNum}/09`;
         const activeMonths = new Set<string>();
         for (const ch of cheques) {
           if (ch.status === 'پاس شده') continue;
@@ -3874,7 +3917,7 @@ export function computeOverviewMetrics(params: {
         return Array.from(activeMonths).sort((a, b) => a.localeCompare(b, 'en'))[0];
       })();
   const { year: hmYear, month: hmMonth } = parseShamsiParts(`${activeYm}/01`);
-  const daysCount = hmMonth <= 6 ? 31 : hmMonth <= 11 ? 30 : 29;
+  const daysCount = getShamsiMonthDays(hmYear, hmMonth);
   const monthTitle = `${SHAMSI_MONTH_NAMES[hmMonth] ?? 'آذر'} ${toPersianDigits(hmYear)}`;
 
   const dayItemsMap = new Map<number, LiveDueDateHeatmapItem[]>();

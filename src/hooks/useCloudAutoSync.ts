@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth } from '../lib/firebase';
+import type { User } from 'firebase/auth';
+import { hasCloudAuthSessionHint, subscribeFirebaseAuth } from '../lib/firebase';
 import { createFullBackupSnapshot } from '../core/storage/localStorage';
 import {
   computeSnapshotFingerprint,
@@ -38,19 +38,35 @@ export function useCloudAutoSync({
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const lastFingerprintRef = useRef<string | null>(null);
   const syncingRef = useRef(false);
+  const errorStreakRef = useRef(0);
+  const nextRetryAtRef = useRef(0);
 
   const activeWsId = workspaceId ?? defaultWs?.id ?? null;
   const canWrite = enabledByRole && (defaultWs ? defaultWs.role !== 'viewer' : true);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
+    if (!hasCloudAuthSessionHint()) return;
+    let active = true;
+    let unsub: (() => void) | undefined;
+    void subscribeFirebaseAuth((u) => {
+      if (!active) return;
       setFbUser(u);
       if (!u) {
         setDefaultWs(null);
         setStatus('idle');
       }
-    });
-    return () => unsub();
+    })
+      .then((fn) => {
+        if (active) unsub = fn;
+        else fn();
+      })
+      .catch(() => {
+        // Offline or Firebase unreachable — fail quietly without blocking offline app
+      });
+    return () => {
+      active = false;
+      unsub?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -100,9 +116,13 @@ export function useCloudAutoSync({
       try {
         const res = await pushLocalSnapshotToCloud(activeWsId);
         if (res.conflicts.length > 0) {
+          errorStreakRef.current = 0;
+          nextRetryAtRef.current = 0;
           setStatus('conflict');
           onConflicts?.(res.conflicts);
         } else {
+          errorStreakRef.current = 0;
+          nextRetryAtRef.current = 0;
           lastFingerprintRef.current = fp;
           const nowIso = new Date().toISOString();
           setLastSyncAt(nowIso);
@@ -110,7 +130,13 @@ export function useCloudAutoSync({
           onSynced?.(res.pushedCount);
         }
       } catch {
-        setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        const offlineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+        if (!offlineNow) {
+          errorStreakRef.current = Math.min(errorStreakRef.current + 1, 5);
+          const backoffMs = Math.min(180_000, 12_000 * Math.pow(2, errorStreakRef.current - 1));
+          nextRetryAtRef.current = Date.now() + backoffMs;
+        }
+        setStatus(offlineNow ? 'offline' : 'error');
       } finally {
         syncingRef.current = false;
       }
@@ -122,6 +148,8 @@ export function useCloudAutoSync({
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
+      errorStreakRef.current = 0;
+      nextRetryAtRef.current = 0;
       void runSync(true);
     };
     const onOffline = () => {
@@ -136,20 +164,32 @@ export function useCloudAutoSync({
     };
   }, [runSync]);
 
-  // Periodically detect local changes when auto-sync is active
+  // Periodically detect local changes when auto-sync is active and tab is visible
   useEffect(() => {
     if (!fbUser || !activeWsId || !autoSyncEnabled || !canWrite || !isOnline) return;
     // Prime baseline fingerprint once so mounting does not spuriously push unchanged data
     if (lastFingerprintRef.current === null) {
       lastFingerprintRef.current = computeSnapshotFingerprint(createFullBackupSnapshot());
     }
-    const timer = window.setInterval(() => {
+    const checkForChanges = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (Date.now() < nextRetryAtRef.current) return;
       const currentFp = computeSnapshotFingerprint(createFullBackupSnapshot());
       if (currentFp !== lastFingerprintRef.current) {
         void runSync(false);
       }
-    }, 12000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(checkForChanges, 12000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        checkForChanges();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [fbUser, activeWsId, autoSyncEnabled, canWrite, isOnline, runSync]);
 
   const markBaselineNow = useCallback(() => {

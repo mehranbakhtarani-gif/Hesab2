@@ -132,6 +132,13 @@ export interface UiAccentPresetItem {
 
 export const UI_ACCENT_PRESETS: UiAccentPresetItem[] = [
   {
+    id: 'aura-luminous',
+    label: 'اورا لومینوس (نیلی و فیروزه‌ای)',
+    primaryHex: '#3525CD',
+    darkPrimaryHex: '#6760FD',
+    swatchClass: 'bg-[#4F46E5]',
+  },
+  {
     id: 'billion-crimson',
     label: 'زرشکی کلاسیک بیلیون حساب',
     primaryHex: '#B50C08',
@@ -1724,11 +1731,9 @@ export type AiAppCommand =
   | { type: 'set_full_width'; enabled: boolean; label: string }
   | { type: 'set_privacy_blur'; enabled: boolean; label: string }
   | { type: 'set_table_density'; density: 'comfortable' | 'compact'; label: string }
-  | { type: 'set_zen_mode'; enabled: boolean; label: string }
   | { type: 'set_currency_unit'; unit: CurrencyUnit; label: string }
   | { type: 'set_audio_feedback'; enabled: boolean; label: string }
   | { type: 'set_voice_output'; enabled: boolean; label: string }
-  | { type: 'set_executive_mode'; enabled: boolean; label: string }
   | { type: 'toggle_nav_tab'; tab: NavTab; visible: boolean; label: string }
   | { type: 'move_nav_tab'; tab: NavTab; direction: 'up' | 'down' | 'first' | 'last'; label: string }
   | {
@@ -1803,7 +1808,37 @@ export type AiAppCommand =
     }
   | { type: 'run_sync'; label: string }
   | { type: 'finalize_drafts'; label: string }
-  | { type: 'create_voice_draft'; draft: VoiceParsedDraft; label: string };
+  | { type: 'create_voice_draft'; draft: VoiceParsedDraft; label: string }
+  | {
+      type: 'create_crm_lead';
+      leadName: string;
+      leadCompany?: string;
+      leadPhone?: string;
+      leadCity?: string;
+      estimatedValueIrr?: number;
+      label: string;
+    }
+  | {
+      type: 'create_support_ticket';
+      ticketPartyName: string;
+      ticketSubject: string;
+      ticketPriority?: 'عادی' | 'فوری' | 'بحرانی';
+      ticketType?: 'فنی' | 'گارانتی' | 'شکایت' | 'سایر';
+      label: string;
+    }
+  | { type: 'create_reorder_pr'; label: string }
+  | {
+      type: 'add_custom_field';
+      fieldEntity: 'parties' | 'invoices' | 'inventory';
+      fieldLabel: string;
+      fieldType?: 'text' | 'number' | 'date' | 'boolean';
+      label: string;
+    }
+  | {
+      type: 'open_settings_tab';
+      settingsTab: 'profile' | 'company' | 'invoice' | 'schema' | 'backup' | 'p2p' | 'diagnostics';
+      label: string;
+    };
 
 export function parseOfflineAiAppCommands(
   rawQuery: string,
@@ -1854,7 +1889,7 @@ export function parseOfflineAiAppCommands(
     });
   }
 
-  // 4. Layout (Sidebar vs Topbar, Full Width, Table Density, Zen Mode)
+  // 4. Layout (Sidebar vs Topbar, Full Width, Table Density)
   if (/(منوی کناری|نوار کناری|سایدبار|ساید بار)/.test(q)) {
     commands.push({ type: 'set_nav_layout', mode: 'rail', label: 'چیدمان منوی کناری (Sidebar)' });
   } else if (/(منوی بالا|نوار بالا|هدر بالا|topbar)/.test(q)) {
@@ -1873,14 +1908,6 @@ export function parseOfflineAiAppCommands(
     commands.push({ type: 'set_table_density', density: 'compact', label: 'تراکم فشرده جدول‌ها' });
   } else if (/(جدول عادی|نمای راحت|تراکم عادی|comfortable)/.test(q)) {
     commands.push({ type: 'set_table_density', density: 'comfortable', label: 'تراکم استاندارد جدول‌ها' });
-  }
-
-  if (/(حالت زن|حالت تمرکز|فوکوس|zen)/.test(q)) {
-    commands.push({
-      type: 'set_zen_mode',
-      enabled: !wantsOff,
-      label: wantsOff ? 'خروج از حالت تمرکز' : 'فعال‌سازی حالت تمرکز (Zen)',
-    });
   }
 
   // 4b. Header, Brand Icon/Shape, Nav/Sidebar Width/Style & Card Style/Radius
@@ -2093,14 +2120,6 @@ export function parseOfflineAiAppCommands(
     } else if (/ریال/.test(q)) {
       commands.push({ type: 'set_currency_unit', unit: 'IRR', label: 'واحد مالی: ریال' });
     }
-  }
-
-  if (/(حالت مدیریتی|خلاصه مدیریتی|نمای اجرایی|داشبورد خلاصه)/.test(q)) {
-    commands.push({
-      type: 'set_executive_mode',
-      enabled: !wantsOff,
-      label: wantsOff ? 'نمایش کامل کارت‌های داشبورد' : 'حالت خلاصه مدیریتی داشبورد',
-    });
   }
 
   if (/(پاسخ صوتی|خروجی صوتی|با صدا جواب|بلندگو|حرف بزن)/.test(q)) {

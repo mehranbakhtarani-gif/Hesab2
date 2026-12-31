@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { ViewportPopover } from './ViewportPopover';
+import { ModalPortal } from './ModalPortal';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import type { PartySummary } from '../../core/services/enterpriseEngines';
 import {
@@ -10,8 +11,10 @@ import {
   buildFinancialHeatmapCells,
   computeBrokerCommissionSettlements,
 } from '../../core/services/parityEngines';
+import { buildCustomer360Brief } from '../../core/services/aiAdvancedCopilot';
 import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import {
+  ChequeItem,
   CurrencyUnit,
   InvoiceRecord,
   JournalEntry,
@@ -26,15 +29,17 @@ export const ReceivablesFollowupDrawer: React.FC<{
   open: boolean;
   summaries: PartySummary[];
   invoices: InvoiceRecord[];
+  cheques?: ChequeItem[];
   companyName: string;
   currencyUnit: CurrencyUnit;
   onNotify: (msg: string) => void;
   onClose: () => void;
-}> = ({ open, summaries, invoices, companyName, currencyUnit, onNotify, onClose }) => {
+}> = ({ open, summaries, invoices, cheques = [], companyName, currencyUnit, onNotify, onClose }) => {
   const [notes, setNotes] = useState<PartyFollowupNote[]>(() =>
     loadStored<PartyFollowupNote[]>(STORAGE_KEYS.followupNotes, [])
   );
   const [activePartyId, setActivePartyId] = useState<string | null>(null);
+  const [briefPartyId, setBriefPartyId] = useState<string | null>(null);
   const [channel, setChannel] = useState<PartyFollowupNote['channel']>('تماس');
   const [noteText, setNoteText] = useState('');
   const motionAllowed = useMotionAllowed();
@@ -58,11 +63,12 @@ export const ReceivablesFollowupDrawer: React.FC<{
   };
 
   return (
-    <AnimatePresence>
-      {open && (
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
         <motion.div
           key="receivables-followup-backdrop"
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
+          className="fixed inset-0 z-[90] flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
           role="dialog"
           aria-modal="true"
           aria-label="پیگیری مطالبات معوق"
@@ -73,7 +79,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
           transition={BH_TRANSITION_FAST}
         >
           <motion.div
-            className="w-full max-w-lg h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto text-[12px]"
+            className="w-full max-w-lg h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant shadow-2xl p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-3 overflow-y-auto text-[12px]"
             onClick={(e) => e.stopPropagation()}
             initial={motionAllowed ? { opacity: 0, x: -28 } : false}
             animate={{ opacity: 1, x: 0 }}
@@ -92,7 +98,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
                 onClick={onClose}
                 aria-label="بستن"
                 whileTap={motionAllowed ? { scale: 0.9 } : undefined}
-                className="cursor-pointer shrink-0"
+                className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container cursor-pointer shrink-0"
               >
                 <Icon name="close" className="w-[18px] h-[18px]" />
               </motion.button>
@@ -115,8 +121,8 @@ export const ReceivablesFollowupDrawer: React.FC<{
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="font-bold">{d.party.name}</div>
-                      <div className="text-[11px] text-light-on-surface-variant">
-                        تلفن: <span className="font-mono">{d.party.phone || 'ثبت‌نشده'}</span>
+                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        تلفن: <span className="tabular-nums">{d.party.phone ? toPersianDigits(d.party.phone) : 'ثبت‌نشده'}</span>
                       </div>
                     </div>
                     <div className="text-end">
@@ -124,7 +130,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
                         {formatMoney(Math.max(d.openReceivableIrr, d.netBalanceIrr), currencyUnit)}
                       </div>
                       {d.overCreditLimit && (
-                        <span className="text-[11px] font-bold text-rose-600">عبور از سقف اعتبار</span>
+                        <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">عبور از سقف اعتبار</span>
                       )}
                     </div>
                   </div>
@@ -137,18 +143,58 @@ export const ReceivablesFollowupDrawer: React.FC<{
                         navigator.clipboard?.writeText(msg);
                         onNotify(`متن یادآوری وصول برای ${d.party.name} کپی شد.`);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                     >
                       کپی متن یادآوری پیامکی/واتساپ
                     </button>
                     <button
                       type="button"
                       onClick={() => setActivePartyId(isExpanded ? null : d.party.id)}
-                      className="px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
                     >
                       ثبت پیگیری ({toPersianDigits(partyNotes.length)})
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setBriefPartyId(briefPartyId === d.party.id ? null : d.party.id)}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#6760FD]/12 border border-[#6760FD]/30 text-[#6760FD] dark:text-indigo-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Icon name="auto_awesome" className="w-3.5 h-3.5" />
+                      <span>خلاصه ۱۰ ثانیه‌ای</span>
+                    </button>
                   </div>
+
+                  {briefPartyId === d.party.id && (() => {
+                    const brief = buildCustomer360Brief({
+                      party: d.party,
+                      invoices,
+                      cheques,
+                      currencyUnit,
+                    });
+                    return (
+                      <div className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${
+                        brief.riskLevel === 'high'
+                          ? 'bg-rose-500/8 border-rose-500/30'
+                          : brief.riskLevel === 'medium'
+                          ? 'bg-amber-500/8 border-amber-500/30'
+                          : 'bg-emerald-500/8 border-emerald-500/30'
+                      }`}>
+                        <div className="flex flex-wrap gap-2 justify-between font-bold">
+                          <span>خرید کل: <span className="tabular-nums sensitive-money">{formatMoney(brief.lifetimeSalesIrr, currencyUnit)}</span></span>
+                          <span>تأخیر میانگین: <span className="tabular-nums">{toPersianDigits(brief.avgDelayDays)} روز</span></span>
+                          <span>چک برگشتی: <span className="tabular-nums">{toPersianDigits(brief.bouncedChequesCount)}</span></span>
+                        </div>
+                        {brief.favoriteSkus.length > 0 && (
+                          <div className="text-[10.5px] opacity-90">
+                            کالاهای پرتکرار: {brief.favoriteSkus.map((k) => `${k.name} (${toPersianDigits(k.totalQty)})`).join('، ')}
+                          </div>
+                        )}
+                        <div className="p-2 rounded-lg bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low font-medium leading-5">
+                          💡 {brief.talkingPoint}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <AnimatePresence initial={false}>
                     {isExpanded && (
@@ -164,7 +210,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
                           <select
                             value={channel}
                             onChange={(e) => setChannel(e.target.value as PartyFollowupNote['channel'])}
-                            className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                            className="min-h-[32px] px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
                           >
                             <option value="تماس">تماس تلفنی</option>
                             <option value="پیامک">پیامک</option>
@@ -176,19 +222,19 @@ export const ReceivablesFollowupDrawer: React.FC<{
                             value={noteText}
                             onChange={(e) => setNoteText(e.target.value)}
                             placeholder="نتیجه مذاکره (مثلاً قول واریز تا شنبه)..."
-                            className="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                            className="min-h-[32px] flex-1 min-w-[160px] px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
                           />
                           <button
                             type="button"
                             onClick={() => saveFollowupNote(d.party.id)}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
                           >
                             ثبت
                           </button>
                         </div>
                         {partyNotes.map((n) => (
-                          <div key={n.id} className="text-[11px] p-1.5 rounded bg-white/70 dark:bg-dark-surface-container-low">
-                            <span className="font-bold">{n.date} ({n.channel}): </span>
+                          <div key={n.id} className="text-[11px] p-1.5 rounded bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low tabular-nums">
+                            <span className="font-bold">{toPersianDigits(n.date)} ({n.channel}): </span>
                             <span>{n.note}</span>
                           </div>
                         ))}
@@ -203,7 +249,8 @@ export const ReceivablesFollowupDrawer: React.FC<{
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 };
 
@@ -227,11 +274,12 @@ export const BrokerCommissionSettlementPanel: React.FC<{
   );
 
   return (
-    <AnimatePresence>
-      {open && (
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
         <motion.div
           key="broker-commission-backdrop"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
           role="dialog"
           aria-modal="true"
           aria-label="محاسبه و تسویه پورسانت بازاریاب"
@@ -242,13 +290,14 @@ export const BrokerCommissionSettlementPanel: React.FC<{
           transition={BH_TRANSITION_FAST}
         >
           <motion.div
-            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+            className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
             onClick={(e) => e.stopPropagation()}
             initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
             transition={BH_SPRING_SOFT}
           >
+            <div className="sm:hidden bh-sheet-handle" aria-hidden="true" />
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <div>
                 <h2 className="font-title text-[15px] font-bold">تسویه پورسانت بازاریاب‌ها و کارگزاران فروش</h2>
@@ -261,7 +310,7 @@ export const BrokerCommissionSettlementPanel: React.FC<{
                 onClick={onClose}
                 aria-label="بستن"
                 whileTap={motionAllowed ? { scale: 0.9 } : undefined}
-                className="cursor-pointer shrink-0"
+                className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container cursor-pointer shrink-0"
               >
                 <Icon name="close" className="w-[18px] h-[18px]" />
               </motion.button>
@@ -303,12 +352,12 @@ export const BrokerCommissionSettlementPanel: React.FC<{
                         )}
                       </div>
                     </td>
-                    <td className="py-2.5 px-2 text-center font-mono">{toPersianDigits(r.commissionRatePct)}٪</td>
-                    <td className="py-2.5 px-2 text-end sensitive-money">
+                    <td className="py-2.5 px-2 text-center tabular-nums">{toPersianDigits(r.commissionRatePct)}٪</td>
+                    <td className="py-2.5 px-2 text-end sensitive-money tabular-nums">
                       {r.unattributed ? '۰ (نامشخص)' : formatMoney(r.totalSalesIrr, currencyUnit, false)}
                     </td>
-                    <td className="py-2.5 px-2 text-end sensitive-money">{formatMoney(r.earnedCommissionIrr, currencyUnit, false)}</td>
-                    <td className="py-2.5 px-2 text-end font-bold text-light-primary sensitive-money">
+                    <td className="py-2.5 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.earnedCommissionIrr, currencyUnit, false)}</td>
+                    <td className="py-2.5 px-2 text-end font-bold text-light-primary sensitive-money tabular-nums">
                       {formatMoney(r.payableCommissionIrr, currencyUnit)}
                     </td>
                     <td className="py-2.5 px-2 text-end">
@@ -322,7 +371,7 @@ export const BrokerCommissionSettlementPanel: React.FC<{
                           }));
                           onSettleBroker(r.brokerName, r.payableCommissionIrr);
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
                       >
                         {r.unattributed ? 'بدون پورسانت' : r.payableCommissionIrr > 0 ? 'تسویه پورسانت' : 'تسویه‌شده'}
                       </button>
@@ -337,9 +386,25 @@ export const BrokerCommissionSettlementPanel: React.FC<{
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 };
+
+const SHAMSI_MONTHS_FA = [
+  'فروردین',
+  'اردیبهشت',
+  'خرداد',
+  'تیر',
+  'مرداد',
+  'شهریور',
+  'مهر',
+  'آبان',
+  'آذر',
+  'دی',
+  'بهمن',
+  'اسفند',
+];
 
 export const FinancialHeatmapCalendar: React.FC<{
   invoices: InvoiceRecord[];
@@ -347,6 +412,13 @@ export const FinancialHeatmapCalendar: React.FC<{
   currencyUnit: CurrencyUnit;
 }> = ({ invoices, journals, currencyUnit }) => {
   const cells = useMemo(() => buildFinancialHeatmapCells(invoices, journals), [invoices, journals]);
+  const currentMonthLabel = useMemo(() => {
+    const parts = getTodayShamsi().split('/');
+    const yr = parts[0] || '۱۴۰۴';
+    const mNum = Number(String(parts[1] || '1').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))) || 1;
+    const mName = SHAMSI_MONTHS_FA[Math.max(0, Math.min(11, mNum - 1))];
+    return `${mName} ${toPersianDigits(yr)}`;
+  }, []);
 
   const toneClasses: Record<0 | 1 | 2 | 3 | 4, string> = {
     0: 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant/50',
@@ -359,7 +431,7 @@ export const FinancialHeatmapCalendar: React.FC<{
   return (
     <div className="p-3.5 rounded-xl bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant space-y-2 text-[11.5px]">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <span className="font-bold">نقشه حرارتی تراکم اسناد و فاکتورهای ماه جاری (آذر ۱۴۰۴)</span>
+        <span className="font-bold">نقشه حرارتی تراکم اسناد و فاکتورهای ماه جاری ({currentMonthLabel})</span>
         <span className="text-[11px] text-light-on-surface-variant">شدت رنگ متناسب با حجم ریالی روزانه</span>
       </div>
       <div className="grid grid-cols-5 sm:grid-cols-10 xl:grid-cols-[repeat(15,minmax(0,1fr))] gap-1.5">
@@ -369,7 +441,7 @@ export const FinancialHeatmapCalendar: React.FC<{
             title={`${c.dateLabel}: ${toPersianDigits(c.txCount)} سند · ${formatMoney(c.volumeIrr, currencyUnit)}`}
             className={`p-1.5 rounded-lg border text-center cursor-default transition-transform hover:scale-105 ${toneClasses[c.intensity]}`}
           >
-            <div className="font-mono font-bold text-[11px]">{toPersianDigits(c.dayOfMonth)}</div>
+            <div className="tabular-nums font-bold text-[11px]">{toPersianDigits(c.dayOfMonth)}</div>
             <div className="text-[10.5px] opacity-85">{c.txCount > 0 ? `${toPersianDigits(c.txCount)} سند` : '—'}</div>
           </div>
         ))}
@@ -388,7 +460,7 @@ export const FinancialRatioBadge: React.FC<{
   return (
     <div ref={badgeRef} className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]">
       <span className="text-light-on-surface-variant">{label}:</span>
-      <strong className="font-mono">{valueText}</strong>
+      <strong className="tabular-nums">{valueText}</strong>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -405,7 +477,7 @@ export const FinancialRatioBadge: React.FC<{
             closeOutsideRef={badgeRef}
             onClose={() => setOpen(false)}
             ariaLabel={`توضیح ${label}`}
-            className="w-60 max-w-[calc(100vw-1rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
+            className="w-60 max-w-[calc(100vw-1rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl text-[11px] leading-5"
           >
             {formulaHint}
           </ViewportPopover>

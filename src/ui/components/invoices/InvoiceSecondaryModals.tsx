@@ -5,6 +5,7 @@ import { computeRealizedFxOnSettlement } from '../../../core/services/fxRevaluat
 import type { CurrencyUnit, InvoiceRecord, PartyRecord } from '../../../core/domain/types';
 import { Icon } from '../Icon';
 import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from '../MotionPrimitives';
+import { ModalPortal } from '../ModalPortal';
 import { AmountInput, BottomSheetGrabHandle } from '../UiPrimitives';
 
 interface MixedSettleModalProps {
@@ -54,8 +55,9 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
       : null;
 
   return (
-    <motion.div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
+    <ModalPortal>
+      <motion.div
+        className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="تسویه ترکیبی فاکتور"
@@ -105,7 +107,7 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
                 value={mixFxRate ?? String(target.exchangeRate || 1)}
                 onValueChange={(v) => setMixFxRate?.(v)}
                 ariaLabel="نرخ ارز در لحظه تسویه به ریال"
-                className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono"
               />
             </label>
             {fxPreview && (
@@ -123,31 +125,55 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
           </div>
         )}
         <label className="flex flex-col gap-1">
-          <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
+            {currencyUnit === 'IRT' && (Number(mixCash) || 0) > 0 && (
+              <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                معادل {formatMoney(Number(mixCash) || 0, 'IRT')}
+              </span>
+            )}
+          </div>
           <AmountInput
             value={mixCash}
             onValueChange={setMixCash}
             showWords
+            wordsUnit="ریال"
             ariaLabel="دریافت نقدی صندوق به ریال"
             className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
+            {currencyUnit === 'IRT' && (Number(mixBank) || 0) > 0 && (
+              <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                معادل {formatMoney(Number(mixBank) || 0, 'IRT')}
+              </span>
+            )}
+          </div>
           <AmountInput
             value={mixBank}
             onValueChange={setMixBank}
             showWords
+            wordsUnit="ریال"
             ariaLabel="کارتخوان یا حواله بانکی به ریال"
             className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
+            {currencyUnit === 'IRT' && (Number(mixCheque) || 0) > 0 && (
+              <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                معادل {formatMoney(Number(mixCheque) || 0, 'IRT')}
+              </span>
+            )}
+          </div>
           <AmountInput
             value={mixCheque}
             onValueChange={setMixCheque}
             showWords
+            wordsUnit="ریال"
             ariaLabel="چک صیادی دریافتی به ریال"
             className="w-full px-2.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
           />
@@ -171,7 +197,8 @@ export const InvoiceMixedSettleModal: React.FC<MixedSettleModalProps> = ({
           </motion.button>
         </div>
       </motion.form>
-    </motion.div>
+      </motion.div>
+    </ModalPortal>
   );
 };
 
@@ -200,8 +227,9 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
   const sumOpen = rows.reduce((s, r) => s + r.creditAmount, 0);
 
   return (
-    <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+    <ModalPortal>
+      <motion.div
+        className="fixed inset-0 z-[90] flex items-end md:items-center justify-center p-0 md:p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="صورتحساب تجمیعی طرف‌حساب"
@@ -217,8 +245,9 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
       >
+        <BottomSheetGrabHandle />
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">
             صورتحساب تجمیعی مشتری / تامین‌کننده
@@ -226,10 +255,11 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
           <motion.button
             type="button"
             onClick={onClose}
+            aria-label="بستن"
             whileTap={motionAllowed ? { scale: 0.9 } : undefined}
-            className="p-1 cursor-pointer"
+            className="w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container cursor-pointer shrink-0"
           >
-            <Icon name="close" className="" />
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </motion.button>
         </div>
         <select
@@ -275,7 +305,8 @@ export const InvoiceConsolidatedStatementModal: React.FC<ConsolidatedStatementMo
           ))}
         </div>
       </motion.div>
-    </motion.div>
+      </motion.div>
+    </ModalPortal>
   );
 };
 
@@ -300,8 +331,9 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
 }) => {
   const motionAllowed = useMotionAllowed();
   return (
-    <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+    <ModalPortal>
+      <motion.div
+        className="fixed inset-0 z-[90] flex items-end md:items-center justify-center p-0 md:p-4 bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="مقایسه دو فاکتور کنار هم"
@@ -317,8 +349,9 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={motionAllowed ? { opacity: 0, scale: 0.97, y: 8 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+        className="w-full max-w-3xl rounded-t-3xl md:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
       >
+        <BottomSheetGrabHandle />
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">
             مقایسه تطبیقی ۲ فاکتور در نمای Split
@@ -326,10 +359,11 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
           <motion.button
             type="button"
             onClick={onClose}
+            aria-label="بستن"
             whileTap={motionAllowed ? { scale: 0.9 } : undefined}
-            className="p-1 cursor-pointer"
+            className="w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container cursor-pointer shrink-0"
           >
-            <Icon name="close" className="" />
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </motion.button>
         </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -346,7 +380,7 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
               <select
                 value={col.id}
                 onChange={(e) => col.setId(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-bold"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-bold"
               >
                 {invoices.map((i) => (
                   <option key={i.id} value={i.id}>
@@ -359,8 +393,8 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
                   <div>
                     طرف‌حساب: <strong>{inv.partyName}</strong>
                   </div>
-                  <div>
-                    تاریخ: {inv.date} · سررسید: {inv.dueDate}
+                  <div className="tabular-nums">
+                    تاریخ: {toPersianDigits(inv.date)} · سررسید: {toPersianDigits(inv.dueDate)}
                   </div>
                   <div>
                     مبلغ کل:{' '}
@@ -384,6 +418,7 @@ export const InvoiceCompareModal: React.FC<CompareInvoicesModalProps> = ({
         })}
       </div>
       </motion.div>
-    </motion.div>
+      </motion.div>
+    </ModalPortal>
   );
 };

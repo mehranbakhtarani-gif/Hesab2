@@ -1,31 +1,40 @@
 import { Icon } from './Icon';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { CurrencyUnit, NavTab, NotificationItem, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../../core/domain/types';
+import { CompanyRegistryEntry, CurrencyUnit, NavTab, NotificationItem, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../../core/domain/types';
 import { toPersianDigits, USER_ROLE_LABELS } from '../../core/domain/accountingData';
 import { isTabAllowedForRole, PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../../core/services/enterpriseEngines';
 import { ViewportPopover } from './ViewportPopover';
 import { useSyncEngine } from '../../hooks/useSyncEngine';
 import { getSyncDeviceInfo, SYNC_DEVICES } from '../../core/sync/types';
-import { EncryptedBackupMeta, getLastEncryptedBackupMeta } from '../../core/storage/localStorage';
+import {
+  EncryptedBackupMeta,
+  getLastEncryptedBackupMeta,
+} from '../../core/storage/localStorage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { HeaderMobileDock } from './header/HeaderMobileDock';
 import { BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { SmartHoverCoach } from './SmartHoverCoach';
+import Avatar from '@/components/ui/components-primitives-avatar';
 import {
   applyMotionLevelAttribute,
   loadUiLayoutPrefs,
+  resolveScopedUiOption,
+  resolveScopedUiValue,
   saveUiLayoutPrefs,
   UI_LAYOUT_CHANGED_EVENT,
+  type DeviceTargetScope,
   type HeaderActionId,
   type UiLayoutPreferences,
 } from '../../core/storage/uiLayoutPrefs';
+import { warmAiChunks, warmTabChunk } from '../prefetchRegistry';
 
 interface HeaderBarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   themeMode: ThemeMode;
   onCycleThemeMode: () => void;
+  onChangeThemeMode?: (mode: ThemeMode) => void;
   role: UserRole;
   onChangeRole: (role: UserRole) => void;
   operatorName: string;
@@ -51,7 +60,9 @@ interface HeaderBarProps {
   onOpenActionPalette?: () => void;
   onOpenOfflineGuide?: () => void;
   onOpenOfflineQueue?: () => void;
-  onToggleZenMode?: () => void;
+  companies?: CompanyRegistryEntry[];
+  activeCompanyId?: string;
+  onSwitchOrCreateCompany?: (input: { companyId?: string; companyName: string; fiscalYear: string }) => Promise<void> | void;
   onOpenSettings: () => void;
   onOpenAuditLog: () => void;
   onOpenCalculator: () => void;
@@ -95,6 +106,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onSelectTab,
   themeMode,
   onCycleThemeMode,
+  onChangeThemeMode,
   role,
   onChangeRole,
   operatorName,
@@ -120,7 +132,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenActionPalette,
   onOpenOfflineGuide,
   onOpenOfflineQueue,
-  onToggleZenMode,
+  companies = [],
+  activeCompanyId,
+  onSwitchOrCreateCompany,
   onOpenSettings,
   onOpenAuditLog,
   onOpenCalculator,
@@ -148,7 +162,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
-  const [moreModulesOpen, setMoreModulesOpen] = useState(false);
+  const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
+  const [newCoNameDraft, setNewCoNameDraft] = useState('');
+  const [newCoFyDraft, setNewCoFyDraft] = useState('1405');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [nowClock, setNowClock] = useState('');
   const allowed = useMotionAllowed();
@@ -157,6 +175,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const roleRef = useRef<HTMLDivElement>(null);
   const desktopMoreRef = useRef<HTMLDivElement>(null);
   const mobileMoreRef = useRef<HTMLDivElement>(null);
+  const companyPickerRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
 
   // Smooth Sliding Pill Indicator refs & measurements (Desktop/Tablet + Mobile)
@@ -175,12 +194,26 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
   );
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
 
   useEffect(() => {
     const onEncryptedUpdated = () => setEncryptedBackupMeta(getLastEncryptedBackupMeta());
     window.addEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
     return () => window.removeEventListener('bh-encrypted-backup-updated', onEncryptedUpdated);
   }, []);
+
+  const encryptedBackupMs = encryptedBackupMeta?.exportedAtIso
+    ? Date.parse(encryptedBackupMeta.exportedAtIso)
+    : NaN;
+  const daysSinceEncryptedBackup = Number.isFinite(encryptedBackupMs)
+    ? Math.max(0, Math.floor((Date.now() - encryptedBackupMs) / 86_400_000))
+    : null;
+  const isEncryptedBackupStale =
+    encryptedBackupMeta !== null && daysSinceEncryptedBackup !== null && daysSinceEncryptedBackup >= 7;
+  const isEncryptedBackupWarning =
+    Boolean(onOpenEncryptedBackup) && (encryptedBackupMeta === null || isEncryptedBackupStale);
 
   const [uiLayout, setUiLayout] = useState<UiLayoutPreferences>(() => {
     const prefs = loadUiLayoutPrefs();
@@ -208,11 +241,64 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 767px)');
+    const mqLg = window.matchMedia('(min-width: 1024px)');
     const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    const onLgChange = (e: MediaQueryListEvent) => setIsDesktopLg(e.matches);
     setIsMobileViewport(mq.matches);
+    setIsDesktopLg(mqLg.matches);
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    mqLg.addEventListener('change', onLgChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+      mqLg.removeEventListener('change', onLgChange);
+    };
   }, []);
+
+  const activeDeviceScope: DeviceTargetScope = isMobileViewport
+    ? 'mobile'
+    : isDesktopLg
+    ? 'desktop'
+    : 'tablet';
+  const resolvedShowHeaderBrandTitle = resolveScopedUiOption(
+    uiLayout,
+    activeDeviceScope,
+    'showHeaderBrandTitle'
+  );
+  const resolvedShowBrandSubtitle = resolveScopedUiOption(
+    uiLayout,
+    activeDeviceScope,
+    'showBrandSubtitle'
+  );
+  const resolvedShowCompanyBadge = resolveScopedUiOption(
+    uiLayout,
+    activeDeviceScope,
+    'showCompanyBadge'
+  );
+  const resolvedShowHeaderNav = resolveScopedUiOption(
+    uiLayout,
+    activeDeviceScope,
+    'showHeaderNav'
+  );
+  const resolvedCompactHeaderTabs = resolveScopedUiOption(
+    uiLayout,
+    activeDeviceScope,
+    'compactHeaderTabs'
+  );
+  const resolvedNavSize = resolveScopedUiOption(uiLayout, activeDeviceScope, 'navSize');
+  const resolvedNavItemGapPx = resolveScopedUiValue(uiLayout, activeDeviceScope, 'navItemGapPx');
+  const resolvedHeaderHeightPx = resolveScopedUiValue(
+    uiLayout,
+    activeDeviceScope,
+    'headerHeightPx'
+  );
+  const resolvedDockShowLabels = resolveScopedUiOption(
+    uiLayout,
+    activeDeviceScope,
+    'dockShowLabels'
+  );
+  const resolvedDockWidthPct = resolveScopedUiValue(uiLayout, activeDeviceScope, 'dockWidthPct');
+  const resolvedDockHeightPx = resolveScopedUiValue(uiLayout, activeDeviceScope, 'dockHeightPx');
+  const resolvedDockAlign = resolveScopedUiOption(uiLayout, activeDeviceScope, 'dockAlign');
 
   const formatLiveTimeFa = (iso: string | null) => {
     if (!iso) return 'هم‌اکنون';
@@ -274,17 +360,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     : 'پایگاه محلی زنده';
 
   const activeDeviceShortLabel = activeSyncDevice ? activeSyncDevice.labelFa : 'انتخاب دستگاه';
-  const activeDeviceIcon =
-    syncSnapshot.deviceId === 'shop-laptop'
-      ? 'laptop_mac'
-      : syncSnapshot.deviceId
-      ? 'smartphone'
-      : 'devices';
 
   const closeAllMenus = () => {
     setNotifOpen(false);
     setRoleOpen(false);
-    setMoreModulesOpen(false);
+    setDesktopMoreOpen(false);
+    setMobileMoreOpen(false);
+    setCompanyMenuOpen(false);
     setToolsOpen(false);
   };
 
@@ -354,11 +436,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
+      if ((target as Element)?.closest?.('[data-bh-popover="true"]')) return;
       if (notifRef.current && !notifRef.current.contains(target)) setNotifOpen(false);
       if (roleRef.current && !roleRef.current.contains(target)) setRoleOpen(false);
-      const inDesktopMore = desktopMoreRef.current?.contains(target);
-      const inMobileMore = mobileMoreRef.current?.contains(target);
-      if (!inDesktopMore && !inMobileMore) setMoreModulesOpen(false);
+      if (desktopMoreRef.current && !desktopMoreRef.current.contains(target)) setDesktopMoreOpen(false);
+      if (mobileMoreRef.current && !mobileMoreRef.current.contains(target)) setMobileMoreOpen(false);
+      if (companyPickerRef.current && !companyPickerRef.current.contains(target)) setCompanyMenuOpen(false);
       if (toolsRef.current && !toolsRef.current.contains(target)) setToolsOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -375,7 +458,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, []);
 
   const activeNavKey = isSecondaryActive ? '__more__' : activeTab;
-  const activeMobileNavKey = isMobileMoreActive ? '__more__' : activeTab;
+  const activeMobileNavKey = mobileMoreOpen || isMobileMoreActive ? '__more__' : activeTab;
 
   const measureSlidingPills = useCallback(() => {
     const dTrack = desktopTrackRef.current;
@@ -398,10 +481,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     const mTrack = mobileTrackRef.current;
     const mBtn = mobileBtnRefs.current[activeMobileNavKey];
     if (mTrack && mBtn && mTrack.offsetParent !== null && mTrack.contains(mBtn)) {
-      const tr = mTrack.getBoundingClientRect();
-      const br = mBtn.getBoundingClientRect();
-      const nx = br.left - tr.left;
-      const nw = br.width;
+      let nx = 0;
+      let node: HTMLElement | null = mBtn;
+      while (node && node !== mTrack) {
+        nx += node.offsetLeft;
+        node = node.offsetParent as HTMLElement | null;
+      }
+      let nw: number;
+      if (node === mTrack) {
+        nw = mBtn.offsetWidth;
+      } else {
+        const tr = mTrack.getBoundingClientRect();
+        const br = mBtn.getBoundingClientRect();
+        nx = br.left - tr.left;
+        nw = br.width;
+      }
       const nVis = nw > 0;
       setMobilePill((p) =>
         p.visible === nVis && Math.abs(p.x - nx) < 0.5 && Math.abs(p.w - nw) < 0.5
@@ -424,24 +518,38 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, [
     measureSlidingPills,
     visiblePrimaryNav.length,
+    visibleMobileDockNav.length,
     compactHeaderNav,
     navLayoutMode,
     fullWidthMode,
     fontScale,
     isMobileViewport,
-    uiLayout.navItemGapPx,
-    uiLayout.navSize,
-    uiLayout.headerHeightPx,
-    uiLayout.compactHeaderTabs,
-    uiLayout.showHeaderNav,
-    uiLayout.showHeaderBrandTitle,
+    activeDeviceScope,
+    resolvedNavItemGapPx,
+    resolvedNavSize,
+    resolvedHeaderHeightPx,
+    resolvedCompactHeaderTabs,
+    resolvedShowHeaderNav,
+    resolvedShowHeaderBrandTitle,
     uiLayout.headerActions.length,
+    resolvedDockShowLabels,
+    resolvedDockWidthPct,
+    resolvedDockHeightPx,
+    resolvedDockAlign,
+    uiLayout.mobileDockTabs.join(','),
   ]);
 
   useEffect(() => {
-    const onResize = () => measureSlidingPills();
-    window.addEventListener('resize', onResize);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    let rafId = 0;
+    const scheduleMeasure = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        measureSlidingPills();
+      });
+    };
+    window.addEventListener('resize', scheduleMeasure, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
     if (ro) {
       if (desktopTrackRef.current) ro.observe(desktopTrackRef.current);
       if (mobileTrackRef.current) ro.observe(mobileTrackRef.current);
@@ -453,46 +561,42 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       });
     }
     return () => {
-      window.removeEventListener('resize', onResize);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', scheduleMeasure);
       ro?.disconnect();
     };
-  }, [measureSlidingPills, visiblePrimaryNav.length, isMobileViewport]);
+  }, [measureSlidingPills, visiblePrimaryNav.length, visibleMobileDockNav.length, isMobileViewport]);
+
+  const hasToolsMenu = (uiLayout.headerActions ?? []).includes('tools_menu');
 
   return (
     <>
     <header
+      data-full-width={fullWidthMode ? 'true' : 'false'}
       className={`bh-header-shell sticky top-0 ${
-        notifOpen || roleOpen || moreModulesOpen || toolsOpen ? 'z-[72]' : 'z-[55]'
-      } w-full no-print bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/38 backdrop-blur-[12px] border-b border-light-outline-variant/45 dark:border-dark-outline-variant/45 ${isHeaderScrolled ? 'bh-header-scrolled' : ''}`}
+        notifOpen || roleOpen || desktopMoreOpen || mobileMoreOpen || companyMenuOpen || toolsOpen ? 'z-[72]' : 'z-[55]'
+      } w-full no-print transition-[background-color,border-color,box-shadow] duration-200 ${
+        isHeaderScrolled
+          ? 'bg-[var(--aura-nav-pill-bg)]/78 backdrop-blur-md border-b border-[var(--aura-divider)] bh-header-scrolled'
+          : 'bg-transparent border-b border-transparent'
+      }`}
     >
-      <div className={`flex flex-nowrap items-center justify-between gap-2 xl:gap-2.5 px-2.5 sm:px-4 py-2 ${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-header-max-w,1600px)]'} w-full mx-auto min-w-0`}>
-      {/* Brand Mark + Direct Sidebar Toggle (Desktop lg+) */}
+      <div className={`flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 ${navLayoutMode === 'rail' ? 'px-2.5 sm:px-4 lg:px-1' : 'px-2.5 sm:px-4'} py-1.5 ${fullWidthMode ? 'max-w-none' : 'max-w-[var(--bh-header-max-w,1600px)]'} w-full mx-auto min-w-0`}>
+      {/* Brand Mark + Sidebar Return Button (only in classic topbar mode) + Company/FiscalYear Quick Switcher */}
       <div className="order-1 flex items-center gap-1.5 shrink-0 min-w-0">
-        {onToggleNavLayoutMode && (
+        {navLayoutMode === 'topbar' && onToggleNavLayoutMode && (
           <motion.button
             type="button"
             whileHover={allowed ? { scale: 1.05 } : undefined}
             whileTap={allowed ? { scale: 0.93 } : undefined}
             transition={BH_TRANSITION_FAST}
             onClick={onToggleNavLayoutMode}
-            title={
-              navLayoutMode === 'rail'
-                ? 'بازگشت به منوی بالای صفحه'
-                : 'باز کردن نوار کشویی بغل (۳ حالته)'
-            }
-            aria-label={
-              navLayoutMode === 'rail'
-                ? 'بازگشت به منوی بالای صفحه'
-                : 'باز کردن نوار کشویی بغل'
-            }
-            aria-pressed={navLayoutMode === 'rail'}
-            className={`hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer shrink-0 transition-colors duration-200 ${
-              navLayoutMode === 'rail'
-                ? 'bg-light-primary/18 border-light-primary/50 text-light-primary dark:text-dark-primary'
-                : 'bh-header-pill-btn hover:border-light-primary/45'
-            }`}
+            title="انتقال به نوار ناوبری کناری (سمت راست)"
+            aria-label="انتقال به نوار ناوبری کناری (سمت راست)"
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full nav-pill-elevated text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-accent)] hover:border-[#6760FD]/45 text-[11px] font-bold cursor-pointer shrink-0 transition-colors"
           >
-            <Icon name={navLayoutMode === 'rail' ? 'menu_open' : 'view_sidebar'} className="w-[18px] h-[18px]" aria-hidden="true" />
+            <Icon name="view_sidebar" className="w-[15px] h-[15px]" aria-hidden="true" />
+            <span className="hidden xl:inline">نوار بغل</span>
           </motion.button>
         )}
         <motion.button
@@ -502,23 +606,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           transition={BH_TRANSITION_FAST}
           onClick={() => onSelectTab('overview')}
           title={companyName}
-          className="bh-header-pill-btn flex items-center gap-2 px-2 sm:px-2.5 py-1 min-w-0 max-w-[132px] sm:max-w-[205px] xl:max-w-none rounded-full border shadow-sm cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50"
+          className="nav-pill-elevated flex items-center gap-1.5 px-1.5 sm:px-2 py-0.5 min-w-0 max-w-[112px] sm:max-w-[200px] xl:max-w-none rounded-full cursor-pointer hover:border-[#6760FD]/45"
         >
           <div
-            className={`w-7 h-7 sm:w-8 sm:h-8 bg-light-primary dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0 transition-all duration-200 ${
+            className={`brand-beacon w-7 h-7 text-white flex items-center justify-center shrink-0 transition-all duration-200 ${
               uiLayout.brandShape === 'square'
                 ? 'rounded-sm'
                 : uiLayout.brandShape === 'rounded'
                 ? 'rounded-xl'
                 : uiLayout.brandShape === 'pill'
-                ? 'rounded-full w-9 sm:w-10'
+                ? 'rounded-full w-9'
                 : 'rounded-full'
             }`}
           >
             {uiLayout.brandIconName ? (
-              <Icon name={uiLayout.brandIconName} className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+              <Icon name={uiLayout.brandIconName} className="w-3.5 h-3.5" aria-hidden="true" />
             ) : (
-              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
                   d="M4 17L10 7L14 13L20 5"
                   stroke="currentColor"
@@ -530,27 +634,177 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               </svg>
             )}
           </div>
-          {uiLayout.showHeaderBrandTitle !== false && (
-            <div className="flex flex-col text-right min-w-0">
-              <span className="font-title text-[12.5px] sm:text-[13.5px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
-                بیلیون حساب
-              </span>
-              {uiLayout.showBrandSubtitle && (
-                <span className="hidden xl:block font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                  سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
+          {resolvedShowHeaderBrandTitle !== false && (
+            <div className="flex items-center gap-1.5 min-w-0 pe-0.5">
+              <div className="flex flex-col leading-tight min-w-0 text-start">
+                <span className="font-title text-[12px] font-black text-[var(--aura-text-primary)] leading-tight truncate">
+                  بیلیون حساب
+                </span>
+                {resolvedShowBrandSubtitle && (
+                  <span className="hidden sm:block text-[9px] font-semibold text-[var(--aura-text-muted)] leading-none truncate">
+                    سال مالی {toPersianDigits(fiscalYear)}
+                  </span>
+                )}
+              </div>
+              {resolvedShowCompanyBadge && companyName && (
+                <span className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--aura-surface-subtle)] border border-[var(--aura-divider)] text-[9.5px] font-bold text-[var(--aura-text-secondary)] max-w-[110px] truncate shrink-0">
+                  {companyName}
                 </span>
               )}
             </div>
           )}
         </motion.button>
-        {uiLayout.showCompanyBadge && companyName && (
-          <span
-            title={companyName}
-            className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container/85 dark:bg-dark-surface-container/85 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[10.5px] font-bold text-light-on-surface dark:text-dark-on-surface max-w-[148px] truncate shrink-0"
-          >
-            <Icon name="domain" className="w-3.5 h-3.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-            <span className="truncate">{companyName}</span>
-          </span>
+
+        {onSwitchOrCreateCompany && (
+          <div className="relative shrink-0" ref={companyPickerRef}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setNotifOpen(false);
+                setRoleOpen(false);
+                setDesktopMoreOpen(false);
+                setMobileMoreOpen(false);
+                setToolsOpen(false);
+                setCompanyMenuOpen((v) => !v);
+              }}
+              aria-expanded={companyMenuOpen}
+              title={`شرکت فعال: ${companyName} · سال مالی ${toPersianDigits(fiscalYear)}`}
+              className={`inline-flex items-center gap-1 px-1.5 sm:px-2 h-8 rounded-full text-[10.5px] font-bold cursor-pointer transition-colors ${
+                companyMenuOpen
+                  ? 'bg-[#3525CD] text-white shadow-sm'
+                  : 'nav-pill-elevated text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)]'
+              }`}
+            >
+              <Icon name="domain" className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />
+              <span className={`${resolvedShowCompanyBadge ? 'hidden sm:inline xl:hidden' : 'hidden sm:inline'} max-w-[90px] truncate`}>{companyName}</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-[#6760FD]/15 text-[var(--aura-text-accent)] text-[9.5px] font-black tabular-nums">
+                {toPersianDigits(fiscalYear)}
+              </span>
+            </button>
+
+            {companyMenuOpen && (
+              <ViewportPopover
+                preferredAlign="start"
+                gap={8}
+                closeOutsideRef={companyPickerRef}
+                onClose={() => setCompanyMenuOpen(false)}
+                ariaLabel="انتخاب شرکت و سال مالی فعال"
+                className="w-80 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-[1.5rem] glass-panel-strong border border-[var(--aura-popover-border)] shadow-2xl p-3 flex flex-col gap-2.5 text-[11.5px]"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--aura-divider)] pb-2">
+                  <span className="font-bold text-[var(--aura-text-primary)]">شرکت و سال مالی فعال</span>
+                  <span className="text-[10px] text-[var(--aura-text-muted)]">سال فعال: {toPersianDigits(fiscalYear)}</span>
+                </div>
+
+                {/* Fiscal Year Quick Switch */}
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-bold text-[var(--aura-text-muted)]">تغییر سریع سال مالی شرکت جاری</div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {['1402', '1403', '1404', '1405'].map((fy) => {
+                      const activeFy = fiscalYear === fy;
+                      return (
+                        <button
+                          key={fy}
+                          type="button"
+                          onClick={() => {
+                            setCompanyMenuOpen(false);
+                            void onSwitchOrCreateCompany({
+                              companyId: activeCompanyId,
+                              companyName,
+                              fiscalYear: fy,
+                            });
+                          }}
+                          className={`py-1.5 rounded-xl font-bold cursor-pointer transition-colors ${
+                            activeFy
+                              ? 'bg-[#3525CD] text-white shadow-sm'
+                              : 'bg-[var(--aura-surface-subtle)] hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-primary)]'
+                          }`}
+                        >
+                          {toPersianDigits(fy)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Switch Company */}
+                {companies.length > 0 && (
+                  <div className="space-y-1 pt-1 border-t border-[var(--aura-divider)]">
+                    <div className="text-[10.5px] font-bold text-[var(--aura-text-muted)]">دفاتر شرکت‌های ثبت‌شده</div>
+                    <div className="flex flex-col gap-1 max-h-36 overflow-y-auto">
+                      {companies.map((c) => {
+                        const isCur = c.id === activeCompanyId;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setCompanyMenuOpen(false);
+                              void onSwitchOrCreateCompany({
+                                companyId: c.id,
+                                companyName: c.companyName,
+                                fiscalYear: c.fiscalYear,
+                              });
+                            }}
+                            className={`w-full text-right px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              isCur
+                                ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 font-bold'
+                                : 'bg-[var(--aura-surface-subtle)] hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-primary)]'
+                            }`}
+                          >
+                            <span className="truncate">{c.companyName}</span>
+                            <span className="text-[10px] tabular-nums shrink-0">سال {toPersianDigits(c.fiscalYear)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick Create New Company */}
+                <div className="space-y-1.5 pt-2 border-t border-[var(--aura-divider)]">
+                  <div className="text-[10.5px] font-bold text-[var(--aura-text-muted)]">افزودن دفتر شرکت جدید</div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={newCoNameDraft}
+                      onChange={(e) => setNewCoNameDraft(e.target.value)}
+                      placeholder="نام شرکت جدید..."
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[var(--aura-surface-subtle)] border border-[var(--aura-divider)] text-[11px] text-[var(--aura-text-primary)]"
+                    />
+                    <select
+                      value={newCoFyDraft}
+                      onChange={(e) => setNewCoFyDraft(e.target.value)}
+                      aria-label="سال مالی شرکت جدید"
+                      className="w-20 px-1.5 py-1.5 rounded-xl bg-[var(--aura-surface-subtle)] border border-[var(--aura-divider)] text-[11px] text-[var(--aura-text-primary)]"
+                    >
+                      <option value="1403">۱۴۰۳</option>
+                      <option value="1404">۱۴۰۴</option>
+                      <option value="1405">۱۴۰۵</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newCoNameDraft.trim()) return;
+                      const name = newCoNameDraft.trim();
+                      setNewCoNameDraft('');
+                      setCompanyMenuOpen(false);
+                      void onSwitchOrCreateCompany({
+                        companyName: name,
+                        fiscalYear: newCoFyDraft,
+                      });
+                    }}
+                    className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    + ایجاد و ورود به شرکت جدید
+                  </button>
+                </div>
+              </ViewportPopover>
+            )}
+          </div>
         )}
       </div>
 
@@ -558,16 +812,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <nav
         aria-label="منوی اصلی بیلیون حساب"
         className={
-          navLayoutMode === 'rail' || uiLayout.showHeaderNav === false
+          navLayoutMode === 'rail' || resolvedShowHeaderNav === false
             ? 'hidden'
             : 'hidden lg:flex order-2 flex-1 min-w-0 justify-center px-0.5'
         }
       >
-        <div className="inline-flex items-center gap-1.5 max-w-full min-w-0">
+        <div className="inline-flex items-center gap-1 max-w-full min-w-0">
           <div
             role="tablist"
             aria-label="بخش‌های اصلی سامانه"
-            className="relative inline-flex items-center p-1 min-h-[40px] rounded-full max-w-full overflow-hidden bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border border-slate-900/12 dark:border-slate-100/14 backdrop-blur-md shadow-sm min-w-0"
+            className="nav-pill-elevated relative inline-flex items-center p-0.5 min-h-[34px] rounded-full max-w-full overflow-hidden min-w-0"
           >
             <div
               onScroll={measureSlidingPills}
@@ -575,7 +829,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               <div
                 ref={desktopTrackRef}
-                style={{ gap: 'var(--bh-nav-gap, 4px)' }}
+                style={{ gap: 'var(--bh-nav-gap, 2px)' }}
                 className="relative inline-flex items-center px-0.5 shrink-0"
               >
                 {/* Single Persistent Sliding Pill Background */}
@@ -591,7 +845,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
                 {visiblePrimaryNav.map((tab) => {
                   const active = activeTab === tab.id;
-                  const iconOnlyTabs = compactHeaderNav || uiLayout.compactHeaderTabs;
+                  const iconOnlyTabs = compactHeaderNav || resolvedCompactHeaderTabs;
                   return (
                     <motion.button
                       key={tab.id}
@@ -604,14 +858,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       type="button"
                       aria-selected={active}
                       title={tab.label}
+                      onPointerEnter={() => warmTabChunk(tab.id)}
+                      onFocus={() => warmTabChunk(tab.id)}
                       onClick={() => onSelectTab(tab.id)}
-                      className={`relative z-10 inline-flex items-center gap-1 px-1.5 xl:px-2 h-8 rounded-full text-[10.5px] xl:text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-200 cursor-pointer ${
+                      className={`relative z-10 inline-flex items-center gap-1 px-2 h-7 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 transition-colors duration-200 cursor-pointer ${
                         active
-                          ? 'text-white'
-                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                          ? 'text-[var(--aura-rail-active-fg)]'
+                          : 'text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)]'
                       }`}
                     >
-                      <Icon name={tab.icon} className="w-[13.5px] h-[13.5px] xl:w-[14.5px] xl:h-[14.5px]" aria-hidden="true" />
+                      <Icon name={tab.icon} className="w-[14px] h-[14px]" aria-hidden="true" />
                       {(!iconOnlyTabs || active) && <span>{tab.label}</span>}
                     </motion.button>
                   );
@@ -620,7 +876,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </div>
 
-          {/* Standalone Symmetric Secondary Modules Pill (never clips primary track or dropdown!) */}
+          {/* Standalone Compact Secondary Modules Pill */}
           <div className="relative z-10 shrink-0" ref={desktopMoreRef}>
             <motion.button
               ref={(el) => {
@@ -635,28 +891,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 setNotifOpen(false);
                 setRoleOpen(false);
                 setToolsOpen(false);
-                setMoreModulesOpen((v) => !v);
+                setMobileMoreOpen(false);
+                setCompanyMenuOpen(false);
+                setDesktopMoreOpen((v) => !v);
               }}
-              aria-expanded={moreModulesOpen}
-              className={`inline-flex items-center gap-0.5 lg:gap-1 px-2.5 xl:px-3 min-h-[40px] rounded-full border backdrop-blur-md shadow-sm text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
-                isSecondaryActive
-                  ? 'bh-btn-primary'
-                  : 'bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 border-slate-900/12 dark:border-slate-100/14 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:border-light-primary/40'
+              aria-expanded={desktopMoreOpen}
+              className={`inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full text-[10.5px] font-bold whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                isSecondaryActive || desktopMoreOpen
+                  ? 'bg-[var(--aura-rail-active-bg)] text-[var(--aura-rail-active-fg)] shadow-sm'
+                  : 'nav-pill-elevated text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)]'
               }`}
             >
-              <Icon name="apps" className="w-[13.5px] h-[13.5px] lg:w-[14px] lg:h-[14px] xl:w-[15px] xl:h-[15px]" aria-hidden="true" />
+              <Icon name="apps" className="w-[14px] h-[14px]" aria-hidden="true" />
               <span>سایر</span>
-              <span className="hidden xl:inline"> ماژول‌ها</span>
               <motion.span
-                animate={{ rotate: moreModulesOpen ? 180 : 0 }}
+                animate={{ rotate: desktopMoreOpen ? 180 : 0 }}
                 transition={BH_TRANSITION_FAST}
                 className="inline-flex items-center"
               >
-                <Icon name="expand_more" className="w-[13px] h-[13px] xl:w-[14px] xl:h-[14px]" aria-hidden="true" />
+                <Icon name="expand_more" className="w-[13px] h-[13px]" aria-hidden="true" />
               </motion.span>
             </motion.button>
 
-            {moreModulesOpen && (() => {
+            {desktopMoreOpen && isDesktopLg && (() => {
               const groups = [
                 { title: 'مالی، کدینگ و حسابرسی', ids: ['accounts', 'currencies', 'audit', 'finance-ops'] },
                 { title: 'عملیات، بازرگانی و انبار', ids: ['commercial', 'warehouse-crm', 'corporate', 'enterprise-suite'] },
@@ -664,72 +921,83 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               ];
               return (
                 <ViewportPopover
-                  preferredAlign="end"
+                  preferredAlign="center"
                   gap={10}
-                  onClose={() => setMoreModulesOpen(false)}
+                  closeOutsideRef={desktopMoreRef}
+                  onClose={() => setDesktopMoreOpen(false)}
                   ariaLabel="سایر ماژول‌ها"
-                  className="w-[336px] max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2.5 z-[110] flex flex-col gap-2"
+                  className="w-[620px] max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-[1.5rem] glass-panel-strong border border-[var(--aura-popover-border)] shadow-2xl p-0 flex flex-col"
                 >
-                  <div className="sticky top-0 z-10 -mx-2.5 -mt-2.5 px-3.5 py-2.5 bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-md flex items-center justify-between gap-2 text-[11px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant shrink-0">
+                  <div className="sticky top-0 z-10 px-4 py-2.5 bg-[var(--aura-popover-bg)]/95 backdrop-blur-xl flex items-center justify-between gap-2 text-[11px] font-bold text-[var(--aura-text-muted)] border-b border-[var(--aura-divider)] shrink-0">
                     <span className="truncate">{showAllModules ? 'همه ۱۶ ماژول سامانه' : `ماژول‌های مجاز (${USER_ROLE_LABELS[role]})`}</span>
                     {onToggleShowAllModules && (
                       <button
                         type="button"
                         onClick={onToggleShowAllModules}
-                        className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                        className="text-[var(--aura-text-accent)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {showAllModules ? 'نمای متمرکز نقش' : 'نمایش همه ۱۶ ماژول'}
                       </button>
                     )}
                   </div>
-                  {groups.map((grp, grpIdx) => {
-                    const grpItems = visibleSecondaryNav.filter((it) => grp.ids.includes(it.id));
-                    if (grpItems.length === 0) return null;
-                    return (
-                      <div
-                        key={grp.title}
-                        className={`flex flex-col gap-1 shrink-0 ${
-                          grpIdx > 0 ? 'pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60' : ''
-                        }`}
-                      >
-                        <div className="px-2 py-0.5 text-[10.5px] font-bold text-light-on-surface-variant/85 dark:text-dark-on-surface-variant/85 shrink-0">
-                          {grp.title}
+                  <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {groups.map((grp) => {
+                      const grpItems = visibleSecondaryNav.filter((it) => grp.ids.includes(it.id));
+                      if (grpItems.length === 0) return null;
+                      return (
+                        <div
+                          key={grp.title}
+                          className="flex flex-col gap-1 shrink-0 p-1.5 rounded-2xl bg-[var(--aura-surface-subtle)]/50 border border-[var(--aura-divider)]/70"
+                        >
+                          <div className="px-2.5 py-0.5 text-[10.5px] font-bold text-[var(--aura-text-muted)] shrink-0">
+                            {grp.title}
+                          </div>
+                          {grpItems.map((item) => {
+                            const active = activeTab === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onPointerEnter={() => warmTabChunk(item.id)}
+                                onFocus={() => warmTabChunk(item.id)}
+                                onClick={() => {
+                                  setDesktopMoreOpen(false);
+                                  if (item.id === 'settings') {
+                                    onOpenSettings();
+                                  } else {
+                                    onSelectTab(item.id);
+                                  }
+                                }}
+                                className={`w-full text-right px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors shrink-0 ${
+                                  active
+                                    ? 'bg-[#6760FD]/16 text-[var(--aura-text-accent)] font-bold'
+                                    : 'hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-primary)]'
+                                }`}
+                              >
+                                <span
+                                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                    active
+                                      ? 'bg-[#6760FD]/22 text-[var(--aura-text-accent)]'
+                                      : 'bg-[var(--aura-surface-subtle)] text-[var(--aura-text-accent)]'
+                                  }`}
+                                >
+                                  <Icon name={item.icon} className="w-[16px] h-[16px]" aria-hidden="true" />
+                                </span>
+                                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                  <span className="text-[12px] font-bold leading-5 text-[var(--aura-text-primary)]">
+                                    {item.label}
+                                  </span>
+                                  <span className="text-[10.5px] leading-4 text-[var(--aura-text-muted)] line-clamp-2">
+                                    {item.desc}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
-                        {grpItems.map((item) => {
-                          const active = activeTab === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                setMoreModulesOpen(false);
-                                if (item.id === 'settings') {
-                                  onOpenSettings();
-                                } else {
-                                  onSelectTab(item.id);
-                                }
-                              }}
-                              className={`text-right px-2.5 py-2 rounded-xl flex items-start gap-2.5 cursor-pointer transition-colors shrink-0 ${
-                                active
-                                  ? 'bg-light-primary/12 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
-                                  : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
-                              }`}
-                            >
-                              <Icon name={item.icon} className="w-[18px] h-[18px] mt-0.5 text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true" />
-                              <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                                <span className="text-[12px] font-bold leading-5 text-light-on-surface dark:text-dark-on-surface">
-                                  {item.label}
-                                </span>
-                                <span className="text-[10.5px] leading-4 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                                  {item.desc}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </ViewportPopover>
               );
             })()}
@@ -739,12 +1007,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
       {/* Mobile & Tablet Floating Bottom Navigation Dock moved outside <header> below */}
 
-      {/* Left Utility Actions (Dynamic customizable order & button set) */}
-      <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-1.5 flex-nowrap shrink-0">
-        <div className="hidden sm:inline-flex">
-          <PWAInstallButton compact />
-        </div>
-
+      {/* Left Utility Actions grouped inside a sleek compact floating glass capsule */}
+      <div className="order-2 lg:order-3 nav-pill-elevated rounded-full p-0.5 flex items-center gap-0.5 flex-nowrap shrink-0">
         {(uiLayout.headerActions ?? []).map((actionId: HeaderActionId): React.ReactNode => {
           if (actionId === 'quick_search') {
             if (!showQuickSearch) return null;
@@ -752,20 +1016,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <SmartHoverCoach key="quick_search" hintId="quick_search" className="hidden sm:inline-flex shrink-0">
                 <motion.button
                   type="button"
-                  whileHover={allowed ? { y: -1 } : undefined}
-                  whileTap={allowed ? { scale: 0.95 } : undefined}
+                  whileHover={allowed ? { scale: 1.05 } : undefined}
+                  whileTap={allowed ? { scale: 0.93 } : undefined}
                   transition={BH_TRANSITION_FAST}
                   onClick={onOpenQuickSearch}
-                  aria-label="جستجوی هوشمند"
-                  className="bh-header-pill-btn inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full border text-[12px] cursor-pointer"
+                  aria-label="جستجوی هوشمند (Ctrl+K)"
+                  title="جستجوی هوشمند (Ctrl+K)"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] cursor-pointer transition-colors"
                 >
                   <Icon name="search" className="w-[16px] h-[16px]" aria-hidden="true" />
-                  <kbd
-                    dir="ltr"
-                    className="hidden 2xl:inline-flex items-center text-[11px] font-sans font-semibold px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant leading-none"
-                  >
-                    Ctrl+K
-                  </kbd>
                 </motion.button>
               </SmartHoverCoach>
             );
@@ -777,13 +1036,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <motion.button
                 key="currency_toggle"
                 type="button"
-                whileHover={allowed ? { y: -1 } : undefined}
-                whileTap={allowed ? { scale: 0.95 } : undefined}
+                whileTap={allowed ? { scale: 0.94 } : undefined}
                 transition={BH_TRANSITION_FAST}
                 onClick={onToggleCurrencyUnit}
                 title="تغییر واحد نمایش پول (ریال / تومان)"
                 aria-label="تغییر واحد نمایش پول"
-                className="bh-header-pill-btn hidden md:inline-flex items-center justify-center px-2.5 h-9 rounded-full border text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                className={`${hasToolsMenu ? 'hidden xl:inline-flex' : 'hidden sm:inline-flex'} items-center justify-center px-2 h-7 rounded-full text-[10.5px] font-bold text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] cursor-pointer whitespace-nowrap shrink-0 transition-colors`}
               >
                 {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}
               </motion.button>
@@ -795,48 +1053,78 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <motion.button
                 key="privacy_blur"
                 type="button"
-                whileHover={allowed ? { scale: 1.05 } : undefined}
                 whileTap={allowed ? { scale: 0.93 } : undefined}
                 transition={BH_TRANSITION_FAST}
                 onClick={onTogglePrivacyBlur}
                 aria-pressed={privacyBlur}
                 title={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Alt+H)'}
                 aria-label={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس'}
-                className={`hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer transition-colors shrink-0 ${
+                className={`${hasToolsMenu ? 'hidden xl:inline-flex' : 'hidden sm:inline-flex'} items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors shrink-0 ${
                   privacyBlur
-                    ? 'bg-light-primary/20 border-light-primary text-light-primary dark:text-dark-primary'
-                    : 'bh-header-pill-btn'
+                    ? 'bg-[#6760FD]/20 text-[var(--aura-text-accent)]'
+                    : 'text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)]'
                 }`}
               >
-                <Icon name={privacyBlur ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" aria-hidden="true" />
+                <Icon name={privacyBlur ? 'visibility_off' : 'visibility'} className="w-[16px] h-[16px]" aria-hidden="true" />
               </motion.button>
             );
           }
 
           if (actionId === 'theme_cycle') {
             return (
-              <SmartHoverCoach key="theme_cycle" hintId="theme_cycle" className="hidden sm:inline-flex shrink-0">
+              <SmartHoverCoach key="theme_cycle" hintId="theme_cycle" className="inline-flex shrink-0">
+                {/* Desktop: exact Stitch compact 3-way segmented Day / Night / Midnight pill */}
+                {onChangeThemeMode && (
+                  <div
+                    role="group"
+                    aria-label="حالت رنگی"
+                    className="hidden lg:flex bg-[var(--aura-surface-subtle)] rounded-full p-0.5 items-center gap-0.5 shrink-0"
+                  >
+                    {(['light', 'dark', 'aura'] as const).map((mode) => {
+                      const active = themeMode === mode;
+                      const label = mode === 'light' ? 'روز' : mode === 'dark' ? 'شب' : 'میدنایت';
+                      const icon = mode === 'light' ? 'light_mode' : mode === 'dark' ? 'dark_mode' : 'bedtime';
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => onChangeThemeMode(mode)}
+                          aria-pressed={active}
+                          className={`px-2 py-1 rounded-full text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-[var(--aura-rail-active-bg)] text-[var(--aura-rail-active-fg)] shadow-sm'
+                              : 'text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)]'
+                          }`}
+                        >
+                          <Icon name={icon} className="w-[13px] h-[13px]" aria-hidden="true" />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {/* Mobile & Tablet: compact single theme cycle pill */}
                 <motion.button
                   type="button"
-                  whileHover={allowed ? { y: -1 } : undefined}
-                  whileTap={allowed ? { scale: 0.95 } : undefined}
+                  whileTap={allowed ? { scale: 0.94 } : undefined}
                   transition={BH_TRANSITION_FAST}
                   onClick={onCycleThemeMode}
-                  aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
-                  className="bh-header-pill-btn inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-2.5 sm:h-9 rounded-full border cursor-pointer text-[11px] font-bold shrink-0"
+                  aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر بین روز، شب و میدنایت`}
+                  title={`تم فعلی: ${THEME_LABELS[themeMode]} (کلیک برای تغییر به حالت بعدی)`}
+                  className={`${onChangeThemeMode ? 'inline-flex lg:hidden' : 'inline-flex'} items-center justify-center gap-1 h-8 px-1.5 sm:px-2 rounded-full cursor-pointer text-[10.5px] font-bold text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] shrink-0`}
                 >
                   <Icon
                     name={THEME_ICONS[themeMode]}
-                    className={`w-[17px] h-[17px] ${
+                    className={`w-[15px] h-[15px] ${
                       themeMode === 'light'
                         ? 'text-amber-500'
                         : themeMode === 'dark'
-                        ? 'text-sky-400'
-                        : 'text-indigo-500 dark:text-indigo-300'
+                        ? 'text-[#C3C0FF]'
+                        : 'text-[#4CB8DA]'
                     }`}
                     aria-hidden="true"
                   />
-                  <span className="hidden xl:inline">{THEME_LABELS[themeMode]}</span>
+                  <span className="hidden sm:inline">{THEME_LABELS[themeMode]}</span>
                 </motion.button>
               </SmartHoverCoach>
             );
@@ -853,7 +1141,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 onClick={onOpenCalculator}
                 title="ماشین‌حساب مالی"
                 aria-label="باز کردن ماشین‌حساب"
-                className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+                className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name="calculate" className="w-[17px] h-[17px] text-amber-600 dark:text-amber-400" aria-hidden="true" />
               </motion.button>
@@ -863,39 +1151,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           if (actionId === 'ai_assistant') {
             if (!onOpenAi) return null;
             return (
-              <SmartHoverCoach key="ai_assistant" hintId="ai_assistant" className="inline-flex shrink-0">
+              <SmartHoverCoach key="ai_assistant" hintId="ai_assistant" className="hidden sm:inline-flex shrink-0">
                 <motion.button
                   type="button"
                   whileHover={allowed ? { scale: 1.05 } : undefined}
                   whileTap={allowed ? { scale: 0.93 } : undefined}
                   transition={BH_TRANSITION_FAST}
+                  onPointerEnter={warmAiChunks}
+                  onFocus={warmAiChunks}
                   onClick={onOpenAi}
                   title="دستیار هوشمند حسابداری"
                   aria-label="باز کردن دستیار هوشمند"
-                  className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+                  className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0 overflow-hidden"
                 >
-                  <Icon name="auto_awesome" className="w-[17px] h-[17px] text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+                  <Avatar size="sm" color="indigo" shape="circle" interactive={false} decorative className="size-7" />
                 </motion.button>
               </SmartHoverCoach>
-            );
-          }
-
-          if (actionId === 'zen_mode') {
-            if (!onToggleZenMode) return null;
-            return (
-              <motion.button
-                key="zen_mode"
-                type="button"
-                whileHover={allowed ? { scale: 1.05 } : undefined}
-                whileTap={allowed ? { scale: 0.93 } : undefined}
-                transition={BH_TRANSITION_FAST}
-                onClick={onToggleZenMode}
-                title="حالت تمرکز روی داده‌ها (Alt+F)"
-                aria-label="تغییر حالت تمرکز"
-                className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
-              >
-                <Icon name="fullscreen" className="w-[17px] h-[17px] text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-              </motion.button>
             );
           }
 
@@ -910,7 +1181,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 onClick={onOpenMobileQuickEntry}
                 title="ثبت سریع فاکتور و سند (۱-کلیک)"
                 aria-label="ثبت سریع"
-                className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+                className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name="bolt" className="w-[17px] h-[17px] text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
               </motion.button>
@@ -949,7 +1220,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 aria-pressed={audioEnabled}
                 title={audioEnabled ? 'قطع صدای افکت عملیات' : 'فعال‌سازی صدای افکت عملیات'}
                 aria-label="تغییر وضعیت صدا"
-                className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+                className="bh-header-pill-btn hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
               >
                 <Icon name={audioEnabled ? 'volume_up' : 'volume_off'} className="w-[17px] h-[17px]" aria-hidden="true" />
               </motion.button>
@@ -974,7 +1245,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 aria-pressed={uiLayout.showRatesTicker}
                 title={uiLayout.showRatesTicker ? 'مخفی‌سازی نوار زنده نرخ ارز' : 'نمایش نوار زنده نرخ ارز'}
                 aria-label="نوار زنده نرخ ارز"
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer shrink-0 transition-colors ${
+                className={`hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border shadow-sm cursor-pointer shrink-0 transition-colors ${
                   uiLayout.showRatesTicker
                     ? 'bg-emerald-500/18 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
                     : 'bh-header-pill-btn'
@@ -999,14 +1270,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 e.stopPropagation();
                 setNotifOpen(false);
                 setRoleOpen(false);
-                setMoreModulesOpen(false);
+                setDesktopMoreOpen(false);
+                setMobileMoreOpen(false);
+                setCompanyMenuOpen(false);
                 setToolsOpen((v) => !v);
               }}
               aria-expanded={toolsOpen}
               aria-label="ابزارهای سیستمی، ماشین‌حساب و راهنما"
-              className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] cursor-pointer shrink-0 transition-colors"
             >
-              <Icon name="tune" className="w-[18px] h-[18px]" aria-hidden="true" />
+              <Icon name="tune" className="w-[16px] h-[16px]" aria-hidden="true" />
             </motion.button>
           </SmartHoverCoach>
 
@@ -1015,8 +1288,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               preferredAlign="end"
               gap={8}
               onClose={() => setToolsOpen(false)}
+              closeOutsideRef={toolsRef}
               ariaLabel="ابزارهای سیستمی"
-              className="w-72 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1 text-[12px]"
+              className="w-72 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-[1.5rem] glass-panel-strong border border-[var(--aura-divider)] shadow-2xl p-2 flex flex-col gap-1 text-[12px]"
             >
               {/* Live Clock & Quick Status Row */}
               {showClock && nowClock && (
@@ -1132,6 +1406,34 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     <span>{audioEnabled ? 'صدا: روشن' : 'صدا: قطع'}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = saveUiLayoutPrefs({
+                      ...uiLayout,
+                      showRatesTicker: !uiLayout.showRatesTicker,
+                    });
+                    setUiLayout(next);
+                  }}
+                  aria-pressed={uiLayout.showRatesTicker}
+                  className={`sm:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl text-[11px] font-semibold cursor-pointer ${
+                    uiLayout.showRatesTicker ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-light-surface-container-low dark:bg-dark-surface-container'
+                  }`}
+                >
+                  <Icon name="currency_exchange" className="w-[16px] h-[16px]" />
+                  <span>{uiLayout.showRatesTicker ? 'نوار ارز: فعال' : 'نوار ارز'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenSettings();
+                  }}
+                  className="sm:hidden flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-semibold cursor-pointer"
+                >
+                  <Icon name="settings" className="w-[16px] h-[16px] text-light-on-surface-variant" />
+                  <span>تنظیمات</span>
+                </button>
               </div>
 
               {(onChangeFontScale || onToggleHighContrast) && (
@@ -1200,22 +1502,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     <span>پالت دستورات حسابداری</span>
                   </span>
                   <kbd dir="ltr" className="text-[11px] font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Alt+P</kbd>
-                </button>
-              )}
-              {onToggleZenMode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setToolsOpen(false);
-                    onToggleZenMode();
-                  }}
-                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <Icon name="fullscreen" className="w-[16px] h-[16px] text-indigo-600" />
-                    <span>نمای تمرکز جدول (Zen)</span>
-                  </span>
-                  <kbd dir="ltr" className="text-[11px] font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Alt+F</kbd>
                 </button>
               )}
               {onToggleNavLayoutMode && (
@@ -1364,9 +1650,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   transition={BH_TRANSITION_FAST}
                   onClick={onOpenCustomizeStudio}
                   aria-label="شخصی‌سازی زنده برنامه و نوار ناوبری"
-                  className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary/50 dark:hover:border-dark-primary/50 cursor-pointer shrink-0 transition-colors"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-accent)] hover:bg-[var(--aura-surface-hover)] cursor-pointer shrink-0 transition-colors"
                 >
-                  <Icon name="dashboard_customize" className="w-[17px] h-[17px]" aria-hidden="true" />
+                  <Icon name="dashboard_customize" className="w-[16px] h-[16px]" aria-hidden="true" />
                 </motion.button>
               </SmartHoverCoach>
             );
@@ -1384,17 +1670,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               e.stopPropagation();
               setToolsOpen(false);
               setRoleOpen(false);
-              setMoreModulesOpen(false);
+              setDesktopMoreOpen(false);
+              setMobileMoreOpen(false);
+              setCompanyMenuOpen(false);
               setNotifOpen((prev) => !prev);
             }}
             aria-expanded={notifOpen}
             aria-label="مرکز اعلان‌های هوشمند"
-            className="bh-header-pill-btn relative inline-flex items-center justify-center w-9 h-9 rounded-full border hover:border-light-primary/45 cursor-pointer shrink-0"
+            className="relative inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] cursor-pointer shrink-0 transition-colors"
           >
-            <Icon name="notifications" className="w-[18px] h-[18px]" aria-hidden="true" />
+            <Icon name="notifications" className="w-[16px] h-[16px]" aria-hidden="true" />
             {unreadCount > 0 && (
               <span
-                className="absolute top-1.5 start-1.5 w-2 h-2 rounded-full bg-light-primary live-dot-primary"
+                className="absolute top-1.5 start-1.5 w-1.5 h-1.5 rounded-full bg-rose-500 live-dot-primary"
                 aria-hidden="true"
               />
             )}
@@ -1405,8 +1693,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               preferredAlign="end"
               gap={8}
               onClose={() => setNotifOpen(false)}
+              closeOutsideRef={notifRef}
               ariaLabel="مرکز اعلان‌های هوشمند"
-              className="w-80 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-[90] flex flex-col gap-2"
+              className="w-80 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-[1.5rem] glass-panel-strong border border-[var(--aura-divider)] shadow-2xl p-3 flex flex-col gap-2"
             >
               <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
                 <span className="font-title text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -1471,21 +1760,26 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 e.stopPropagation();
                 setToolsOpen(false);
                 setNotifOpen(false);
-                setMoreModulesOpen(false);
+                setDesktopMoreOpen(false);
+                setMobileMoreOpen(false);
+                setCompanyMenuOpen(false);
                 setRoleOpen((prev) => !prev);
               }}
               aria-expanded={roleOpen}
               aria-label={
                 cloudConflictCount > 0
                   ? `تعارض همگام‌سازی ابری (${toPersianDigits(cloudConflictCount)} بخش) — دستگاه: ${activeDeviceShortLabel}`
+                  : isEncryptedBackupWarning
+                  ? `دستگاه فعال: ${activeDeviceShortLabel} — ${activeSyncBadgeLabel} — نیاز به تهیه بکاپ رمزگذاری‌شده`
                   : `دستگاه فعال: ${activeDeviceShortLabel} — ${activeSyncBadgeLabel}`
               }
-              className={`relative inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-9 rounded-full border text-[11px] font-medium hover:border-light-primary/45 dark:hover:border-dark-primary/45 shadow-sm cursor-pointer max-w-[230px] shrink-0 transition-colors ${
+              title={`دستگاه: ${activeDeviceShortLabel} · ${activeSyncBadgeLabel}${isEncryptedBackupWarning ? ' · بکاپ رمزگذاری‌شده قدیمی/ثبت‌نشده' : ''}`}
+              className={`relative inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer shrink-0 transition-colors ${
                 cloudConflictCount > 0
-                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-900 dark:text-amber-100'
+                  ? 'bg-amber-500/20 text-amber-800 dark:text-amber-100'
                   : cloudSyncStatus === 'syncing'
-                  ? 'bh-sync-live bg-sky-500/18 border-sky-500/50 text-light-on-surface dark:text-dark-on-surface'
-                  : 'bh-header-pill-btn'
+                  ? 'bh-sync-live bg-sky-500/18 text-[var(--aura-text-info)]'
+                  : 'text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)]'
               }`}
             >
             <span className="relative inline-flex items-center justify-center shrink-0">
@@ -1515,23 +1809,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 aria-hidden="true"
               />
               <span
-                className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-1 ring-white dark:ring-slate-900 ${
-                  cloudConflictCount > 0 ? 'bg-amber-500 animate-pulse' : syncDotClass
+                className={`absolute -top-0.5 -end-0.5 w-1.5 h-1.5 rounded-full ring-1 ring-white dark:ring-slate-900 ${
+                  cloudConflictCount > 0
+                    ? 'bg-amber-500 animate-pulse'
+                    : isEncryptedBackupWarning
+                    ? 'bg-amber-500'
+                    : syncDotClass
                 }`}
                 aria-hidden="true"
               />
             </span>
-            <Icon name={activeDeviceIcon} className="w-[14px] h-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0 hidden sm:inline" aria-hidden="true" />
-            <span className="hidden md:inline font-bold max-w-[82px] truncate">{activeDeviceShortLabel}</span>
-            <span className="hidden 2xl:inline text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant whitespace-nowrap tabular-nums">
-              {activeSyncBadgeLabel}
-            </span>
             {cloudConflictCount > 0 && (
-              <span className="absolute -top-1 -end-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-600 text-white text-[9.5px] font-bold flex items-center justify-center leading-none">
+              <span className="absolute -top-0.5 -end-0.5 min-w-[14px] h-3.5 px-0.5 rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
                 {toPersianDigits(cloudConflictCount)}
               </span>
             )}
-            <Icon name="expand_more" className="w-[14px] h-[14px] shrink-0" aria-hidden="true" />
           </motion.button>
           </SmartHoverCoach>
 
@@ -1540,8 +1832,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               preferredAlign="end"
               gap={8}
               onClose={() => setRoleOpen(false)}
+              closeOutsideRef={roleRef}
               ariaLabel="دستگاه فعال، همگام‌سازی و حساب کاربری"
-              className="w-80 max-w-[calc(100vw-1rem)] max-h-[78dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2.5 z-[90] flex flex-col gap-1.5"
+              className="w-80 max-w-[calc(100vw-1rem)] max-h-[78dvh] overflow-y-auto rounded-[1.5rem] glass-panel-strong border border-[var(--aura-divider)] shadow-2xl p-2.5 flex flex-col gap-1.5"
             >
               {/* Active Device & Live Sync Modes */}
               <div className="p-2.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-2">
@@ -1717,24 +2010,32 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       onOpenEncryptedBackup();
                     }}
                     className={`w-full px-2 py-1.5 rounded-lg border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                      encryptedBackupMeta
+                      encryptedBackupMeta && !isEncryptedBackupStale
                         ? 'bg-emerald-500/8 border-emerald-500/25 hover:border-emerald-500/50 text-emerald-900 dark:text-emerald-100'
                         : 'bg-amber-500/10 border-amber-500/30 hover:border-amber-500/55 text-amber-900 dark:text-amber-100'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <Icon name="enhanced_encryption" className="w-[15px] h-[15px] shrink-0" aria-hidden="true" />
+                      <Icon
+                        name={encryptedBackupMeta && !isEncryptedBackupStale ? 'enhanced_encryption' : 'warning'}
+                        className="w-[15px] h-[15px] shrink-0"
+                        aria-hidden="true"
+                      />
                       <div className="min-w-0">
                         <div className="text-[11px] font-bold truncate">بکاپ رمزگذاری‌شده (AES-256)</div>
                         <div className="text-[10px] opacity-80 tabular-nums truncate">
                           {encryptedBackupMeta
-                            ? `${encryptedBackupMeta.exportedAtShamsi} · ${toPersianDigits(encryptedBackupMeta.invoicesCount)} فاکتور`
-                            : 'انتقال امن بین دستگاه‌ها بدون سرور'}
+                            ? isEncryptedBackupStale
+                              ? `${toPersianDigits(daysSinceEncryptedBackup ?? 0)} روز گذشته · آخرین: ${toPersianDigits(encryptedBackupMeta.exportedAtShamsi)}`
+                              : `${toPersianDigits(encryptedBackupMeta.exportedAtShamsi)} · ${toPersianDigits(encryptedBackupMeta.invoicesCount)} فاکتور`
+                            : 'هنوز بکاپی تهیه نشده است'}
                         </div>
                       </div>
                     </div>
                     <span className="text-[10px] font-bold shrink-0 tabular-nums">
-                      {encryptedBackupMeta ? formatLiveTimeFa(encryptedBackupMeta.exportedAtIso) : 'تهیه بکاپ'}
+                      {encryptedBackupMeta && !isEncryptedBackupStale
+                        ? formatLiveTimeFa(encryptedBackupMeta.exportedAtIso)
+                        : 'تهیه بکاپ'}
                     </span>
                   </button>
                 )}
@@ -1837,6 +2138,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           }
 
           if (actionId === 'settings') {
+            const hasToolsMenu = (uiLayout.headerActions ?? []).includes('tools_menu');
             return (
         <motion.button
           key="settings"
@@ -1847,9 +2149,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           onClick={onOpenSettings}
           aria-label="تنظیمات سیستم"
           title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
-          className="bh-header-pill-btn inline-flex items-center justify-center w-9 h-9 rounded-full border hover:border-light-primary/45 cursor-pointer shrink-0"
+          className={`${hasToolsMenu ? 'hidden sm:inline-flex' : 'inline-flex'} items-center justify-center w-8 h-8 rounded-full text-[var(--aura-text-secondary)] hover:text-[var(--aura-text-primary)] hover:bg-[var(--aura-surface-hover)] cursor-pointer shrink-0 transition-colors`}
         >
-          <Icon name="settings" className="w-[18px] h-[18px]" aria-hidden="true" />
+          <Icon name="settings" className="w-[16px] h-[16px]" aria-hidden="true" />
         </motion.button>
             );
           }
@@ -1867,8 +2169,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       overflowMobilePrimaryNav={overflowMobilePrimaryNav}
       visibleSecondaryNav={visibleSecondaryNav}
       isMobileMoreActive={isMobileMoreActive}
-      moreModulesOpen={moreModulesOpen}
-      setMoreModulesOpen={setMoreModulesOpen}
+      moreModulesOpen={mobileMoreOpen}
+      allowMorePopover={!isDesktopLg}
+      setMoreModulesOpen={setMobileMoreOpen}
       showAllModules={showAllModules}
       onToggleShowAllModules={onToggleShowAllModules}
       onOpenSettings={onOpenSettings}
@@ -1878,6 +2181,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         setNotifOpen(false);
         setRoleOpen(false);
         setToolsOpen(false);
+        setDesktopMoreOpen(false);
+        setCompanyMenuOpen(false);
       }}
       mobileTrackRef={mobileTrackRef}
       mobileMoreRef={mobileMoreRef}

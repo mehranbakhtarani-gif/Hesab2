@@ -78,7 +78,9 @@ export const ReportsProfitLossTab: React.FC<{
   <div className="space-y-3 text-[12px]">
     <div className="flex flex-wrap justify-between items-center gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-bold">صورت سود و زیان ۱۲ ماهه (میلیون ریال)</h2>
+        <h2 className="font-bold">
+          صورت سود و زیان ۱۲ ماهه (میلیون ریال)
+        </h2>
         <FinancialRatioBadge
           label="نسبت جاری"
           valueText={toPersianDigits(liveRatios.currentRatio.toFixed(2))}
@@ -108,7 +110,9 @@ export const ReportsProfitLossTab: React.FC<{
       <div className="bh-surface-inset overflow-hidden">
         <div className="px-4 py-2.5 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-wrap items-center justify-between gap-2">
           <span className="font-bold text-[12.5px]">صورت سود و زیان رسمی (مبتنی بر دفتر کل)</span>
-          <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ارقام بر حسب {currencyUnit}</span>
+          <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            ارقام بر حسب {currencyUnit === 'IRT' ? 'تومان' : 'ریال'}
+          </span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x md:divide-x-reverse divide-light-outline-variant/55 dark:divide-dark-outline-variant/55">
           <div className="p-3.5 space-y-0.5">
@@ -653,7 +657,7 @@ export const ReportsConsolidatedTab: React.FC<{
                 <button
                   type="button"
                   onClick={() => onRemoveSubsidiary(sub.id)}
-                  className="text-rose-600 hover:underline font-bold cursor-pointer"
+                  className="text-rose-600 dark:text-rose-400 hover:underline font-bold cursor-pointer"
                 >
                   حذف
                 </button>
@@ -680,7 +684,7 @@ export const ReportsConsolidatedTab: React.FC<{
           <tbody className="divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40">
             {result.rows.map((r) => (
               <tr key={r.code}>
-                <td className="p-2 font-mono">{toPersianDigits(r.code)}</td>
+                <td className="p-2 tabular-nums">{toPersianDigits(r.code)}</td>
                 <td className="p-2 font-medium">{r.title}</td>
                 <td className="p-2 bh-money sensitive-money">{r.openingDebit > 0 ? formatMoney(r.openingDebit, currencyUnit, false) : '—'}</td>
                 <td className="p-2 bh-money sensitive-money">{r.openingCredit > 0 ? formatMoney(r.openingCredit, currencyUnit, false) : '—'}</td>

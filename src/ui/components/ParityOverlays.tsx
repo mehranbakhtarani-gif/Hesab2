@@ -45,7 +45,7 @@ export const AccountingActionPaletteModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[8dvh] sm:pt-[10vh] p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] flex items-start justify-center pt-[8dvh] sm:pt-[10vh] p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="پالت دستورات حسابداری"
@@ -204,7 +204,7 @@ export const OfflineSmartGuideDrawer: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex justify-end bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="راهنمای هوشمند آفلاین"
@@ -327,7 +327,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="مانیتور صف آفلاین و همگام‌سازی"
@@ -338,9 +338,10 @@ export const OfflineQueueMonitorDrawer: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="sm:hidden bh-sheet-handle" aria-hidden="true" />
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <div>
             <h2 className="font-title text-[15px] font-bold">مانیتور صف همگام‌سازی آفلاین و تداخل نسخه‌ها</h2>
@@ -348,7 +349,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
               {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <button type="button" onClick={onClose} aria-label="بستن" className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
@@ -436,7 +437,7 @@ export const SyncConflictResolutionModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="رفع تداخل همگام‌سازی"
@@ -447,12 +448,13 @@ export const SyncConflictResolutionModal: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="sm:hidden bh-sheet-handle" aria-hidden="true" />
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <h3 className="font-title text-[14px] font-bold">انتخاب نسخه معتبر برای رفع تداخل</h3>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <button type="button" onClick={onClose} aria-label="بستن" className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container cursor-pointer shrink-0">
             <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </div>
@@ -538,7 +540,9 @@ export const TableColumnCustomizer: React.FC<{
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if ((target as Element)?.closest?.('[data-bh-popover="true"]')) return;
+      if (ref.current && !ref.current.contains(target)) setOpen(false);
     };
     document.addEventListener('click', onDoc);
     return () => document.removeEventListener('click', onDoc);
@@ -563,7 +567,7 @@ export const TableColumnCustomizer: React.FC<{
             preferredAlign="end"
             onClose={() => setOpen(false)}
             ariaLabel="شخصی‌سازی ستون‌ها"
-            className="w-52 max-w-[calc(100vw-1rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
+            className="w-52 max-w-[calc(100vw-1rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 text-[11.5px] space-y-1"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-1 mb-1">
               <span className="font-bold">شخصی‌سازی ستون‌ها</span>

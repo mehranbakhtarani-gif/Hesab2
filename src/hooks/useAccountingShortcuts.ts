@@ -25,7 +25,6 @@ export const APP_SHORTCUT_CATALOG: ShortcutDefinition[] = [
   { id: 'sc-ctrl-j', keys: 'Ctrl + J', category: 'عملیات و اسناد', title: 'دستیار هوشمند حسابدار (AI)', description: 'تحلیل اسناد و پرسش هوشمند مالی', actionId: 'open_ai' },
   { id: 'sc-alt-c', keys: 'Alt + C', category: 'عملیات و اسناد', title: 'ماشین‌حساب مالی و مالیاتی', description: 'محاسبه سریع مبالغ و افزودن مالیات ۱۰٪', actionId: 'open_calc' },
   { id: 'sc-alt-g', keys: 'Alt + G', category: 'نمایش و سیستم', title: 'راهنمای هوشمند آفلاین', description: 'بررسی وضعیت ذخیره آفلاین، P2P و کلیدهای امنیتی', actionId: 'open_offline_guide' },
-  { id: 'sc-alt-f', keys: 'Alt + F', category: 'نمایش و سیستم', title: 'نمای تمام‌صفحه جدول (Zen Table)', description: 'مخفی کردن نوار بالایی برای تمرکز کامل روی داده‌ها', actionId: 'toggle_zen' },
   { id: 'sc-alt-d', keys: 'Alt + D', category: 'نمایش و سیستم', title: 'تراکم ردیف‌های جدول (فشرده/عادی)', description: 'جابه‌جایی سریع بین چیدمان فشرده و استاندارد', actionId: 'toggle_density' },
   { id: 'sc-alt-b', keys: 'Alt + B', category: 'نمایش و سیستم', title: 'جمع‌کردن نوار ناوبری / توازن سند', description: 'در داشبورد: جمع‌کردن برچسب تب‌ها | در فرم سند: توازن دو طرف', actionId: 'toggle_compact_nav' },
   { id: 'sc-alt-h', keys: 'Alt + H', category: 'نمایش و سیستم', title: 'حالت حریم خصوصی (محو مبالغ)', description: 'تار کردن مبالغ ریالی روی صفحه نمایش', actionId: 'toggle_privacy' },

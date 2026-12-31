@@ -64,6 +64,14 @@ export interface RbacOperatorRecord {
   pinHash?: string;
 }
 
+export interface CompanyRegistryEntry {
+  id: string;
+  companyName: string;
+  fiscalYear: string;
+  availableFiscalYears: string[];
+  createdAtIso: string;
+}
+
 export interface LedgerStatus {
   id: string;
   title: string;
@@ -930,13 +938,22 @@ export interface InvoiceInitialSettlement {
   chequeDueDate?: string;
 }
 
-export type VoiceLaunchPageContext = 'overview' | 'invoices' | 'inventory' | 'reports';
+export type VoiceLaunchPageContext =
+  | 'overview'
+  | 'invoices'
+  | 'inventory'
+  | 'reports'
+  | 'ledger'
+  | 'parties'
+  | 'assets';
 
 export interface VoiceAssistantLaunchRequest {
   tab: 'chat' | 'voice';
   context: VoiceLaunchPageContext;
   autoListen: boolean;
   nonce: number;
+  initialPrompt?: string;
+  autoSend?: boolean;
 }
 
 export type SimpleCashflowKind = 'receipt_from_party' | 'payment_to_party' | 'shop_expense';

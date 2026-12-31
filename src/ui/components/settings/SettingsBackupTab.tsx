@@ -151,7 +151,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
               value={snapshotLabel}
               onChange={(e) => setSnapshotLabel(e.target.value)}
               placeholder="برچسب اسنپ‌شات (مثلاً پایان آذر)"
-              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
             />
             <button
               type="button"
@@ -168,7 +168,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
         {snapshots.length > 0 && (
           <div className="space-y-1.5 pt-1">
             {snapshots.map((sn) => (
-              <div key={sn.id} className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]">
+              <div key={sn.id} className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]">
                 <div>
                   <span className="font-bold">{sn.label}</span> · {sn.createdAt} ({toPersianDigits(sn.journalCount)} سند، {toPersianDigits(sn.invoiceCount)} فاکتور)
                 </div>
@@ -251,7 +251,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
             value={backupPassphrase}
             onChange={(e) => setBackupPassphrase(e.target.value)}
             placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
-            className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
+            className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
           />
           <button
             type="button"
@@ -369,7 +369,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
               value={restorePassphrase}
               onChange={(e) => setRestorePassphrase(e.target.value)}
               placeholder="رمز عبور فایل رمزگذاری‌شده..."
-              className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+              className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
             />
             <button
               type="button"
@@ -407,7 +407,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
             type="button"
             disabled={!canDeleteRecords && !canManageSettings}
             onClick={() => onSelectiveReset('invoices')}
-            className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             بازنشانی فقط فاکتورها
           </button>
@@ -415,7 +415,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
             type="button"
             disabled={!canDeleteRecords && !canManageSettings}
             onClick={() => onSelectiveReset('journals')}
-            className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             بازنشانی فقط اسناد حسابداری
           </button>
@@ -423,7 +423,7 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
             type="button"
             disabled={!canManageSettings}
             onClick={() => onSelectiveReset('settings')}
-            className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             بازنشانی تنظیمات و قالب فاکتور
           </button>

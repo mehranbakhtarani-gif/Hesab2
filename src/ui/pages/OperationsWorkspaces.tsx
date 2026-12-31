@@ -1,6 +1,10 @@
 import { Icon } from '../components/Icon';
-import React, { useState } from 'react';
-import { computeFiscalYearClosing } from '../../core/domain/accountingCore';
+import React, { useEffect, useState } from 'react';
+import {
+  computeFiscalYearClosing,
+  getNextFiscalYearCode,
+  normalizeFiscalYearCode,
+} from '../../core/domain/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
@@ -127,7 +131,11 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [loanPrincipal, setLoanPrincipal] = useState('500000000');
   const [loanRate, setLoanRate] = useState('21');
   const [loanCount, setLoanCount] = useState('24');
-  const [nextFiscalYear, setNextFiscalYear] = useState('۱۴۰۵');
+  const activeFiscalYearCode = normalizeFiscalYearCode(company.fiscalYear);
+  const [nextFiscalYear, setNextFiscalYear] = useState(() => getNextFiscalYearCode(company.fiscalYear));
+  useEffect(() => {
+    setNextFiscalYear(getNextFiscalYearCode(company.fiscalYear));
+  }, [company.fiscalYear]);
 
   // Warehouse-CRM states
   const [whTab, setWhTab] = useState<'lots' | 'slips' | 'bom' | 'installments'>('lots');
@@ -161,7 +169,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
   if (mode === 'finance-ops') {
     return (
-      <section className="flex flex-col gap-4" aria-label="عملیات مالی پیشرفته و خزانه">
+      <section className="flex flex-col gap-3" aria-label="عملیات مالی پیشرفته و خزانه">
         <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
@@ -196,7 +204,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         </div>
 
         {finTab === 'petty' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3">
               <div className="font-title text-[14px] font-bold">صندوق‌های تنخواه‌گردان فعال</div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -341,7 +349,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         )}
 
         {finTab === 'recurring' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">قوانین اسناد تکرارشونده ماهانه</div>
               {recurringVouchers.map((rv) => (
@@ -431,7 +439,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         )}
 
         {finTab === 'loans' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">تسهیلات و وام‌های بانکی</div>
               {bankLoans.map((ln) => {
@@ -517,66 +525,105 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         )}
 
         {finTab === 'fiscal' && (
-          <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-5 rounded-2xl space-y-3 text-[12px]">
+          <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3 text-[12px]">
             <div className="font-title text-[15px] font-bold">بستن حساب‌های موقت و انتقال واقعی به سال مالی جدید</div>
             <p className="text-light-on-surface-variant">
               سال مالی فعال فعلی: <strong>{toPersianDigits(company.fiscalYear)}</strong>. پیش از انتقال سال مالی، یک اسنپ‌شات خودکار ذخیره شده و تمام حساب‌های موقت درآمد (۶*) و هزینه (۷*) به حساب ۵۰۱۰۲ (سود و زیان انباشته) بسته شده و سند افتتاحیه ترازنامه (۱* تا ۵*) در سال جدید صادر می‌شود.
             </p>
             {(() => {
-              const preview = computeFiscalYearClosing({
-                journals,
-                company,
-                nextFiscalYear: nextFiscalYear.trim() || '۱۴۰۵',
-                closingDocNumber: 'PREVIEW-CLOSE',
-                openingDocNumber: 'PREVIEW-OPEN',
-              });
+              const targetYear = nextFiscalYear.trim() || getNextFiscalYearCode(company.fiscalYear);
+              let preview: ReturnType<typeof computeFiscalYearClosing> | null = null;
+              let previewError = '';
+              try {
+                preview = computeFiscalYearClosing({
+                  journals,
+                  company,
+                  nextFiscalYear: targetYear,
+                  closingDocNumber: 'PREVIEW-CLOSE',
+                  openingDocNumber: 'PREVIEW-OPEN',
+                });
+              } catch (err) {
+                previewError =
+                  err instanceof Error
+                    ? err.message
+                    : 'پیش‌نمایش بستن سال مالی در شرایط فعلی امکان‌پذیر نیست.';
+              }
+              if (previewError || !preview) {
+                return (
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-800 dark:text-rose-200 font-semibold leading-relaxed">
+                      ⚠️ امکان بستن خودکار سال مالی فعال وجود ندارد: {previewError}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <label className="flex items-center gap-2">
+                        <span className="font-semibold">سال مالی مقصد:</span>
+                        <input
+                          type="text"
+                          value={nextFiscalYear}
+                          onChange={(e) => setNextFiscalYear(e.target.value)}
+                          className="w-28 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled
+                        className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold opacity-45 cursor-not-allowed"
+                      >
+                        صدور سند بستن موقت، اختتامیه و افتتاحیه سال جدید
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                    <div className="text-[11px] text-light-on-surface-variant">جمع درآمدهای بستنی (۶*)</div>
-                    <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 sensitive-money">
-                      {formatMoney(preview.summary.totalRevenueIrr, currencyUnit)}
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                      <div className="text-[11px] text-light-on-surface-variant">جمع درآمدهای بستنی (۶*)</div>
+                      <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 sensitive-money">
+                        {formatMoney(preview.summary.totalRevenueIrr, currencyUnit)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                      <div className="text-[11px] text-light-on-surface-variant">جمع بهای تمام‌شده و هزینه (۷*)</div>
+                      <div className="font-bold text-rose-700 dark:text-rose-300 mt-0.5 sensitive-money">
+                        {formatMoney(preview.summary.totalExpenseIrr, currencyUnit)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                      <div className="text-[11px] text-light-on-surface-variant">سود/زیان انتقالی به ۵۰۱۰۲</div>
+                      <div className="font-bold text-indigo-700 dark:text-indigo-300 mt-0.5 sensitive-money">
+                        {formatMoney(preview.summary.netIncomeIrr, currencyUnit)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                      <div className="text-[11px] text-light-on-surface-variant">تعداد آرتیکل بستن و افتتاحیه</div>
+                      <div className="font-bold mt-0.5">
+                        {toPersianDigits(preview.summary.tempAccountsClosed)} موقت · {toPersianDigits(preview.summary.permanentAccountsCarried)} دائمی
+                      </div>
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                    <div className="text-[11px] text-light-on-surface-variant">جمع بهای تمام‌شده و هزینه (۷*)</div>
-                    <div className="font-bold text-rose-700 dark:text-rose-300 mt-0.5 sensitive-money">
-                      {formatMoney(preview.summary.totalExpenseIrr, currencyUnit)}
-                    </div>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <label className="flex items-center gap-2">
+                      <span className="font-semibold">سال مالی مقصد:</span>
+                      <input
+                        type="text"
+                        value={nextFiscalYear}
+                        onChange={(e) => setNextFiscalYear(e.target.value)}
+                        className="w-28 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => onCloseFiscalYear(targetYear)}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer"
+                    >
+                      صدور سند بستن موقت، اختتامیه و افتتاحیه سال جدید
+                    </button>
                   </div>
-                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                    <div className="text-[11px] text-light-on-surface-variant">سود/زیان انتقالی به ۵۰۱۰۲</div>
-                    <div className="font-bold text-indigo-700 dark:text-indigo-300 mt-0.5 sensitive-money">
-                      {formatMoney(preview.summary.netIncomeIrr, currencyUnit)}
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                    <div className="text-[11px] text-light-on-surface-variant">تعداد آرتیکل بستن و افتتاحیه</div>
-                    <div className="font-bold mt-0.5">
-                      {toPersianDigits(preview.summary.tempAccountsClosed)} موقت · {toPersianDigits(preview.summary.permanentAccountsCarried)} دائمی
-                    </div>
-                  </div>
-                </div>
+                </>
               );
             })()}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <label className="flex items-center gap-2">
-                <span className="font-semibold">سال مالی مقصد:</span>
-                <input
-                  type="text"
-                  value={nextFiscalYear}
-                  onChange={(e) => setNextFiscalYear(e.target.value)}
-                  className="w-28 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => onCloseFiscalYear(nextFiscalYear.trim() || '۱۴۰۵')}
-                className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer"
-              >
-                صدور سند بستن موقت، اختتامیه و افتتاحیه سال جدید
-              </button>
-            </div>
           </div>
         )}
       </section>
@@ -585,7 +632,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
   if (mode === 'warehouse-crm') {
     return (
-      <section className="flex flex-col gap-4" aria-label="تولید، لات رنگ، حواله‌ها و اقساط">
+      <section className="flex flex-col gap-3" aria-label="تولید، لات رنگ، حواله‌ها و اقساط">
         <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-title text-[16px] font-bold">
@@ -620,7 +667,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         </div>
 
         {whTab === 'lots' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">لات‌های رنگرزی و شیدهای فعال</div>
               {dyeLots.map((dl) => (
@@ -723,7 +770,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         )}
 
         {whTab === 'slips' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">حواله‌های خروج و برگه‌های امانی انبار</div>
               {warehouseSlips.map((sl) => (
@@ -774,7 +821,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 const weightVal = Math.max(1, Number(slipWeight) || 100);
                 onAddWarehouseSlip({
                   id: `slp-${Date.now()}`,
-                  slipNumber: `SLP-1404-${301 + warehouseSlips.length}`,
+                  slipNumber: `SLP-${activeFiscalYearCode}-${301 + warehouseSlips.length}`,
                   date: getTodayShamsi(),
                   slipType,
                   partyName: slipParty.trim(),
@@ -824,7 +871,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         )}
 
         {whTab === 'bom' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">فرمول‌های ساخت و نرخ ضایعات تولید (BOM)</div>
               {bomFormulas.map((bm) => {
@@ -946,7 +993,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         )}
 
         {whTab === 'installments' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">دفترچه فروش اقساطی مشتریان</div>
               {installments.map((ins) => (
@@ -991,7 +1038,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 const count = Math.max(1, Number(instMonths) || 6);
                 onAddInstallmentPlan({
                   id: `inst-${Date.now()}`,
-                  contractNumber: `INS-1404-${String(Date.now()).slice(-3)}`,
+                  contractNumber: `INS-${activeFiscalYearCode}-${String(Date.now()).slice(-3)}`,
                   customerName: instCustomer.trim(),
                   totalAmountIrr: total,
                   downPaymentIrr: down,
@@ -1033,26 +1080,26 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         {/* Printable Warehouse Slip Modal */}
         {printSlip && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
             role="dialog"
             aria-modal="true"
             onClick={() => setPrintSlip(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px]"
+              className="w-full max-w-xl rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px] print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:p-2 print:rounded-none"
             >
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
                 <div>
                   <h2 className="font-bold text-[16px]">{company.companyName}</h2>
                   <p className="text-[11px] text-slate-600">فرم رسمی {printSlip.slipType}</p>
                 </div>
-                <div className="text-end font-mono text-[11px]">
-                  <div>شماره حواله: <strong>{printSlip.slipNumber}</strong></div>
-                  <div>تاریخ: {printSlip.date}</div>
+                <div className="text-end tabular-nums text-[11px] space-y-0.5">
+                  <div>شماره حواله: <strong className="font-mono">{printSlip.slipNumber}</strong></div>
+                  <div>تاریخ: {toPersianDigits(printSlip.date)}</div>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 break-inside-avoid">
                 <div>تحویل‌گیرنده / طرف‌حساب: <strong>{printSlip.partyName}</strong></div>
                 <div>انبار مبدا: <strong>{printSlip.warehouse}</strong></div>
                 <div>راننده / حامل: <strong>{printSlip.driverName}</strong></div>
@@ -1061,7 +1108,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   <div className="col-span-2">کد کالای متصل (FIFO): <strong className="font-mono">{printSlip.linkedSku}</strong></div>
                 )}
               </div>
-              <div className="grid grid-cols-3 gap-4 pt-8 text-center text-[11px] font-semibold">
+              <div className="grid grid-cols-3 gap-4 pt-8 text-center text-[11px] font-semibold break-inside-avoid print:break-inside-avoid">
                 <div className="border-t border-slate-400 pt-2">امضای انباردار</div>
                 <div className="border-t border-slate-400 pt-2">امضای راننده / حامل</div>
                 <div className="border-t border-slate-400 pt-2">امضای تحویل‌گیرنده</div>
@@ -1080,26 +1127,26 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         {/* Printable Installment Contract Modal */}
         {printInstallment && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
             role="dialog"
             aria-modal="true"
             onClick={() => setPrintInstallment(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px]"
+              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px] print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:p-2 print:rounded-none"
             >
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
                 <div>
                   <h2 className="font-bold text-[16px]">قرارداد رسمی فروش اقساطی</h2>
                   <p className="text-[11px] text-slate-600">فروشنده: {company.companyName}</p>
                 </div>
-                <div className="text-end font-mono text-[11px]">
-                  <div>شماره قرارداد: <strong>{printInstallment.contractNumber}</strong></div>
-                  <div>تاریخ سررسید بعدی: {printInstallment.nextDueDate}</div>
+                <div className="text-end tabular-nums text-[11px] space-y-0.5">
+                  <div>شماره قرارداد: <strong className="font-mono">{printInstallment.contractNumber}</strong></div>
+                  <div>تاریخ سررسید بعدی: {toPersianDigits(printInstallment.nextDueDate)}</div>
                 </div>
               </div>
-              <div className="space-y-1.5 leading-relaxed">
+              <div className="space-y-1.5 leading-relaxed break-inside-avoid">
                 <p>
                   خریدار محترم <strong>{printInstallment.customerName}</strong> متعهد به پرداخت مبلغ کل{' '}
                   <strong className="tabular-nums">{formatMoney(printInstallment.totalAmountIrr, currencyUnit)}</strong>{' '}
@@ -1132,7 +1179,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   {Array.from({ length: printInstallment.installmentsCount }).map((_, idx) => {
                     const paid = idx < printInstallment.paidCount;
                     return (
-                      <tr key={idx}>
+                      <tr key={idx} className="break-inside-avoid">
                         <td className="p-1.5 border border-slate-300">قسط {toPersianDigits(idx + 1)}</td>
                         <td className="p-1.5 border border-slate-300 tabular-nums">{formatMoney(printInstallment.monthlyAmountIrr, currencyUnit)}</td>
                         <td className="p-1.5 border border-slate-300 text-center font-semibold">
@@ -1143,7 +1190,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   })}
                 </tbody>
               </table>
-              <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] font-semibold">
+              <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] font-semibold break-inside-avoid print:break-inside-avoid">
                 <div className="border-t border-slate-400 pt-2">مهر و امضای فروشنده ({company.companyName})</div>
                 <div className="border-t border-slate-400 pt-2">امضای خریدار ({printInstallment.customerName})</div>
               </div>
@@ -1164,7 +1211,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   // STUDIO MODE: Brand Identity & Print Designer Studio
   const accentHex = ACCENT_HEX_MAP[invoiceSettings.accentColor];
   return (
-    <section className="flex flex-col gap-4" aria-label="استودیو برند و هویت چاپ">
+    <section className="flex flex-col gap-3" aria-label="استودیو برند و هویت چاپ">
       <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-title text-[16px] font-bold">
@@ -1184,7 +1231,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-[12px]">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-[12px]">
         <div className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-3">
           <div className="font-title text-[14px] font-bold">تنظیمات هویت بصری برگه</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1280,7 +1327,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         </div>
 
         {/* Live Studio Preview Sheet */}
-        <div className="glass-bento p-4 sm:p-5 rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-lg space-y-3 min-w-0">
+        <div className="glass-bento p-4 rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-lg space-y-3 min-w-0">
           <div
             className="p-3 rounded-xl text-white flex flex-wrap items-center justify-between gap-2"
             style={{ backgroundColor: accentHex }}

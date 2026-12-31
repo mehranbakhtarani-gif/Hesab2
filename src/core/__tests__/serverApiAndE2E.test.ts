@@ -58,7 +58,7 @@ test('server API endpoints validate health, AI guards, SMS config, and full mesh
       assert.equal(health.service, 'billion-hesab-erp-server');
       assert.equal(health.geminiConfigured, false);
 
-      // 2. /api/ai/copilot & /api/ai/vision-scan require Firebase auth (401 without token)
+      // 2. /api/ai/copilot & /api/ai/vision-scan reject missing auth (401) but accept valid local session tokens without Google login
       const copilotNoAuth = await fetch(`${baseUrl}/api/ai/copilot`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -72,6 +72,56 @@ test('server API endpoints validate health, AI guards, SMS config, and full mesh
         body: JSON.stringify({ imageBase64: 'AAAA' }),
       });
       assert.equal(visionNoAuth.status, 401);
+
+      const badLocalSess = await fetch(`${baseUrl}/api/auth/local-session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: 'unknown-device' }),
+      });
+      assert.equal(badLocalSess.status, 400);
+
+      const okLocalSess = await fetch(`${baseUrl}/api/auth/local-session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: 'mehran-mobile' }),
+      });
+      assert.equal(okLocalSess.status, 200);
+      const localSessJson = (await okLocalSess.json()) as {
+        ok: boolean;
+        token: string;
+        deviceId: string;
+      };
+      assert.equal(localSessJson.ok, true);
+      assert.ok(localSessJson.token.startsWith('bh-local.'));
+
+      // Local session authenticates AI routes (reaches key check -> 503 MISSING_API_KEY, not 401)
+      const copilotLocalAuth = await fetch(`${baseUrl}/api/ai/copilot`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localSessJson.token}`,
+        },
+        body: JSON.stringify({ prompt: 'تراز چطور است؟' }),
+      });
+      assert.equal(copilotLocalAuth.status, 503);
+      const copilotLocalBody = (await copilotLocalAuth.json()) as { code?: string };
+      assert.equal(copilotLocalBody.code, 'MISSING_API_KEY');
+
+      const visionLocalAuth = await fetch(`${baseUrl}/api/ai/vision-scan`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localSessJson.token}`,
+        },
+        body: JSON.stringify({ imageBase64: 'AAAA' }),
+      });
+      assert.equal(visionLocalAuth.status, 503);
+
+      // Cloud multi-user routes must still reject local tokens and require Firebase auth
+      const cloudWithLocal = await fetch(`${baseUrl}/api/cloud/me`, {
+        headers: { Authorization: `Bearer ${localSessJson.token}` },
+      });
+      assert.equal(cloudWithLocal.status, 401);
 
       // 3. /api/sms/status & /api/sms/send guards
       const smsStatusRes = await fetch(`${baseUrl}/api/sms/status`);
@@ -421,6 +471,19 @@ test('published PWA dist assets, manifest credentials, SW precache uniqueness, a
     new Set(precacheUrls).size,
     precacheUrls.length,
     'dist/sw.js must not contain duplicate precache URLs'
+  );
+  // Offline accounting exports (PDF + Excel) and local fonts must be precached; external CDNs must not exist
+  assert.ok(precacheUrls.some((u) => u.includes('vendor-pdf-')), 'vendor-pdf must be precached for offline PDF');
+  assert.ok(precacheUrls.some((u) => u.includes('vendor-xlsx-')), 'vendor-xlsx must be precached for offline Excel');
+  assert.ok(precacheUrls.some((u) => u.includes('fonts/vazirmatn-arabic-400')), 'local Vazirmatn font must be precached');
+  assert.equal(distHtml.includes('fonts.googleapis.com'), false, 'dist/index.html must not depend on Google Fonts');
+  assert.equal(distHtml.includes('cdn.tailwindcss.com'), false, 'dist/index.html must not depend on Tailwind CDN');
+
+  const aistudioEntries = await fs.readdir(path.join(rootDir, 'dist/assets/aistudio'));
+  assert.equal(
+    aistudioEntries.some((name) => name.endsWith('.html')),
+    false,
+    'dist/assets/aistudio must not contain prototype HTML files with external CDN links'
   );
 
   const mainTsx = await fs.readFile(path.join(rootDir, 'src/main.tsx'), 'utf8');

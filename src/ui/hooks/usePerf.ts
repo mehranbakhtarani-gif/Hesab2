@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Debounces rapidly changing values (e.g. search/filter queries)
@@ -29,7 +29,9 @@ export interface WindowedRowsResult<T> {
 /**
  * Lightweight zero-dependency row windowing hook for smooth 60fps scrolling
  * on tables with thousands of accounting records (invoices, journals, parties, kardex).
- * Automatically bypasses virtualization when row count is below `threshold`.
+ * Throttles scroll updates via rAF and only triggers a React render when the
+ * quantized startIndex actually changes. Automatically bypasses virtualization
+ * when row count is below `threshold`.
  */
 export function useWindowedRows<T>(
   rows: readonly T[],
@@ -45,9 +47,56 @@ export function useWindowedRows<T>(
   const overscan = options?.overscan ?? 8;
   const threshold = options?.threshold ?? 100;
 
-  const [scrollTop, setScrollTop] = useState(0);
+  const [startIndexState, setStartIndexState] = useState(0);
+  const rafRef = useRef<number | null>(null);
+  const latestScrollTopRef = useRef(0);
   const totalCount = rows.length;
   const isVirtualized = totalCount > threshold;
+
+  const computeStartIndex = useCallback(
+    (scrollTop: number) => {
+      if (totalCount <= threshold) return 0;
+      const rawStart = Math.floor(scrollTop / rowHeight) - overscan;
+      return Math.max(0, Math.min(rawStart, Math.max(0, totalCount - 1)));
+    },
+    [totalCount, threshold, rowHeight, overscan]
+  );
+
+  useEffect(() => {
+    if (!isVirtualized) {
+      setStartIndexState((prev) => (prev === 0 ? prev : 0));
+      return;
+    }
+    const maxStart = Math.max(0, totalCount - 1);
+    setStartIndexState((prev) => (prev > maxStart ? maxStart : prev));
+  }, [isVirtualized, totalCount]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const onScroll = useCallback(
+    (nextScrollTop: number) => {
+      latestScrollTopRef.current = nextScrollTop;
+      if (!isVirtualized) return;
+      if (typeof window === 'undefined') {
+        const nextIdx = computeStartIndex(nextScrollTop);
+        setStartIndexState((prev) => (prev === nextIdx ? prev : nextIdx));
+        return;
+      }
+      if (rafRef.current !== null) return;
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        const nextIdx = computeStartIndex(latestScrollTopRef.current);
+        setStartIndexState((prev) => (prev === nextIdx ? prev : nextIdx));
+      });
+    },
+    [isVirtualized, computeStartIndex]
+  );
 
   const slice = useMemo(() => {
     if (!isVirtualized) {
@@ -60,8 +109,7 @@ export function useWindowedRows<T>(
       };
     }
     const visibleCount = Math.ceil(viewportHeight / rowHeight);
-    const rawStart = Math.floor(scrollTop / rowHeight) - overscan;
-    const startIndex = Math.max(0, Math.min(rawStart, Math.max(0, totalCount - 1)));
+    const startIndex = Math.max(0, Math.min(startIndexState, Math.max(0, totalCount - 1)));
     const endIndex = Math.min(totalCount, startIndex + visibleCount + overscan * 2);
     return {
       visibleRows: rows.slice(startIndex, endIndex),
@@ -70,12 +118,12 @@ export function useWindowedRows<T>(
       startIndex,
       endIndex,
     };
-  }, [rows, isVirtualized, totalCount, scrollTop, rowHeight, viewportHeight, overscan]);
+  }, [rows, isVirtualized, totalCount, startIndexState, rowHeight, viewportHeight, overscan]);
 
   return {
     isVirtualized,
     ...slice,
-    onScroll: setScrollTop,
+    onScroll,
     totalCount,
   };
 }

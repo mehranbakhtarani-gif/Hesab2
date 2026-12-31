@@ -193,10 +193,10 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   idleLockMinutes: 0,
   sessionPin: '',
   themeMode: 'light',
-  uiAccentPreset: 'billion-crimson',
+  uiAccentPreset: 'aura-luminous',
   customThemeColors: {
-    primaryHex: '#B50C08',
-    accentHex: '#0369A1',
+    primaryHex: '#3525CD',
+    accentHex: '#4CB8DA',
     warningHex: '#EA580C',
     dangerHex: '#BA1A1A',
   },
@@ -778,29 +778,40 @@ export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [
  * ============================================================================ */
 
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const EN_NUMBER_FORMAT = new Intl.NumberFormat('en-US');
 
 export function toPersianDigits(input: string | number): string {
-  return String(input).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
+  const s = String(input);
+  let out = '';
+  let changed = false;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      out += PERSIAN_DIGITS[code - 48];
+      changed = true;
+    } else {
+      out += s[i];
+    }
+  }
+  return changed ? out : s;
 }
 
 export function normalizeDigitsToAscii(input: string): string {
   let out = '';
+  let changed = false;
   for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    const pIdx = PERSIAN_DIGITS.indexOf(ch);
-    if (pIdx !== -1) {
-      out += String(pIdx);
-      continue;
+    const code = input.charCodeAt(i);
+    if (code >= 0x06f0 && code <= 0x06f9) {
+      out += String(code - 0x06f0);
+      changed = true;
+    } else if (code >= 0x0660 && code <= 0x0669) {
+      out += String(code - 0x0660);
+      changed = true;
+    } else {
+      out += input[i];
     }
-    const aIdx = ARABIC_DIGITS.indexOf(ch);
-    if (aIdx !== -1) {
-      out += String(aIdx);
-      continue;
-    }
-    out += ch;
   }
-  return out;
+  return changed ? out : input;
 }
 
 export function normalizeFuzzyText(input: string): string {
@@ -836,7 +847,7 @@ export function formatMoney(
   const safe = Number.isFinite(amountIrr) ? amountIrr : 0;
   const val = unit === 'IRT' ? Math.round(safe / 10) : Math.round(safe);
   const sign = val < 0 ? '-' : '';
-  const absFormatted = toPersianDigits(Math.abs(val).toLocaleString('en-US'));
+  const absFormatted = toPersianDigits(EN_NUMBER_FORMAT.format(Math.abs(val)));
   const unitSuffix = showUnit ? (unit === 'IRT' ? ' تومان' : ' ریال') : '';
   return `${sign}${absFormatted}${unitSuffix}`;
 }

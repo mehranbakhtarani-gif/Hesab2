@@ -8,8 +8,14 @@ import {
   useIcePointerProps,
   useMotionAllowed,
 } from './MotionPrimitives';
-import { authFetch } from '../../lib/firebase';
-import { computeLiveTrialBalance } from '../../core/domain/accountingCore';
+import { aiFetch } from '../../lib/firebase';
+import { useSmartViewportLayout } from '../../hooks/useSmartViewportLayout';
+import Avatar from '@/components/ui/components-primitives-avatar';
+import {
+  computeLiveTrialBalance,
+  getFiscalYearEndDate,
+  normalizeFiscalYearCode,
+} from '../../core/domain/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
@@ -24,6 +30,19 @@ import {
   runLocalCopilotQuery,
   type VoiceParsedDraft,
 } from '../../core/services/enterpriseEngines';
+import {
+  answerBusinessSearchQuery,
+  type ParsedChatVoucherAction,
+} from '../../core/services/aiBusinessInsights';
+import {
+  buildPageContextAnalysis,
+  diagnoseMetricRootCause,
+  loadAiBusinessRules,
+  parseBatchVoucherCommands,
+  translateStatementsToPlainPersian,
+  type BatchVoucherLineItem,
+  type RootCauseDiagnosis,
+} from '../../core/services/aiAdvancedCopilot';
 import {
   AI_BEHAVIOR_CHANGED_EVENT,
   getAdaptiveStarterPrompts,
@@ -40,16 +59,27 @@ import {
   saveUiLayoutPrefs,
   UI_LAYOUT_CHANGED_EVENT,
 } from '../../core/storage/uiLayoutPrefs';
+import {
+  buildOmniscientErpContext,
+  computeProactiveErpNudges,
+  tryAnswerOmniscientLocalQuery,
+  type OmniscientErpInput,
+} from '../../core/services/aiOmniscientBridge';
 import type {
+  AccountNode,
   ChequeItem,
+  CompanySettings,
   CurrencyRate,
   CurrencyUnit,
+  EmployeeRecord,
+  FixedAsset,
   InventoryItem,
   InvoiceRecord,
   JournalEntry,
   LocalAiModelConfig,
   NavTab,
   PartyRecord,
+  UserRole,
   VoiceAssistantLaunchRequest,
   VoiceLaunchPageContext,
 } from '../../core/domain/types';
@@ -63,11 +93,17 @@ import type {
   DictationPayMode,
   SecondaryAiTab,
   VisionExtracted,
+  VisionScanMode,
 } from './AiAssistantTools';
 
-const AiAssistantTools = lazy(() =>
-  import('./AiAssistantTools').then((m) => ({ default: m.AiAssistantTools }))
-);
+const loadAiAssistantTools = () =>
+  import('./AiAssistantTools').then((m) => ({ default: m.AiAssistantTools }));
+
+export const preloadAiAssistantTools = () => {
+  void loadAiAssistantTools().catch(() => {});
+};
+
+const AiAssistantTools = lazy(loadAiAssistantTools);
 
 interface AiAssistantModalProps {
   open: boolean;
@@ -80,6 +116,11 @@ interface AiAssistantModalProps {
   parties: PartyRecord[];
   currencies: CurrencyRate[];
   currencyUnit: CurrencyUnit;
+  employees?: EmployeeRecord[];
+  assets?: FixedAsset[];
+  accounts?: AccountNode[];
+  company?: CompanySettings;
+  currentRole?: UserRole;
   models: LocalAiModelConfig[];
   selectedModelId: string;
   ensembleEnabled: boolean;
@@ -95,8 +136,11 @@ interface AiAssistantModalProps {
   onFinalizeAllDrafts: () => number;
   onCreateInvoiceFromAi: (inv: InvoiceRecord) => void;
   onCreateJournalFromAi: (entry: JournalEntry) => void;
+  onAddChequeFromAi?: (cheque: ChequeItem) => void;
+  onAddPartyFromAi?: (party: PartyRecord) => void;
   onExecuteAiCommand?: (commands: AiAppCommand[]) => string[] | Promise<string[]>;
   onNotify: (msg: string) => void;
+  fiscalYear?: string;
 }
 
 type AiTab = 'chat' | SecondaryAiTab;
@@ -108,6 +152,11 @@ interface ChatMessage {
   text: string;
   imagePreviewUrl?: string;
   extractedInvoice?: VisionExtracted;
+  pendingVoucher?: ParsedChatVoucherAction;
+  pendingVoucherCommitted?: boolean;
+  batchVouchers?: BatchVoucherLineItem[];
+  batchVouchersCommitted?: boolean;
+  rootCause?: RootCauseDiagnosis;
   engineLabel?: string;
   appliedLabels?: string[];
   actions?: {
@@ -129,12 +178,12 @@ const WELCOME_MESSAGE: ChatMessage = {
 };
 
 const STARTER_PROMPTS = [
-  'استودیوی شخصی‌سازی را باز کن',
-  'کارت تقویم را بیاور بالای داشبورد',
-  'تم شیشه‌ای اورا فعال کن',
-  'منوی کناری را فعال کن و انیمیشن‌ها را ملایم کن',
-  'چک‌آپ جامع ۱۶ بخش بیلیون حساب',
-  'خلاصه فروش، سود و نقدینگی',
+  'گزارش جامع کل برنامه و همه ماژول‌ها',
+  'پیش‌بینی فروش، اتمام موجودی و نقدینگی BI',
+  'وضعیت سرنخ‌ها و فرصت‌های CRM',
+  'وضعیت خرید، سفارش‌ها و تطبیق سه‌جانبه',
+  'وضعیت تیکت‌ها و خدمات پس از فروش',
+  'مشتریان پرریسک و وضعیت اعتبارسنجی',
 ];
 
 const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
@@ -153,27 +202,30 @@ const CONTEXT_STARTER_PROMPTS: Record<VoiceLaunchPageContext, string[]> = {
   ],
   reports: [
     'خلاصه فروش، سود و نقدینگی',
-    'جمع سود و زیان و تراز آزمایشی الان چقدر است؟',
+    'ترازنامه و سود و زیان را به زبان ساده فارسی در ۵ جمله توضیح بده',
     'چک‌های نزدیک سررسید را لیست کن',
+    'چرا نقدینگی یا سود کم شده؟',
+  ],
+  ledger: [
+    'تحلیل صفحه دفتر روزنامه: اسناد نامتوازن و پیش‌نویس‌ها را بررسی کن',
+    'چرا هزینه‌ها بالا رفته؟',
+    'خرید کاغذ ۵۰۰ هزار تومان و پرداخت پیک ۲۰۰ هزار تومان',
+    'اسناد پیش‌نویس آماده قطعی‌سازی را نشان بده',
+  ],
+  parties: [
+    'تحلیل صفحه طرف‌حساب‌ها: مشتری‌های پرریسک و بدهکاران اصلی را معرفی کن',
+    'بزرگ‌ترین بدهکاران فعلی چه کسانی هستند؟',
+    'چرا نقدینگی درگیر شده؟',
+    'متن یادآوری محترمانه برای بدهکاران آماده کن',
+  ],
+  assets: [
+    'تحلیل صفحه چک‌ها و دارایی‌ها: چک‌های نزدیک سررسید را بررسی کن',
+    'چک‌های برگشتی و پرریسک را نشان بده',
+    'چرا فشار نقدینگی در چک‌ها ایجاد شده؟',
     'وضعیت نقدینگی صندوق و بانک را بگو',
   ],
 };
 
-const GeminiSparkleMark: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
-  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-    <defs>
-      <linearGradient id="bh-gemini-grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#4F46E5" />
-        <stop offset="52%" stopColor="#0EA5E9" />
-        <stop offset="100%" stopColor="#14B8A6" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M12 2C12.7 7.1 16.9 11.3 22 12C16.9 12.7 12.7 16.9 12 22C11.3 16.9 7.1 12.7 2 12C7.1 11.3 11.3 7.1 12 2Z"
-      fill="url(#bh-gemini-grad)"
-    />
-  </svg>
-);
 
 export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   open,
@@ -186,6 +238,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   parties,
   currencies,
   currencyUnit,
+  employees,
+  assets,
+  accounts,
+  company,
+  currentRole,
   models,
   selectedModelId,
   ensembleEnabled,
@@ -201,9 +258,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   onFinalizeAllDrafts,
   onCreateInvoiceFromAi,
   onCreateJournalFromAi,
+  onAddChequeFromAi,
+  onAddPartyFromAi,
   onExecuteAiCommand,
   onNotify,
+  fiscalYear = '1404',
 }) => {
+  const defaultDueDate = getFiscalYearEndDate(normalizeFiscalYearCode(fiscalYear));
   const [activeTab, setActiveTab] = useState<AiTab>('chat');
   const chatIceProps = useIcePointerProps();
   const [engine, setEngine] = useState<AiEngine>('local_slm');
@@ -244,6 +305,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   // Vision OCR state
+  const [visionScanMode, setVisionScanMode] = useState<VisionScanMode>('invoice');
   const [visionImageUrl, setVisionImageUrl] = useState('');
   const [visionMime, setVisionMime] = useState('image/jpeg');
   const [visionNote, setVisionNote] = useState('');
@@ -255,14 +317,47 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [fxShockPct, setFxShockPct] = useState(12);
   const [salesDeltaPct, setSalesDeltaPct] = useState(15);
   const [arDelayDays, setArDelayDays] = useState(10);
+  const [geminiServerState, setGeminiServerState] = useState<
+    'unknown' | 'ready' | 'missing_key' | 'offline'
+  >('unknown');
   const motionAllowed = useMotionAllowed();
+  const smartLayout = useSmartViewportLayout();
 
-  const parsedVoiceDraft: VoiceParsedDraft | null = useMemo(
-    () => parseVoiceAccountingCommand(voiceText, parties, inventory),
-    [voiceText, parties, inventory]
-  );
+  const [alertsReady, setAlertsReady] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setAlertsReady(false);
+      return;
+    }
+    preloadAiAssistantTools();
+    if (typeof window === 'undefined') {
+      setAlertsReady(true);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      setAlertsReady(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open]);
+
+  const parsedVoiceDraft: VoiceParsedDraft | null = useMemo(() => {
+    if (!open || activeTab !== 'voice' || !voiceText.trim()) return null;
+    return parseVoiceAccountingCommand(voiceText, parties, inventory);
+  }, [open, activeTab, voiceText, parties, inventory]);
 
   const simulatorResult = useMemo(() => {
+    if (!open || activeTab !== 'simulator') {
+      return {
+        baseCash: 0,
+        projectedCash: 0,
+        salesEffect: 0,
+        fxEffect: 0,
+        delayPenalty: 0,
+        riskLevel: '',
+        riskTone: 'safe',
+      };
+    }
     const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
     const baseCash =
       (liveTrial.find((r) => r.code === '10101')?.closingDebit ?? 0) +
@@ -300,17 +395,16 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       riskLevel,
       riskTone,
     };
-  }, [journals, invoices, fxShockPct, salesDeltaPct, arDelayDays]);
+  }, [open, activeTab, journals, invoices, fxShockPct, salesDeltaPct, arDelayDays]);
 
   const activeModels = models.filter((m) => m.enabled);
   const selectedModel = models.find((m) => m.id === selectedModelId) ?? activeModels[0] ?? models[0];
-  const proactiveAlerts = useMemo(
-    () =>
-      runEnterpriseAuditChecks({ journals, invoices, inventory, cheques, parties }).filter(
-        (c) => c.status !== 'pass'
-      ),
-    [journals, invoices, inventory, cheques, parties]
-  );
+  const proactiveAlerts = useMemo(() => {
+    if (!open || (!alertsReady && activeTab !== 'alerts')) return [];
+    return runEnterpriseAuditChecks({ journals, invoices, inventory, cheques, parties }).filter(
+      (c) => c.status !== 'pass'
+    );
+  }, [open, alertsReady, activeTab, journals, invoices, inventory, cheques, parties]);
 
   // Sync browser permission indicators silently when available
   useEffect(() => {
@@ -333,6 +427,41 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       active = false;
     };
   }, [open]);
+
+  // Check Gemini availability lazily only when user switches to online Gemini or Vision OCR
+  useEffect(() => {
+    if (!open || (engine !== 'online_gemini' && activeTab !== 'vision')) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setGeminiServerState('offline');
+      return;
+    }
+    let active = true;
+    const probeHealth = async () => {
+      try {
+        const resp = await fetch('/api/health', { cache: 'no-store' });
+        if (!active) return;
+        if (!resp.ok) {
+          setGeminiServerState('offline');
+          return;
+        }
+        const data = (await resp.json()) as { geminiConfigured?: boolean };
+        if (!active) return;
+        setGeminiServerState(data.geminiConfigured ? 'ready' : 'missing_key');
+      } catch {
+        if (active) setGeminiServerState('offline');
+      }
+    };
+    void probeHealth();
+    const onOffline = () => setGeminiServerState('offline');
+    const onOnline = () => void probeHealth();
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      active = false;
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [open, engine, activeTab]);
 
   const [behaviorProfile, setBehaviorProfile] = useState<AiBehaviorProfile>(() =>
     getBehaviorProfile()
@@ -436,6 +565,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     handledLaunchNonceRef.current = launchContext.nonce;
     setIsMinimized(false);
     setActiveTab(launchContext.tab);
+    if (launchContext.initialPrompt && launchContext.autoSend) {
+      const promptToSend = launchContext.initialPrompt;
+      const timer = window.setTimeout(() => {
+        void handleSendChat(promptToSend);
+      }, 140);
+      return () => window.clearTimeout(timer);
+    }
     if (launchContext.autoListen) {
       const timer = window.setTimeout(() => {
         if (launchContext.tab === 'voice') {
@@ -503,31 +639,37 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     chatInputRef.current?.focus();
   };
 
-  const buildFinancialContext = () => {
-    const usdRate = currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000;
-    const draftCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
-    const lowStock = inventory
-      .filter((i) => i.qtyOnHand <= i.reorderPoint)
-      .map((i) => ({ sku: i.sku, name: i.name, qty: i.qtyOnHand, reorderPoint: i.reorderPoint }));
-    const openReceivables = invoices
-      .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
-      .reduce((s, i) => s + i.creditAmount, 0);
-    const urgentCheques = cheques
-      .filter((c) => c.status === 'سررسید نزدیک')
-      .map((c) => ({ number: c.chequeNumber, party: c.party, amountIrr: c.amount, due: c.dueDate }));
-    return {
-      todayShamsi: getTodayShamsi(),
-      currencyDisplayUnit: currencyUnit,
-      usdToIrr: usdRate,
-      journalCount: journals.length,
-      draftJournals: draftCount,
-      invoiceCount: invoices.length,
-      openReceivablesIrr: openReceivables,
-      lowStockItems: lowStock,
-      urgentCheques,
-      partyCount: parties.length,
-    };
-  };
+  const [erpPulseTick, setErpPulseTick] = useState(0);
+  useEffect(() => {
+    const onModulesChanged = () => setErpPulseTick((t) => t + 1);
+    window.addEventListener('bh-erp-modules-changed', onModulesChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onModulesChanged);
+  }, []);
+
+  const omniscientInput: OmniscientErpInput = useMemo(
+    () => ({
+      journals,
+      invoices,
+      inventory,
+      cheques,
+      parties,
+      currencies,
+      currencyUnit,
+      employees,
+      assets,
+      accounts,
+      company,
+      currentRole,
+    }),
+    [journals, invoices, inventory, cheques, parties, currencies, currencyUnit, employees, assets, accounts, company, currentRole, erpPulseTick]
+  );
+
+  const proactiveNudges = useMemo(
+    () => computeProactiveErpNudges(omniscientInput),
+    [omniscientInput]
+  );
+
+  const buildFinancialContext = () => buildOmniscientErpContext(omniscientInput);
 
   const commitVisionInvoiceRecord = (extracted: VisionExtracted) => {
     const total = Math.max(1000, Number(extracted.totalAmountIrr) || 0);
@@ -539,7 +681,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       partyName: extracted.partyName || 'تامین‌کننده (اسکن OCR)',
       warehouse: 'انبار مرکزی FIFO',
       date: extracted.dateShamsi || getTodayShamsi(),
-      dueDate: '۱۴۰۴/۱۰/۳۰',
+      dueDate: defaultDueDate,
       subtotal: total,
       discountAmount: 0,
       vatAmount: 0,
@@ -567,6 +709,126 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     });
     onNavigateTab('invoices');
     if (window.innerWidth < 768) onClose();
+  };
+
+  const commitVisionExtractedByMode = (extracted: VisionExtracted) => {
+    if (visionScanMode === 'cheque') {
+      if (!onAddChequeFromAi) {
+        onNotify('قابلیت ثبت مستقیم چک از اسکنر فعال نیست.');
+        return;
+      }
+      const rawSayadi = String(extracted.sayadiId || '').replace(/[^0-9]/g, '');
+      const sayadiId = rawSayadi.length === 16 ? rawSayadi : undefined;
+      const amount = Math.max(0, Math.round(Number(extracted.totalAmountIrr) || 0));
+      if (amount <= 0) {
+        onNotify('لطفاً مبلغ چک (به ریال) را پیش از ثبت وارد کنید.');
+        return;
+      }
+      const dueDate = (extracted.dueDateShamsi || extracted.dateShamsi || defaultDueDate).trim();
+      onAddChequeFromAi({
+        id: `chk-ocr-${Date.now()}`,
+        chequeNumber: extracted.chequeNumber?.trim() || `CHK-${Math.floor(1000 + Math.random() * 8999)}`,
+        sayadiId,
+        party: extracted.partyName?.trim() || 'طرف‌حساب نامشخص',
+        bank: extracted.bankName?.trim() || 'نامشخص',
+        branchName: extracted.branchName?.trim() || undefined,
+        issueDate: getTodayShamsi(),
+        dueDate,
+        reason: extracted.productOrDescription || extracted.summary || 'ثبت از اسکنر چک صیادی',
+        amount,
+        type: extracted.chequeType === 'پرداختنی' ? 'پرداختنی' : 'دریافتنی',
+        status: 'نزد صندوق',
+      });
+      setVisionExtracted(null);
+      setVisionImageUrl('');
+      onNavigateTab('assets');
+      if (window.innerWidth < 768) onClose();
+      return;
+    }
+
+    if (visionScanMode === 'business_card') {
+      if (!onAddPartyFromAi) {
+        onNotify('قابلیت افزودن مستقیم طرف‌حساب فعال نیست.');
+        return;
+      }
+      const name = extracted.partyName?.trim();
+      if (!name) {
+        onNotify('لطفاً نام شخص یا شرکت را پیش از ثبت وارد کنید.');
+        return;
+      }
+      const nextCode = String(1000 + parties.length + 1);
+      onAddPartyFromAi({
+        id: `party-ocr-${Date.now()}`,
+        code: nextCode,
+        name,
+        partyType: 'both',
+        nationalId: extracted.nationalId?.trim() || '',
+        economicCode: extracted.economicCode?.trim() || '',
+        phone: extracted.contactPhone?.trim() || '',
+        email: extracted.contactEmail?.trim() || '',
+        city: extracted.city?.trim() || '',
+        address: extracted.address?.trim() || '',
+        creditLimit: 0,
+        priceTier: 'wholesale',
+        discountPct: 0,
+        openingBalance: 0,
+        status: 'فعال',
+      });
+      setVisionExtracted(null);
+      setVisionImageUrl('');
+      onNavigateTab('parties');
+      if (window.innerWidth < 768) onClose();
+      return;
+    }
+
+    if (visionScanMode === 'pos_receipt') {
+      const total = Math.round(Number(extracted.totalAmountIrr) || 0);
+      if (total <= 0) {
+        onNotify('لطفاً مبلغ رسید کارتخوان (به ریال) را پیش از ثبت وارد کنید.');
+        return;
+      }
+      const refText = extracted.trackingNumber ? ` — پیگیری ${extracted.trackingNumber}` : '';
+      const desc = `رسید کارتخوان ${extracted.partyName ? `(${extracted.partyName})` : ''}${refText}`;
+      const docNum = `POS-${Math.floor(1000 + Math.random() * 8999)}`;
+      onCreateJournalFromAi({
+        id: `j-pos-${Date.now()}`,
+        docNumber: docNum,
+        date: extracted.dateShamsi || getTodayShamsi(),
+        description: desc,
+        accountCode: '10201',
+        accountName: 'بانک ملت — جاری ۲۴۸۹',
+        partyName: extracted.partyName?.trim() || undefined,
+        voucherType: 'خزانه‌داری',
+        debit: total,
+        credit: total,
+        status: 'پیش‌نویس',
+        reference: extracted.trackingNumber || undefined,
+        lineItems: [
+          {
+            accountCode: '10201',
+            accountName: 'بانک ملت — جاری ۲۴۸۹',
+            description: desc,
+            debit: total,
+            credit: 0,
+          },
+          {
+            accountCode: '10301',
+            accountName: 'حساب‌های دریافتنی تجاری',
+            description: desc,
+            partyName: extracted.partyName?.trim() || undefined,
+            debit: 0,
+            credit: total,
+          },
+        ],
+      });
+      setVisionExtracted(null);
+      setVisionImageUrl('');
+      onNavigateTab('ledger');
+      if (window.innerWidth < 768) onClose();
+      return;
+    }
+
+    commitVisionInvoiceRecord(extracted);
   };
 
   const handleChatImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -664,7 +926,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     if (wantsStrictOcr) {
       setLoadingChat(true);
       try {
-        const resp = await authFetch('/api/ai/vision-scan', {
+        const resp = await aiFetch('/api/ai/vision-scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -673,7 +935,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             note: rawText,
           }),
         });
-        const data = (await resp.json()) as {
+        const data = (await resp.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
           extracted?: VisionExtracted;
@@ -697,8 +959,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             actions: [{ type: 'open_vision_scanner', label: 'مشاهده و ویرایش در اسکنر' }],
           },
         ]);
-      } catch {
-        setChatError('عدم دسترسی به سرویس آنلاین اسکن تصویر؛ در حالت آفلاین می‌توانید از ثبت سریع استفاده کنید.');
+      } catch (err) {
+        const errMsg = err instanceof Error && err.message ? err.message : '';
+        setChatError(
+          errMsg || 'عدم دسترسی به سرویس آنلاین اسکن تصویر؛ در حالت آفلاین می‌توانید از ثبت سریع استفاده کنید.'
+        );
       } finally {
         setLoadingChat(false);
       }
@@ -706,6 +971,157 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     }
 
     if (engine === 'local_slm') {
+      // 1) Multi-entry batch voucher parser (>= 2 entries in one prompt)
+      const batchVouchers = parseBatchVoucherCommands({
+        text: q,
+        journals,
+        rules: loadAiBusinessRules(),
+      });
+      if (batchVouchers.length >= 2) {
+        const total = batchVouchers.reduce((s, b) => s + b.amountIrr, 0);
+        const reply = `${toPersianDigits(batchVouchers.length)} ردیف سند مالی با جمع کل ${formatMoney(total, currencyUnit)} شناسایی شد. پس از بررسی می‌توانید همه را با یک کلیک به‌عنوان پیش‌نویس ثبت کنید.`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: 'ثبت گروهی اسناد آفلاین',
+            text: reply,
+            batchVouchers,
+          },
+        ]);
+        if (voiceOutputEnabled) speakPersianReply(reply);
+        return;
+      }
+
+      // 2) Plain-Persian Balance Sheet & P&L 5-sentence translator
+      if (/(زبان ساده|۵ جمله|5 جمله|ترجمه ساده|خلاصه ترازنامه)/.test(q)) {
+        const plain = translateStatementsToPlainPersian({
+          journals,
+          invoices,
+          currencyUnit,
+        });
+        const reply = plain.sentences.join('\n');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: 'مترجم ساده صورت‌های مالی',
+            text: reply,
+            actions: [{ type: 'navigate', module: 'reports', label: 'مشاهده گزارش‌های کامل' }],
+          },
+        ]);
+        if (voiceOutputEnabled) speakPersianReply(reply);
+        return;
+      }
+
+      // 3) Root-cause "Why?" drilldown (چرا؟)
+      if (/(چرا|دلیل|ریشه|علت)/.test(q) && /(سود|زیان|نقد|موجودی|فروش|هزینه|کاهش|کم شد|افت|فشار)/.test(q)) {
+        const rootCause = diagnoseMetricRootCause({
+          query: q,
+          invoices,
+          journals,
+          cheques,
+          currencyUnit,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: 'ریشه‌یاب هوشمند آفلاین',
+            text: `${rootCause.headline}\n${rootCause.summary}`,
+            rootCause,
+          },
+        ]);
+        if (voiceOutputEnabled) speakPersianReply(rootCause.summary);
+        return;
+      }
+
+      // 4) Contextual "تحلیل این صفحه" analysis
+      if (q.includes('تحلیل صفحه')) {
+        const targetTab = (launchContext?.context ?? 'overview') as NavTab;
+        const pageInsight = buildPageContextAnalysis({
+          tab: targetTab,
+          invoices,
+          inventory,
+          journals,
+          cheques,
+          parties,
+          currencyUnit,
+        });
+        const reply = `${pageInsight.title}:\n${pageInsight.bullets.map((b) => `• ${b}`).join('\n')}`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: 'تحلیلگر هوشمند صفحه فعال',
+            text: reply,
+            actions: pageInsight.actionTab && pageInsight.actionLabel
+              ? [{ type: 'navigate', module: pageInsight.actionTab, label: pageInsight.actionLabel }]
+              : undefined,
+          },
+        ]);
+        if (voiceOutputEnabled) speakPersianReply(reply);
+        return;
+      }
+
+      // 5) Omniscient ERP cross-module queries & direct actions (CRM, Support, Procurement, Credit, Approvals, Portal, No-Code, BI, HR/Assets)
+      const omniRes = tryAnswerOmniscientLocalQuery(q, omniscientInput);
+      if (omniRes && omniRes.matched) {
+        let appliedLabels: string[] = [];
+        if (omniRes.commands && omniRes.commands.length > 0 && onExecuteAiCommand) {
+          appliedLabels = await onExecuteAiCommand(omniRes.commands);
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: omniRes.engineLabel,
+            text: omniRes.reply,
+            appliedLabels,
+            actions: omniRes.actions,
+          },
+        ]);
+        if (voiceOutputEnabled) speakPersianReply(omniRes.reply);
+        return;
+      }
+
+      const biRes = answerBusinessSearchQuery({
+        query: q,
+        journals,
+        invoices,
+        inventory,
+        cheques,
+        parties,
+        currencyUnit,
+      });
+      if (biRes.matched) {
+        const modelTag = ensembleEnabled
+          ? `Ensemble (${toPersianDigits(activeModels.length)} مدل فعال)`
+          : selectedModel
+          ? `${selectedModel.name} (${selectedModel.provider})`
+          : 'هوش تجاری آفلاین بیلیون حساب';
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            engineLabel: modelTag,
+            text: biRes.reply,
+            actions: biRes.actions,
+            pendingVoucher: biRes.pendingVoucher,
+          },
+        ]);
+        if (voiceOutputEnabled) {
+          speakPersianReply(biRes.reply);
+        }
+        return;
+      }
+
       const localRes = runLocalCopilotQuery({
         query: q,
         journals,
@@ -750,7 +1166,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
     setLoadingChat(true);
     try {
-      const resp = await authFetch('/api/ai/copilot', {
+      const resp = await aiFetch('/api/ai/copilot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -772,18 +1188,23 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             : {}),
         }),
       });
-      const data = (await resp.json()) as {
+      const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
+        code?: string;
         model?: string;
         reply?: string;
         suggestedActions?: ChatMessage['actions'];
         uiCommands?: AiAppCommand[];
       };
       if (!resp.ok || !data.ok) {
+        if (data.code === 'MISSING_API_KEY') {
+          setGeminiServerState('missing_key');
+        }
         setChatError(data.error || 'خطا در ارتباط با هوش مصنوعی Gemini.');
         return;
       }
+      setGeminiServerState('ready');
       let remoteApplied: string[] = [];
       if (
         Array.isArray(data.uiCommands) &&
@@ -813,8 +1234,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       if (voiceOutputEnabled && replyText) {
         speakPersianReply(replyText);
       }
-    } catch {
-      setChatError('عدم دسترسی به سرور /api/ai/copilot. اتصال سرور یا شبکه را بررسی کنید.');
+    } catch (err) {
+      const errMsg = err instanceof Error && err.message ? err.message : '';
+      setChatError(
+        errMsg || 'عدم دسترسی به سرور /api/ai/copilot. اتصال سرور یا شبکه را بررسی کنید.'
+      );
     } finally {
       setLoadingChat(false);
     }
@@ -1016,7 +1440,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         partyName: parsedVoiceDraft.partyName,
         warehouse: 'انبار مرکزی FIFO',
         date: getTodayShamsi(),
-        dueDate: '۱۴۰۴/۱۰/۳۰',
+        dueDate: defaultDueDate,
         subtotal,
         discountAmount: 0,
         vatAmount,
@@ -1061,7 +1485,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         partyName: parsedVoiceDraft.partyName,
         voucherType: 'عمومی',
         debit: parsedVoiceDraft.totalIrr,
-        credit: 0,
+        credit: parsedVoiceDraft.totalIrr,
         status: 'پیش‌نویس',
         lineItems: [
           {
@@ -1107,16 +1531,17 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     setVisionLoading(true);
     setVisionError(null);
     try {
-      const resp = await authFetch('/api/ai/vision-scan', {
+      const resp = await aiFetch('/api/ai/vision-scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           imageBase64: visionImageUrl,
           mimeType: visionMime,
           note: visionNote,
+          scanMode: visionScanMode,
         }),
       });
-      const data = (await resp.json()) as {
+      const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         extracted?: VisionExtracted;
@@ -1126,8 +1551,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         return;
       }
       setVisionExtracted(data.extracted);
-    } catch {
-      setVisionError('ارتباط با سرویس اسکن تصویر برقرار نشد.');
+    } catch (err) {
+      const errMsg = err instanceof Error && err.message ? err.message : '';
+      setVisionError(errMsg || 'ارتباط با سرویس اسکن تصویر برقرار نشد.');
     } finally {
       setVisionLoading(false);
     }
@@ -1135,8 +1561,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
   const tabs: { id: AiTab; label: string; icon: string; badge?: number }[] = [
     { id: 'chat', label: 'گفتگو', icon: 'auto_awesome' },
+    { id: 'insights', label: 'هوش تجاری', icon: 'analytics' },
     { id: 'voice', label: 'دیکته صوتی', icon: 'mic' },
-    { id: 'vision', label: 'اسکن فاکتور', icon: 'photo_camera' },
+    { id: 'vision', label: 'اسکنر هوشمند', icon: 'photo_camera' },
     { id: 'alerts', label: 'هشدارها', icon: 'warning', badge: proactiveAlerts.length },
     { id: 'simulator', label: 'شبیه‌ساز ریسک', icon: 'monitoring' },
     { id: 'models', label: 'مدل‌ها', icon: 'tune' },
@@ -1164,7 +1591,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 10, scale: 0.94 } : undefined}
         transition={BH_SPRING}
-        className="hidden md:flex fixed bottom-5 end-5 z-[90] no-print items-center gap-2.5 ps-3 pe-2 py-2 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border border-indigo-500/25 shadow-xl shadow-indigo-950/15"
+        style={{
+          bottom: `calc(${smartLayout.minimizedAiBottomPx}px + env(safe-area-inset-bottom, 0px))`,
+        }}
+        className="hidden md:flex fixed lg:bottom-5 end-5 z-[90] no-print items-center gap-2.5 ps-3 pe-2 py-2 rounded-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 backdrop-blur-xl border border-indigo-500/25 shadow-xl shadow-indigo-950/15 transition-[bottom] duration-200 ease-out"
         role="region"
         aria-label="دستیار هوشمند کوچک‌شده"
       >
@@ -1173,9 +1603,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           onClick={() => setIsMinimized(false)}
           className="flex items-center gap-2.5 text-start cursor-pointer group"
         >
-          <span className="w-8 h-8 rounded-full bg-indigo-500/12 border border-indigo-500/25 flex items-center justify-center shrink-0">
-            <GeminiSparkleMark className="w-4 h-4" />
-          </span>
+          <Avatar
+            size="sm"
+            color={engine === 'local_slm' ? 'turquoise' : 'indigo'}
+            shape="circle"
+            interactive={false}
+            decorative
+          />
           <div className="min-w-0">
             <div className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight">
               دستیار هوشمند
@@ -1203,18 +1637,18 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
   return (
     <>
-      {/* Mobile-only subtle dismiss backdrop */}
+      {/* Mobile-only invisible dismiss layer (no dimmed background) */}
       <motion.div
         initial={motionAllowed ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         exit={motionAllowed ? { opacity: 0 } : undefined}
         transition={BH_TRANSITION_FAST}
-        className="md:hidden fixed inset-0 z-[88] bg-slate-950/35 backdrop-blur-[2px] no-print"
+        className="md:hidden fixed inset-0 z-[88] bg-transparent no-print"
         aria-hidden="true"
         onClick={onClose}
       />
 
-      {/* Sleek Gemini-inspired Floating Assistant Panel with Dynamic Aurora Stage */}
+      {/* Truly Floating Translucent Glass Assistant Window */}
       <motion.aside
         role="dialog"
         aria-modal="false"
@@ -1223,13 +1657,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 18, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className={`bh-gemini-stage fixed z-[90] no-print flex flex-col bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/92 backdrop-blur-2xl border border-indigo-500/25 dark:border-indigo-400/25 shadow-2xl shadow-indigo-950/20 dark:shadow-slate-950/75 transition-[width,height] duration-200 ease-out
-          inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] h-[min(86dvh,740px)] rounded-3xl
-          md:inset-x-auto md:bottom-5 md:end-5
+        className={`bh-gemini-stage fixed z-[90] no-print flex flex-col bg-white/52 dark:bg-slate-950/48 backdrop-blur-md ring-1 ring-white/55 dark:ring-white/14 border border-indigo-400/32 dark:border-indigo-300/24 shadow-[0_26px_76px_-18px_rgba(30,27,75,0.36)] dark:shadow-[0_30px_84px_-16px_rgba(0,0,0,0.75)] transition-[width,height] duration-200 ease-out
+          inset-x-2.5 bottom-[calc(0.65rem+env(safe-area-inset-bottom,0px))] h-[min(86dvh,740px)] rounded-3xl
+          md:inset-x-auto md:bottom-6 md:end-6
           ${
             isExpanded
-              ? 'md:w-[min(900px,calc(100vw-2.5rem))] md:h-[min(820px,calc(100dvh-2.5rem))]'
-              : 'md:w-[460px] md:h-[min(710px,calc(100dvh-2.5rem))]'
+              ? 'md:w-[min(900px,calc(100vw-3rem))] md:h-[min(820px,calc(100dvh-3rem))]'
+              : 'md:w-[460px] md:h-[min(710px,calc(100dvh-3rem))]'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -1248,28 +1682,34 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         {/* Authentic Gemini Header with Integrated Engine Switcher */}
         <header className="relative z-10 px-4 pt-2.5 md:pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-indigo-500/18 via-sky-500/18 to-teal-500/16 border border-indigo-500/30 flex items-center justify-center shrink-0 shadow-sm">
-              <GeminiSparkleMark className="w-5 h-5" />
-            </span>
+            <Avatar
+              size="sm"
+              color={engine === 'local_slm' ? 'turquoise' : 'indigo'}
+              shape="squircle"
+              decorative
+              className="size-9"
+            />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h2 className="text-[14.5px] font-bold bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-tight truncate max-w-[175px] sm:max-w-[230px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[14px] font-bold bg-gradient-to-l from-indigo-600 via-sky-600 to-teal-600 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-[1.6] py-0.5 truncate max-w-[185px] sm:max-w-[260px]">
                   {headerEngineTitle}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEngine((prev) => (prev === 'local_slm' ? 'online_gemini' : 'local_slm'));
-                    setChatError(null);
-                  }}
-                  title="تغییر موتور بین آفلاین بومی و Gemini 4"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low/85 dark:bg-dark-surface-container/85 border border-indigo-500/30 hover:border-indigo-500 text-[10.5px] font-bold text-light-on-surface dark:text-dark-on-surface cursor-pointer transition-colors"
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 whitespace-nowrap border ${
+                    engine === 'local_slm'
+                      ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-indigo-500/12 border-indigo-500/30 text-indigo-700 dark:text-indigo-300'
+                  }`}
                 >
-                  <span>{engine === 'local_slm' ? 'آفلاین' : 'Gemini 4'}</span>
-                  <Icon name="swap_horiz" className="w-[12px] h-[12px] text-indigo-500" />
-                </button>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      engine === 'local_slm' ? 'bg-emerald-500' : 'bg-indigo-500'
+                    }`}
+                  />
+                  {engine === 'local_slm' ? 'آفلاین پیش‌فرض' : 'آنلاین'}
+                </span>
               </div>
-              <p className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-tight mt-0.5 truncate tabular-nums">
+              <p className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-normal mt-0.5 truncate tabular-nums">
                 {engineSubtitle}
               </p>
             </div>
@@ -1332,6 +1772,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 <button
                   key={tb.id}
                   type="button"
+                  onPointerEnter={tb.id !== 'chat' ? preloadAiAssistantTools : undefined}
+                  onFocus={tb.id !== 'chat' ? preloadAiAssistantTools : undefined}
                   onClick={() => setActiveTab(tb.id)}
                   className={`relative inline-flex items-center gap-1.5 px-3 min-h-[33px] rounded-full text-[11.5px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     active
@@ -1377,7 +1819,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             className="relative z-10 flex-1 min-h-0 flex flex-col"
           >
             {/* Compact Engine & Voice Controls Bar */}
-            <div className="px-3.5 py-1.5 flex items-center justify-between gap-2 border-b border-light-outline-variant/35 dark:border-dark-outline-variant/35 bg-light-surface-container-low/25 dark:bg-dark-surface-container/25 backdrop-blur-sm shrink-0 text-[11px]">
+            <div className="px-3.5 py-1.5 flex items-center justify-between gap-2 border-b border-white/25 dark:border-white/10 bg-transparent shrink-0 text-[11px]">
               <div className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/80 border border-light-outline-variant/75 dark:border-dark-outline-variant/75">
                 <button
                   type="button"
@@ -1452,8 +1894,29 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             </div>
 
+            {engine === 'online_gemini' &&
+              (geminiServerState === 'missing_key' || geminiServerState === 'offline') && (
+                <div className="mx-3.5 mt-2 px-3 py-2 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2 text-[11px] shrink-0">
+                  <span className="leading-relaxed">
+                    {geminiServerState === 'offline'
+                      ? 'اتصال اینترنت یا سرور در دسترس نیست؛ برای کار بدون اینترنت به موتور بومی آفلاین برگردید.'
+                      : 'کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است؛ برای ادامه می‌توانید از موتور بومی آفلاین استفاده کنید.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEngine('local_slm');
+                      setChatError(null);
+                    }}
+                    className="px-2.5 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0 cursor-pointer"
+                  >
+                    موتور آفلاین
+                  </button>
+                </div>
+              )}
+
             {hasConversation && showSuggestions && (
-              <div className="px-3.5 py-2 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/50 bg-light-surface-container-low/55 dark:bg-dark-surface-container/55 backdrop-blur-md flex flex-wrap gap-1.5 shrink-0">
+              <div className="px-3.5 py-2 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/50 bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 flex flex-wrap gap-1.5 shrink-0">
                 {activeStarterPrompts.map((sp) => (
                   <button
                     key={sp}
@@ -1467,26 +1930,30 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             )}
 
-            {/* Relative Feed + Floating Frosted Bottom Composer Stack */}
+            {/* Relative Feed + Docked Frosted Bottom Composer Stack */}
             <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
             {/* Message Feed OR Authentic Gemini Centered Welcome Hero */}
             <div
               ref={chatScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-44 sm:pb-40 space-y-5 text-[13px] overscroll-contain"
+              className="flex-1 min-h-0 overflow-y-auto px-4 pt-3.5 pb-[148px] space-y-4 text-[13px] overscroll-contain"
             >
               {!hasConversation ? (
-                <div className="min-h-full flex flex-col justify-between gap-5 py-2">
-                  <div className="flex flex-col items-center text-center px-3 pt-4">
-                    <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500/20 via-sky-500/20 to-teal-500/20 border border-indigo-500/30 flex items-center justify-center mb-3 shadow-md shadow-indigo-500/10">
-                      <GeminiSparkleMark className="w-8 h-8" />
+                <div className="flex flex-col gap-4 py-1.5">
+                  <div className="flex flex-col items-center text-center px-3 pt-2">
+                    <div className="mb-2.5 flex items-center justify-center">
+                      <Avatar
+                        size="lg"
+                        color={engine === 'local_slm' ? 'turquoise' : 'indigo'}
+                        shape="squircle"
+                      />
                     </div>
-                    <span className="text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">
+                    <span className="text-[12.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-0.5">
                       سلام!
                     </span>
-                    <h3 className="text-[20px] sm:text-[22px] font-bold bg-gradient-to-l from-indigo-600 via-sky-500 to-teal-500 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-snug">
+                    <h3 className="text-[18px] sm:text-[20px] font-bold bg-gradient-to-l from-indigo-600 via-sky-500 to-teal-500 dark:from-indigo-300 dark:via-sky-300 dark:to-teal-300 bg-clip-text text-transparent leading-[1.6] py-0.5">
                       چطور می‌توانم کمکتان کنم؟
                     </h3>
-                    <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1.5 max-w-md leading-relaxed">
+                    <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 max-w-md leading-relaxed">
                       تحلیل لحظه‌ای سود و نقدینگی، تغییر تم برنامه، دیکته صوتی فاکتور یا اسکن تصویر قبض و فاکتور
                     </p>
                   </div>
@@ -1496,7 +1963,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveTab('voice')}
-                      className="p-3 rounded-2xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/75 backdrop-blur-md border border-indigo-500/25 hover:border-indigo-500/60 flex items-center gap-2.5 text-start cursor-pointer transition-all shadow-sm"
+                      onPointerEnter={preloadAiAssistantTools}
+                      className="p-3 rounded-2xl bg-light-surface-container-lowest/82 dark:bg-dark-surface-container/82 border border-indigo-500/25 hover:border-indigo-500/60 flex items-center gap-2.5 text-start cursor-pointer transition-all shadow-sm"
                     >
                       <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                         <Icon name="mic" className="w-[17px] h-[17px]" />
@@ -1509,7 +1977,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveTab('vision')}
-                      className="p-3 rounded-2xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/75 backdrop-blur-md border border-sky-500/25 hover:border-sky-500/60 flex items-center gap-2.5 text-start cursor-pointer transition-all shadow-sm"
+                      onPointerEnter={preloadAiAssistantTools}
+                      className="p-3 rounded-2xl bg-light-surface-container-lowest/82 dark:bg-dark-surface-container/82 border border-sky-500/25 hover:border-sky-500/60 flex items-center gap-2.5 text-start cursor-pointer transition-all shadow-sm"
                     >
                       <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-600 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                         <Icon name="photo_camera" className="w-[17px] h-[17px]" />
@@ -1528,9 +1997,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                         <Icon name="psychology" className="w-4 h-4" aria-hidden="true" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                        <div className="flex items-center justify-between flex-wrap gap-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 leading-snug">
                           <span>یادگیری رفتار کاربر و راهنمای هوشمند</span>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 text-light-on-surface dark:text-dark-on-surface border border-indigo-500/20">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 text-light-on-surface dark:text-dark-on-surface border border-indigo-500/20 shrink-0 whitespace-nowrap">
                             {behaviorPaused ? 'متوقف' : proficiencySummary.levelLabel}
                           </span>
                         </div>
@@ -1600,6 +2069,66 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Live Cross-Module Proactive ERP Radar */}
+                  {proactiveNudges.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-0.5">
+                        <span className="text-[11px] font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant inline-flex items-center gap-1.5">
+                          <Icon name="auto_awesome" className="w-3.5 h-3.5 text-indigo-500" />
+                          <span>رادار هوشمند کل برنامه ({toPersianDigits(proactiveNudges.length)} هشدار فعال)</span>
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        {proactiveNudges.map((nudge) => (
+                          <div
+                            key={nudge.id}
+                            className={`rounded-2xl border p-3 flex items-center justify-between gap-2.5 text-[11.5px] ${
+                              nudge.severity === 'critical'
+                                ? 'bg-rose-500/8 border-rose-500/30'
+                                : nudge.severity === 'warning'
+                                ? 'bg-amber-500/8 border-amber-500/30'
+                                : 'bg-indigo-500/8 border-indigo-500/25'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {nudge.moduleLabel} · {nudge.detail}
+                              </div>
+                              <div className="font-bold text-[12px] truncate">{nudge.title}</div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (nudge.commands && nudge.commands.length > 0 && onExecuteAiCommand) {
+                                  void Promise.resolve(onExecuteAiCommand(nudge.commands)).then((labels: string[]) => {
+                                    setErpPulseTick((t) => t + 1);
+                                    if (labels.length > 0) {
+                                      setMessages((prev) => [
+                                        ...prev,
+                                        {
+                                          id: `a-nudge-${Date.now()}`,
+                                          role: 'assistant',
+                                          engineLabel: 'اقدام هوشمند رادار ERP',
+                                          text: `عملیات «${nudge.title}» اجرا شد.`,
+                                          appliedLabels: labels,
+                                        },
+                                      ]);
+                                    }
+                                  });
+                                } else if (nudge.prompt) {
+                                  void handleSendChat(nudge.prompt);
+                                }
+                              }}
+                              className="shrink-0 px-2.5 py-1.5 rounded-xl bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              {nudge.actionLabel}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Gemini Suggestion Prompt Cards */}
                   <div className="space-y-2">
                     <div className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant px-0.5">
@@ -1611,9 +2140,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                           key={sp}
                           type="button"
                           onClick={() => void handleSendChat(sp)}
-                          className="group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-light-surface-container-lowest/78 dark:bg-dark-surface-container/78 backdrop-blur-md border border-light-outline-variant/85 dark:border-dark-outline-variant/75 hover:border-indigo-500/65 hover:bg-light-surface-container-lowest/95 dark:hover:bg-dark-surface-container-high/90 text-start text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer transition-all shadow-xs"
+                          className="group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-light-surface-container-lowest/84 dark:bg-dark-surface-container/84 border border-light-outline-variant/85 dark:border-dark-outline-variant/75 hover:border-indigo-500/65 hover:bg-light-surface-container-lowest/95 dark:hover:bg-dark-surface-container-high/90 text-start text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer transition-all shadow-xs"
                         >
-                          <span className="min-w-0 truncate">{sp}</span>
+                          <span className="min-w-0 leading-relaxed">{sp}</span>
                           <Icon
                             name="chevron_left"
                             className="w-[15px] h-[15px] text-light-on-surface-variant group-hover:text-indigo-500 shrink-0 transition-transform group-hover:-translate-x-0.5"
@@ -1629,7 +2158,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   if (isUser) {
                     return (
                       <div key={msg.id} className="flex flex-col items-start">
-                        <div className="max-w-[88%] sm:max-w-[82%] flex flex-col gap-1.5 px-4 py-2.5 leading-relaxed bg-light-surface-container-high/90 dark:bg-dark-surface-container-high/90 backdrop-blur-md border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-light-on-surface dark:text-dark-on-surface rounded-[22px] rounded-es-md shadow-xs">
+                        <div className="max-w-[88%] sm:max-w-[82%] flex flex-col gap-1.5 px-4 py-2.5 leading-relaxed bg-light-surface-container-high/92 dark:bg-dark-surface-container-high/92 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-light-on-surface dark:text-dark-on-surface rounded-[22px] rounded-es-md shadow-xs">
                           {msg.imagePreviewUrl && (
                             <img
                               src={msg.imagePreviewUrl}
@@ -1646,12 +2175,17 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   /* Editorial Unboxed Gemini Assistant Reply with Side Sparkle Emblem */
                   return (
                     <div key={msg.id} className="flex items-start gap-2.5 group">
-                      <span className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500/18 via-sky-500/18 to-teal-500/18 border border-indigo-500/30 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                        <GeminiSparkleMark className="w-4 h-4" />
-                      </span>
+                      <Avatar
+                        size="sm"
+                        color={engine === 'local_slm' ? 'turquoise' : 'indigo'}
+                        shape="circle"
+                        interactive={false}
+                        decorative
+                        className="size-7 mt-0.5"
+                      />
                       <div className="min-w-0 flex-1 flex flex-col gap-2">
                         <div className="flex items-center justify-between gap-2 text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          <span className="font-semibold truncate">{msg.engineLabel || 'Gemini · دستیار هوشمند'}</span>
+                          <span className="font-semibold truncate">{msg.engineLabel || 'دستیار هوشمند آفلاین'}</span>
                         </div>
 
                         <div className="whitespace-pre-line tabular-nums leading-[1.82] text-light-on-surface dark:text-dark-on-surface">
@@ -1666,6 +2200,157 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                           >
                             ثبت مستقیم پیش‌نویس فاکتور از اسکن
                           </button>
+                        )}
+
+                        {msg.pendingVoucher && (
+                          <div className="mt-1 p-3 rounded-2xl bg-light-surface-container-low/90 dark:bg-dark-surface-container border border-emerald-500/35 space-y-2 text-[11.5px]">
+                            <div className="font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                              <Icon name="receipt_long" className="w-4 h-4 shrink-0" />
+                              <span>{msg.pendingVoucher.title}</span>
+                            </div>
+                            <ul className="space-y-0.5 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {msg.pendingVoucher.summaryLines.map((line, idx) => (
+                                <li key={idx}>• {line}</li>
+                              ))}
+                            </ul>
+                            {msg.pendingVoucherCommitted ? (
+                              <div className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                <Icon name="check_circle" className="w-4 h-4" />
+                                <span>سند با موفقیت در دفتر کل ثبت شد</span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const v = msg.pendingVoucher!;
+                                  const fy = normalizeFiscalYearCode(fiscalYear || '1404');
+                                  onCreateJournalFromAi({
+                                    id: `j-ai-bi-${Date.now()}`,
+                                    docNumber: `DOC-${fy}-${String(Date.now()).slice(-4)}`,
+                                    date: v.dateShamsi,
+                                    description: v.description,
+                                    accountCode: v.accountDebitCode,
+                                    accountName: v.accountDebitName,
+                                    partyName: v.partyName,
+                                    voucherType: v.kind === 'receipt' ? 'خزانه‌داری' : 'عمومی',
+                                    costCenter: 'دستیار هوشمند',
+                                    debit: v.amountIrr,
+                                    credit: v.amountIrr,
+                                    status: 'پیش‌نویس',
+                                    lineItems: [
+                                      {
+                                        accountCode: v.accountDebitCode,
+                                        accountName: v.accountDebitName,
+                                        description: v.description,
+                                        partyName: v.partyName,
+                                        debit: v.amountIrr,
+                                        credit: 0,
+                                      },
+                                      {
+                                        accountCode: v.accountCreditCode,
+                                        accountName: v.accountCreditName,
+                                        description: v.description,
+                                        partyName: v.partyName,
+                                        debit: 0,
+                                        credit: v.amountIrr,
+                                      },
+                                    ],
+                                  });
+                                  setMessages((prev) =>
+                                    prev.map((m) =>
+                                      m.id === msg.id ? { ...m, pendingVoucherCommitted: true } : m
+                                    )
+                                  );
+                                  onNotify(`${v.title} با موفقیت به‌صورت پیش‌نویس در دفتر کل ثبت شد.`);
+                                }}
+                                className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11.5px] cursor-pointer"
+                              >
+                                تأیید و ثبت پیش‌نویس سند در دفتر کل
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {msg.rootCause && msg.rootCause.evidences.length > 0 && (
+                          <div className="mt-1 space-y-1.5 text-[11px]">
+                            {msg.rootCause.evidences.map((ev) => (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                onClick={() => {
+                                  onNavigateTab(ev.navigateTab);
+                                  onClose();
+                                }}
+                                className="w-full p-2.5 rounded-xl bg-light-surface-container-low/90 dark:bg-dark-surface-container border border-light-outline-variant hover:border-[#6760FD]/50 flex items-center justify-between gap-2 text-right cursor-pointer transition-colors"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold truncate">{ev.label}</div>
+                                  <div className="text-[10px] text-[var(--aura-text-muted)] tabular-nums">
+                                    {ev.detail} · {toPersianDigits(ev.date)}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0 font-bold text-[#6760FD] dark:text-indigo-300 tabular-nums sensitive-money">
+                                  <span>{formatMoney(ev.amountIrr, currencyUnit)}</span>
+                                  <Icon name="chevron_left" className="w-3.5 h-3.5" />
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {msg.batchVouchers && msg.batchVouchers.length > 0 && (
+                          <div className="mt-1 p-3 rounded-2xl bg-light-surface-container-low/90 dark:bg-dark-surface-container border border-[#6760FD]/35 space-y-2 text-[11px]">
+                            <div className="font-bold text-[#6760FD] dark:text-indigo-300 flex items-center gap-1.5">
+                              <Icon name="receipt_long" className="w-4 h-4 shrink-0" />
+                              <span>پیش‌نمایش ثبت گروهی ({toPersianDigits(msg.batchVouchers.length)} سند)</span>
+                            </div>
+                            <div className="overflow-x-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+                              <table className="w-full text-[10.5px]">
+                                <thead>
+                                  <tr className="border-b border-light-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+                                    <th className="p-1.5 text-right">شرح</th>
+                                    <th className="p-1.5 text-center">بدهکار</th>
+                                    <th className="p-1.5 text-end">مبلغ</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-light-outline-variant">
+                                  {msg.batchVouchers.map((bv) => (
+                                    <tr key={bv.id}>
+                                      <td className="p-1.5 truncate max-w-[140px]">{bv.description}</td>
+                                      <td className="p-1.5 text-center font-mono text-[10px]">{bv.debitAccountCode}</td>
+                                      <td className="p-1.5 text-end font-bold tabular-nums sensitive-money">
+                                        {formatMoney(bv.amountIrr, currencyUnit, false)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            {msg.batchVouchersCommitted ? (
+                              <div className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                <Icon name="check_circle" className="w-4 h-4" />
+                                <span>همه اسناد به‌صورت پیش‌نویس ثبت شدند</span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  msg.batchVouchers!.forEach((bv) => {
+                                    onCreateJournalFromAi(bv.journalEntry);
+                                  });
+                                  setMessages((prev) =>
+                                    prev.map((m) =>
+                                      m.id === msg.id ? { ...m, batchVouchersCommitted: true } : m
+                                    )
+                                  );
+                                  onNotify(`${toPersianDigits(msg.batchVouchers!.length)} سند پیش‌نویس با موفقیت ثبت شد.`);
+                                }}
+                                className="w-full min-h-[34px] px-3 py-1.5 rounded-xl bg-[#6760FD] hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
+                              >
+                                تأیید و ثبت همه به‌عنوان پیش‌نویس
+                              </button>
+                            )}
+                          </div>
                         )}
 
                         {msg.appliedLabels && msg.appliedLabels.length > 0 && (
@@ -1735,11 +2420,18 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
               {loadingChat && (
                 <div className="flex items-center gap-2.5 px-1">
-                  <span className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500/20 via-sky-500/20 to-teal-500/20 border border-indigo-500/35 flex items-center justify-center shrink-0">
-                    <GeminiSparkleMark className="w-4 h-4 animate-spin" />
-                  </span>
-                  <div className="px-3.5 py-2 rounded-2xl bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/75 backdrop-blur-md border border-indigo-500/25 text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    در حال تحلیل و نگارش پاسخ با Gemini...
+                  <Avatar
+                    size="sm"
+                    color={engine === 'local_slm' ? 'turquoise' : 'indigo'}
+                    shape="circle"
+                    interactive={false}
+                    decorative
+                    className="size-7 animate-pulse"
+                  />
+                  <div className="px-3.5 py-2 rounded-2xl bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 border border-indigo-500/25 text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {engine === 'local_slm'
+                      ? 'در حال تحلیل با موتور بومی آفلاین...'
+                      : 'در حال تحلیل و نگارش پاسخ با Gemini...'}
                   </div>
                 </div>
               )}
@@ -1761,7 +2453,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               )}
 
               {debtorReminders.length > 0 && (
-                <div className="p-3 rounded-2xl bg-indigo-500/[0.1] backdrop-blur-md border border-indigo-500/30 space-y-2">
+                <div className="p-3 rounded-2xl bg-indigo-500/[0.12] border border-indigo-500/30 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-bold text-indigo-700 dark:text-indigo-300">
                       متن یادآوری بدهکاران
@@ -1804,8 +2496,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               )}
             </div>
 
-            {/* Floating Bottom Overlay: Speech Strip + Attachment + Ice Composer */}
-            <div className="absolute bottom-0 inset-x-0 z-20 px-3.5 pb-3.5 pt-2 pointer-events-none bg-transparent space-y-1.5">
+            {/* Floating Bottom Composer Overlay (no full-width footer bar) */}
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 bg-transparent border-0 space-y-1.5">
               {/* Active Speech Recognition Strip */}
               {chatListening && (
                 <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-rose-500/14 backdrop-blur-xl border border-rose-500/35 text-[11.5px] shadow-md">
@@ -1887,7 +2579,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 />
                 <div
                   {...chatIceProps}
-                  className="bh-ice-composer flex flex-col gap-1.5 p-2.5 rounded-[26px] bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-high/88 backdrop-blur-2xl border-[1.5px] border-indigo-500/28 dark:border-indigo-400/28 focus-within:border-indigo-500/85 focus-within:ring-2 focus-within:ring-indigo-500/20 shadow-[0_14px_38px_-10px_rgba(15,23,42,0.28)] dark:shadow-[0_16px_42px_-10px_rgba(2,6,23,0.72)] transition-all"
+                  className="bh-ice-composer flex flex-col gap-1.5 p-2.5 rounded-[26px] bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-high/88 backdrop-blur-md border-[1.5px] border-indigo-500/28 dark:border-indigo-400/28 focus-within:border-indigo-500/85 focus-within:ring-2 focus-within:ring-indigo-500/20 shadow-[0_14px_38px_-10px_rgba(15,23,42,0.28)] dark:shadow-[0_16px_42px_-10px_rgba(2,6,23,0.72)] transition-all"
                 >
                   <textarea
                     ref={chatInputRef}
@@ -2000,7 +2692,14 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             <Suspense
               fallback={
                 <div className="flex-1 flex items-center justify-center p-8 text-[12px] text-light-on-surface-variant gap-2">
-                  <GeminiSparkleMark className="w-5 h-5 animate-pulse" />
+                  <Avatar
+                    size="sm"
+                    color={engine === 'local_slm' ? 'turquoise' : 'indigo'}
+                    shape="circle"
+                    interactive={false}
+                    decorative
+                    className="size-6 animate-pulse"
+                  />
                   <span>در حال بارگذاری ابزار هوشمند...</span>
                 </div>
               }
@@ -2020,11 +2719,18 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 onToggleVoiceListening={() => void toggleVoiceListening()}
                 parsedVoiceDraft={parsedVoiceDraft}
                 onCommitVoiceDraft={handleCommitVoiceDraft}
+                visionScanMode={visionScanMode}
+                onChangeVisionScanMode={(m) => {
+                  setVisionScanMode(m);
+                  setVisionExtracted(null);
+                  setVisionError(null);
+                }}
                 visionImageUrl={visionImageUrl}
                 visionNote={visionNote}
                 visionLoading={visionLoading}
                 visionError={visionError}
                 visionExtracted={visionExtracted}
+                onChangeVisionExtracted={setVisionExtracted}
                 onChangeVisionNote={setVisionNote}
                 onVisionUpload={handleVisionUpload}
                 onVisionCaptureDataUrl={(dataUrl, mime) => {
@@ -2040,7 +2746,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 }}
                 onRunVisionScan={() => void handleRunVisionScan()}
                 onCommitVisionExtracted={() => {
-                  if (visionExtracted) commitVisionInvoiceRecord(visionExtracted);
+                  if (visionExtracted) commitVisionExtractedByMode(visionExtracted);
                 }}
                 proactiveAlerts={proactiveAlerts}
                 onOpenTimeMachine={onOpenTimeMachine}
@@ -2061,6 +2767,14 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 onUpdateModelWeight={onUpdateModelWeight}
                 onInstallModel={onInstallModel}
                 onToggleEnsemble={onToggleEnsemble}
+                journals={journals}
+                invoices={invoices}
+                inventory={inventory}
+                cheques={cheques}
+                parties={parties}
+                onCreateInvoiceFromAi={onCreateInvoiceFromAi}
+                onCreateJournalFromAi={onCreateJournalFromAi}
+                onNotify={onNotify}
               />
             </Suspense>
           </motion.div>

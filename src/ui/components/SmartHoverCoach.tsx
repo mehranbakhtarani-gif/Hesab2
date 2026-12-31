@@ -116,8 +116,9 @@ export const SmartHoverCoach: React.FC<SmartHoverCoachProps> = ({
               position: 'fixed',
               top: `${pos.top}px`,
               left: `${pos.left}px`,
+              zIndex: 'var(--bh-z-tooltip, 1500)',
             }}
-            className="z-[120] pointer-events-none w-[240px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-xl border border-indigo-500/25 dark:border-indigo-400/25 shadow-xl px-3 py-2.5 text-start no-print animate-fade-in"
+            className="z-[1500] pointer-events-none w-[240px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-md border border-indigo-500/25 dark:border-indigo-400/25 shadow-xl px-3 py-2.5 text-start no-print animate-fade-in"
           >
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 truncate">

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface HoverPreviewAnchorProps {
   children: React.ReactNode;
@@ -88,19 +89,23 @@ export const HoverPreviewAnchor: React.FC<HoverPreviewAnchorProps> = ({
       className={className}
     >
       {children}
-      {coords && (
-        <div
-          role="tooltip"
-          style={{
-            left: coords.left,
-            top: coords.top,
-            transform: coords.placement === 'above' ? 'translateY(-100%)' : undefined,
-          }}
-          className={`fixed z-[92] pointer-events-none ${widthClass} rounded-2xl border border-light-outline-variant/90 dark:border-dark-outline-variant/90 bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-xl shadow-2xl p-3 text-right text-[11.5px] text-light-on-surface dark:text-dark-on-surface bh-view-enter`}
-        >
-          {content}
-        </div>
-      )}
+      {coords &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{
+              left: coords.left,
+              top: coords.top,
+              zIndex: 'var(--bh-z-tooltip, 1500)',
+              transform: coords.placement === 'above' ? 'translateY(-100%)' : undefined,
+            }}
+            className={`fixed z-[1500] pointer-events-none ${widthClass} rounded-2xl border border-light-outline-variant/90 dark:border-dark-outline-variant/90 bg-light-surface-container-lowest/96 dark:bg-dark-surface-container-low/96 backdrop-blur-md shadow-2xl p-3 text-right text-[11.5px] text-light-on-surface dark:text-dark-on-surface bh-view-enter`}
+          >
+            {content}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

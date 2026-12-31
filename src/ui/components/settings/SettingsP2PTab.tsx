@@ -75,10 +75,10 @@ export const SettingsP2PTab: React.FC<SettingsP2PTabProps> = ({
       <div className="p-3.5 sm:p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
         <div className="font-bold">تنظیمات کیفیت رندر، نرخ فریم و اسکرول مجازی</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-h-[56px]">
+          <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-h-[56px]">
             <div>
               <div className="font-bold">حداکثر کیفیت بصری (Glass + Aura)</div>
-              <div className="text-[11px] text-light-on-surface-variant">مناسب نمایشگرهای ۶۰ تا ۱۲۰ هرتز</div>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مناسب نمایشگرهای ۶۰ تا ۱۲۰ هرتز</div>
             </div>
             <input
               type="radio"
@@ -89,7 +89,7 @@ export const SettingsP2PTab: React.FC<SettingsP2PTabProps> = ({
               }
             />
           </label>
-          <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-h-[56px]">
+          <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-h-[56px]">
             <div>
               <div className="font-bold">حداکثر سرعت و مصرف کم باطری</div>
               <div className="text-[11px] text-light-on-surface-variant">کاهش افکت محوشدگی (Backdrop Blur)</div>
@@ -116,14 +116,14 @@ export const SettingsP2PTab: React.FC<SettingsP2PTabProps> = ({
               onChange={(e) =>
                 onUpdateUserPrefs({ ...userPrefs, renderRate: e.target.value as RenderRateMode })
               }
-              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
             >
               <option value="auto">خودکار تطبیقی (Adaptive)</option>
               <option value="60fps">استاندارد ۶۰ هرتز (پایدار)</option>
               <option value="high_refresh">نرخ بالا ۱۲۰ هرتز+ (فوق‌روان)</option>
             </select>
           </label>
-          <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-h-[56px]">
+          <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-h-[56px]">
             <div>
               <div className="font-bold">اسکرول مجازی جداول بزرگ (Virtual Scrolling)</div>
               <div className="text-[11px] text-light-on-surface-variant">بهینه‌سازی رندر بالای ۵٬۰۰۰ ردیف</div>
@@ -170,7 +170,7 @@ export const SettingsP2PTab: React.FC<SettingsP2PTabProps> = ({
               type="text"
               value={userPrefs.deviceName ?? 'ایستگاه اصلی مدیریت'}
               onChange={(e) => onUpdateUserPrefs({ ...userPrefs, deviceName: e.target.value })}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -183,7 +183,7 @@ export const SettingsP2PTab: React.FC<SettingsP2PTabProps> = ({
                   p2pConflictPolicy: e.target.value as ConflictPolicy,
                 })
               }
-              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
             >
               <option value="lww">آخرین تغییر برنده (Last-Write-Wins)</option>
               <option value="manual">بررسی دستی مدیر مالی</option>
@@ -193,7 +193,7 @@ export const SettingsP2PTab: React.FC<SettingsP2PTabProps> = ({
         </div>
 
         {/* Express LAN / Network Mesh Relay Controls */}
-        <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
+        <div className="p-3 rounded-xl bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-2 cursor-pointer font-bold">
               <input

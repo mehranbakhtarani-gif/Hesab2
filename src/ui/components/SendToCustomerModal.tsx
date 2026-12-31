@@ -7,6 +7,7 @@ import {
   formatInvoiceShareMessage,
   formatMoney,
   normalizeIranianPhoneForWhatsApp,
+  toPersianDigits,
 } from '../../core/domain/accountingData';
 import {
   buildElementImageBlob,
@@ -185,7 +186,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ارسال فایل و تصویر فاکتور به مشتری"
@@ -212,7 +213,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
@@ -349,7 +350,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleDirectDownload('pdf')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-light-primary/50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-light-primary/50 cursor-pointer"
             >
               <Icon name="picture_as_pdf" className="w-[15px] h-[15px] text-light-primary" />
               <span>{busyAction === 'download-pdf' ? 'در حال ساخت...' : 'دانلود مستقیم PDF'}</span>
@@ -358,7 +359,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleDirectDownload('png')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-sky-500/50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-sky-500/50 cursor-pointer"
             >
               <Icon name="image" className="w-[15px] h-[15px] text-sky-600" />
               <span>{busyAction === 'download-png' ? 'در حال ساخت...' : 'دانلود تصویر PNG'}</span>
@@ -367,7 +368,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleCopyImage()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-emerald-500/50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold hover:border-emerald-500/50 cursor-pointer"
             >
               <Icon name="content_copy" className="w-[15px] h-[15px] text-emerald-600" />
               <span>{busyAction === 'copy-image' ? 'کپی...' : 'کپی تصویر در کلیپ‌بورد (Paste در چت)'}</span>
@@ -382,11 +383,14 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               لینک اختصاصی مشاهده فاکتور
             </span>
             {invoice.sentAt && (
-              <span className="text-[11px] px-2 py-0.5 rounded bg-success-container text-on-success-container font-semibold">
-                آخرین ارسال: {invoice.sentVia} ({invoice.sentAt})
+              <span className="text-[11px] px-2 py-0.5 rounded bg-success-container text-on-success-container font-semibold tabular-nums">
+                آخرین ارسال: {invoice.sentVia} ({toPersianDigits(invoice.sentAt)})
               </span>
             )}
           </div>
+          <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            این لینک فقط خلاصه اطلاعات فاکتور را منتقل می‌کند؛ برای ظاهر رسمی با مهر و جدول کالا از فایل PDF یا تصویر PNG استفاده کنید.
+          </p>
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <input
               type="text"
@@ -394,12 +398,14 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               dir="ltr"
               value={shareLink}
               aria-label="لینک اشتراک‌گذاری فاکتور"
-              className="w-full sm:flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
+              className="w-full sm:flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
             />
             <button
               type="button"
               onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-tertiary dark:bg-dark-tertiary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer shrink-0"
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer shrink-0 transition-colors ${
+                copiedLink ? 'bg-emerald-600' : 'bg-light-tertiary dark:bg-dark-tertiary-container'
+              }`}
             >
               <Icon name={copiedLink ? 'check' : 'content_copy'} className="w-[16px] h-[16px]" aria-hidden="true" />
               <span>{copiedLink ? 'کپی شد' : 'کپی لینک'}</span>
@@ -414,12 +420,13 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               شماره موبایل مشتری (واتساپ / پیامک SMS)
             </span>
             <input
-              type="text"
+              type="tel"
+              inputMode="tel"
               dir="ltr"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="09123456789"
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[12px]"
+              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[12px]"
             />
           </label>
           <label className="flex flex-col gap-1 text-[12px]">

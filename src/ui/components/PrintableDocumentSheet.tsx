@@ -132,7 +132,7 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
     <div
       ref={sheetRef}
       style={{ fontFamily: fontFamilyStyle, fontSize: fontSizeStyle }}
-      className={`print-sheet relative w-full ${sheetWidthClass} bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-4 sm:p-8 overflow-hidden`}
+      className={`print-sheet relative w-full ${sheetWidthClass} bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-4 sm:p-8 overflow-hidden print:shadow-none print:border-0 print:rounded-none print:overflow-visible print:max-w-none print:p-2`}
       dir="rtl"
     >
       {watermarkText.trim() && (
@@ -171,7 +171,7 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
           <div>
             شماره: <span className="font-mono font-bold">{invoice ? invoice.invoiceNumber : journal?.docNumber}</span>
           </div>
-          <div>تاریخ صدور: {invoice ? invoice.date : journal?.date}</div>
+          <div className="tabular-nums">تاریخ صدور: {toPersianDigits(invoice ? invoice.date : journal?.date ?? '')}</div>
         </div>
       </div>
 
@@ -190,13 +190,13 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
               <div>
                 کد مشتری: {invoice.partyCode ?? '-'} · شناسه ملی: {invoice.partyNationalId ?? 'ثبت‌نشده'}
               </div>
-              <div>
-                تلفن: {invoice.partyPhone ?? '-'} · سررسید: {invoice.dueDate}
+              <div className="tabular-nums">
+                تلفن: {invoice.partyPhone ? toPersianDigits(invoice.partyPhone) : '-'} · سررسید: {toPersianDigits(invoice.dueDate)}
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto mb-4">
+          <div className="overflow-x-auto print:overflow-visible mb-4">
             <table className="w-full text-right border-collapse border border-slate-300 text-[11.5px]">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300">
@@ -219,7 +219,7 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
                 ))}
               </tbody>
               {invoice.items.length > 1 && (
-                <tfoot>
+                <tfoot className="break-inside-avoid">
                   <tr className="bg-slate-100/90 border-t border-slate-300 font-bold text-[11px]">
                     <td colSpan={visibleColumns.length} className="p-2">
                       خلاصه {toPersianDigits(invoice.items.length)} ردیف کالا · جمع کل مقدار:{' '}
@@ -329,8 +329,8 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
               {journal.status}
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-right border-collapse border border-slate-300">
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[520px] print:min-w-0 text-right border-collapse border border-slate-300">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300">
                   <th className="p-2 border-e border-slate-300">کد حساب</th>
@@ -363,7 +363,7 @@ export const PrintableDocumentSheet: React.FC<PrintableDocumentSheetProps> = ({
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
+              <tfoot className="break-inside-avoid">
                 <tr className="bg-slate-100 border-t-2 border-slate-400 font-extrabold">
                   <td colSpan={3} className="p-2 border-e border-slate-300">
                     جمع کل سند متوازن ({toPersianDigits(journal.lineItems?.length ?? 1)} آرتیکل)

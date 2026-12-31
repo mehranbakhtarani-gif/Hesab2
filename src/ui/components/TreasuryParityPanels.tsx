@@ -2,7 +2,7 @@ import { Icon } from './Icon';
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
-import { formatCompactRial, formatMoney, toPersianDigits } from '../../core/domain/accountingData';
+import { formatCompactRial, formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import {
   buildChequeMaturityTimeline,
   buildMonthlyJalaliCalendarGrid,
@@ -64,7 +64,7 @@ export const ChequeCashflowCalendar: React.FC<{
               setActiveYm((prev) => shiftShamsiYearMonth(prev, -1));
               setSelectedDay(null);
             }}
-            className="px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold hover:border-light-primary cursor-pointer"
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold hover:border-light-primary cursor-pointer"
           >
             ماه قبل
           </button>
@@ -75,9 +75,23 @@ export const ChequeCashflowCalendar: React.FC<{
               setActiveYm((prev) => shiftShamsiYearMonth(prev, 1));
               setSelectedDay(null);
             }}
-            className="px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold hover:border-light-primary cursor-pointer"
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold hover:border-light-primary cursor-pointer"
           >
             ماه بعد
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const today = getTodayShamsi();
+              const parts = today.split('/');
+              if (parts.length >= 2) {
+                setActiveYm(`${parts[0]}/${parts[1]}`);
+                setSelectedDay(Number(parts[2]) || null);
+              }
+            }}
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-light-primary/12 text-light-primary dark:text-dark-primary border border-light-primary/25 font-bold hover:bg-light-primary/20 cursor-pointer"
+          >
+            امروز
           </button>
         </div>
 
@@ -167,8 +181,8 @@ export const ChequeCashflowCalendar: React.FC<{
 
         {/* Selected Day Details Panel */}
         <div className="xl:col-span-4 p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/34 border border-light-outline-variant flex flex-col gap-2">
-          <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
-            <span className="font-bold font-mono">سررسیدهای {activeCell?.dateStr ?? ''}</span>
+          <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant/60 pb-1.5">
+            <span className="font-bold tabular-nums">سررسیدهای {activeCell?.dateStr ? toPersianDigits(activeCell.dateStr) : ''}</span>
             {activeCell && (
               <span
                 className={`text-[11px] font-bold tabular-nums sensitive-money ${
@@ -212,12 +226,12 @@ export const ChequeCashflowCalendar: React.FC<{
                       {formatMoney(ch.amount, currencyUnit, false)}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-light-outline-variant/40">
-                    {onSendReminder && ch.status !== 'پاس شده' && ch.status !== 'خرج شده' && (
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-light-outline-variant/40">
+                    {onSendReminder && ch.status !== 'پاس شده' && ch.status !== 'باطل شده' && ch.status !== 'خرج شده' && (
                       <button
                         type="button"
                         onClick={() => onSendReminder(ch)}
-                        className="px-2 py-0.5 rounded bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
                       >
                         یادآوری چک
                       </button>
@@ -225,24 +239,33 @@ export const ChequeCashflowCalendar: React.FC<{
                     <button
                       type="button"
                       onClick={() => onCalibratePrint(ch)}
-                      className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
                     >
                       چاپ صیادی
                     </button>
-                    {canManageTreasury && onUpdateStatus && ch.status !== 'پاس شده' && (
+                    {canManageTreasury &&
+                      onUpdateStatus &&
+                      ch.status !== 'پاس شده' &&
+                      ch.status !== 'باطل شده' &&
+                      ch.status !== 'خرج شده' && (
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(ch.id, 'پاس شده')}
-                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                       >
                         ثبت پاس
                       </button>
                     )}
-                    {canManageTreasury && onUpdateStatus && ch.status !== 'برگشتی' && (
+                    {canManageTreasury &&
+                      onUpdateStatus &&
+                      ch.status !== 'پاس شده' &&
+                      ch.status !== 'باطل شده' &&
+                      ch.status !== 'خرج شده' &&
+                      ch.status !== 'برگشتی' && (
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(ch.id, 'برگشتی')}
-                        className="px-2 py-0.5 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
                       >
                         برگشت
                       </button>
@@ -326,7 +349,10 @@ export const ChequeMaturityTimeline: React.FC<{
                     <span className="font-bold bh-money text-[11px] sensitive-money">
                       {formatMoney(ch.amount, currencyUnit)}
                     </span>
-                    {canManageTreasury && ch.status !== 'پاس شده' && (
+                    {canManageTreasury &&
+                      ch.status !== 'پاس شده' &&
+                      ch.status !== 'باطل شده' &&
+                      ch.status !== 'خرج شده' && (
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(ch.id, 'پاس شده')}
@@ -402,7 +428,7 @@ export const CalibratedChequePrintModal: React.FC<{
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="چاپ کالیبره برگه چک صیادی"
@@ -413,7 +439,7 @@ export const CalibratedChequePrintModal: React.FC<{
       transition={BH_TRANSITION_FAST}
     >
       <motion.div
-        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-3xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
         initial={motionAllowed ? { opacity: 0, scale: 0.96, y: 12 } : false}
         animate={{ opacity: 1, scale: 1, y: 0 }}

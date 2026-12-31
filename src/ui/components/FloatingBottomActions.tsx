@@ -3,9 +3,13 @@ import { SmartHoverCoach } from './SmartHoverCoach';
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
+import Avatar from '@/components/ui/components-primitives-avatar';
+import { warmAiChunks, warmQuickModalChunk, warmTabChunk } from '../prefetchRegistry';
+import { useSmartViewportLayout } from '../../hooks/useSmartViewportLayout';
 
 interface FloatingBottomActionsProps {
   aiOpen?: boolean;
+  hideDesktopAiFab?: boolean;
   onOpenAi: () => void;
   onOpenNewInvoice: () => void;
   onOpenNewJournal: () => void;
@@ -15,6 +19,7 @@ interface FloatingBottomActionsProps {
 
 export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
   aiOpen = false,
+  hideDesktopAiFab = false,
   onOpenAi,
   onOpenNewInvoice,
   onOpenNewJournal,
@@ -24,6 +29,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
   const [radialOpen, setRadialOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const allowed = useMotionAllowed();
+  const smartLayout = useSmartViewportLayout();
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -46,8 +52,14 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
 
   return (
     <>
-      {/* Bottom-Start: Radial Quick-Add Floating Menu (Mobile & Tablet only — desktop uses Sidebar / Ctrl+K) */}
-      <div className="lg:hidden fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] start-3 sm:start-5 z-[65] no-print" ref={containerRef}>
+      {/* Bottom-Start: Radial Quick-Add Floating Menu (Mobile & Tablet only — smartly aligns beside centered tablet dock when space allows) */}
+      <div
+        style={{
+          bottom: `calc(${smartLayout.fabBottomPx}px + env(safe-area-inset-bottom, 0px))`,
+        }}
+        className="lg:hidden fixed start-3 sm:start-5 z-[65] no-print transition-[bottom] duration-200 ease-out"
+        ref={containerRef}
+      >
         <AnimatePresence>
           {radialOpen && (
             <motion.div
@@ -133,6 +145,11 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
 
         <motion.button
           type="button"
+          onPointerEnter={() => {
+            warmTabChunk('invoices');
+            warmQuickModalChunk('cashflow');
+            warmQuickModalChunk('global');
+          }}
           onClick={() => setRadialOpen((v) => !v)}
           animate={{ rotate: radialOpen ? 45 : 0 }}
           whileTap={allowed ? { scale: 0.92 } : undefined}
@@ -146,34 +163,39 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
         </motion.button>
       </div>
 
-      {/* Bottom-End: Circular AI Assistant Button (Desktop only — hides while docked popup is open) */}
-      <motion.div
-        animate={
-          aiOpen
-            ? { opacity: 0, scale: 0.86 }
-            : { opacity: 1, scale: 1 }
-        }
-        transition={BH_TRANSITION_FAST}
-        className={`hidden lg:block fixed bottom-5 end-5 z-[65] no-print ${
-          aiOpen ? 'pointer-events-none' : ''
-        }`}
-      >
-        <SmartHoverCoach hintId="ai_assistant">
-          <motion.button
-            type="button"
-            data-spotlight="ai-fab"
-            onClick={onOpenAi}
-            whileHover={allowed ? { scale: 1.07, y: -2 } : undefined}
-            whileTap={allowed ? { scale: 0.94 } : undefined}
-            transition={BH_SPRING}
-            aria-label="دستیار هوشمند"
-            aria-expanded={aiOpen}
-            className="group flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-teal-500 hover:brightness-110 text-white shadow-xl shadow-indigo-950/30 cursor-pointer border border-white/25"
-          >
-            <Icon name="auto_awesome" className="w-[22px] h-[22px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true" />
-          </motion.button>
-        </SmartHoverCoach>
-      </motion.div>
+      {/* Bottom-End: Circular AI Assistant Button (Desktop only when SmartFloatingDock is disabled) */}
+      {!hideDesktopAiFab && (
+        <motion.div
+          animate={
+            aiOpen
+              ? { opacity: 0, scale: 0.86 }
+              : { opacity: 1, scale: 1 }
+          }
+          transition={BH_TRANSITION_FAST}
+          className={`hidden lg:block fixed bottom-5 end-5 z-[65] no-print ${
+            aiOpen ? 'pointer-events-none' : ''
+          }`}
+        >
+          <SmartHoverCoach hintId="ai_assistant">
+            <motion.button
+              type="button"
+              data-spotlight="ai-fab"
+              onPointerEnter={warmAiChunks}
+              onTouchStart={warmAiChunks}
+              onFocus={warmAiChunks}
+              onClick={onOpenAi}
+              whileHover={allowed ? { scale: 1.07, y: -2 } : undefined}
+              whileTap={allowed ? { scale: 0.94 } : undefined}
+              transition={BH_SPRING}
+              aria-label="دستیار هوشمند"
+              aria-expanded={aiOpen}
+              className="group flex items-center justify-center w-12 h-12 rounded-full cursor-pointer"
+            >
+              <Avatar size="md" color="indigo" shape="circle" interactive={false} decorative />
+            </motion.button>
+          </SmartHoverCoach>
+        </motion.div>
+      )}
     </>
   );
 };

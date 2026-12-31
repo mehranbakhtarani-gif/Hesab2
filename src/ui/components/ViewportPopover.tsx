@@ -1,11 +1,12 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface ViewportPopoverProps {
   children: React.ReactNode;
   className?: string;
-  preferredAlign?: 'start' | 'end';
+  preferredAlign?: 'start' | 'end' | 'center';
   placement?: 'bottom' | 'top';
   gap?: number;
   margin?: number;
@@ -15,78 +16,144 @@ interface ViewportPopoverProps {
   closeOutsideRef?: React.RefObject<HTMLElement | null>;
 }
 
+interface PopoverGeometry {
+  left: number;
+  top: number;
+  maxWidth: number;
+  maxHeight: number;
+  originX: number;
+  useTop: boolean;
+  needsScroll: boolean;
+  ready: boolean;
+}
+
 /**
- * Renders an absolutely positioned popover/dropdown that automatically flips
- * and clamps inside the visible viewport on every screen size (RTL & LTR)
- * using Motion transforms without disturbing layout measurement.
+ * Resolves the tightest visible trigger button inside an anchor wrapper so
+ * popovers always hug the exact button the user clicked.
+ */
+function resolveTightTrigger(anchor: HTMLElement): HTMLElement {
+  const expanded = anchor.querySelector<HTMLElement>('[aria-expanded="true"]');
+  if (expanded) {
+    const er = expanded.getBoundingClientRect();
+    if (er.width > 0 && er.height > 0) return expanded;
+  }
+  const directBtn = anchor.querySelector<HTMLElement>(':scope > button, :scope > span > button');
+  if (directBtn) {
+    const br = directBtn.getBoundingClientRect();
+    const ar = anchor.getBoundingClientRect();
+    if (br.width > 0 && br.height > 0 && br.width <= ar.width + 2) return directBtn;
+  }
+  return anchor;
+}
+
+/**
+ * Renders a viewport-clamped popover via a body portal using `position: fixed`
+ * with React-managed geometry so popovers ALWAYS anchor accurately next to
+ * their exact trigger button and can never jump or get clipped.
  */
 export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
   children,
   className = '',
   preferredAlign = 'end',
   placement = 'bottom',
-  gap = 6,
+  gap = 8,
   margin = 12,
   role,
   ariaLabel,
   onClose,
   closeOutsideRef,
 }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [resolvedTop, setResolvedTop] = React.useState(placement === 'top');
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [geom, setGeom] = useState<PopoverGeometry>({
+    left: 0,
+    top: 0,
+    maxWidth: 420,
+    maxHeight: 520,
+    originX: 24,
+    useTop: placement === 'top',
+    needsScroll: false,
+    ready: false,
+  });
   const motionAllowed = useMotionAllowed();
 
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    const anchorEl = anchorRef.current;
+    const el = popoverRef.current;
+    if (!anchorEl || !el) return;
+
+    const getAnchorElement = (): HTMLElement | null => {
+      if (closeOutsideRef?.current && closeOutsideRef.current.isConnected) {
+        const rect = closeOutsideRef.current.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) {
+          return resolveTightTrigger(closeOutsideRef.current);
+        }
+      }
+      const parent = anchorEl.parentElement;
+      return parent ? resolveTightTrigger(parent) : null;
+    };
 
     const updatePosition = () => {
-      const parent = el.offsetParent as HTMLElement | null;
-      if (!parent) return;
+      const parent = getAnchorElement();
+      if (!parent) {
+        setGeom((g) => (g.ready ? { ...g, ready: false } : g));
+        return;
+      }
 
-      const vw = document.documentElement.clientWidth || window.innerWidth;
-      const vh = document.documentElement.clientHeight || window.innerHeight;
       const parentRect = parent.getBoundingClientRect();
-      const isRtl = getComputedStyle(el).direction === 'rtl';
+      const isAnchorHidden =
+        parent.getClientRects().length === 0 || (parentRect.width === 0 && parentRect.height === 0);
+      if (isAnchorHidden) {
+        setGeom((g) => (g.ready ? { ...g, ready: false } : g));
+        return;
+      }
+
+      const vv = window.visualViewport;
+      const useVv = vv && Math.abs((vv.scale ?? 1) - 1) > 0.01;
+      const vw = useVv ? vv.width : window.innerWidth;
+      const vh = useVv ? vv.height : window.innerHeight;
+      const vvOffsetX = useVv ? vv.offsetLeft : 0;
+      const vvOffsetY = useVv ? vv.offsetTop : 0;
+      const isRtl =
+        getComputedStyle(parent).direction === 'rtl' ||
+        getComputedStyle(document.documentElement).direction === 'rtl';
       const effectiveMargin = vw < 420 ? Math.min(margin, 8) : margin;
+      const safeMaxW = Math.floor(Math.max(180, vw - effectiveMargin * 2));
 
-      // Clear any conflicting Tailwind inset/top/bottom utilities before measuring
-      el.style.right = 'auto';
-      el.style.insetInlineStart = 'auto';
-      el.style.insetInlineEnd = 'auto';
-
-      // Cap width before measuring so narrow mobile screens wrap properly
-      const safeMaxW = Math.max(200, vw - effectiveMargin * 2);
+      // Temporarily ensure width constraint during measurement
+      const prevMaxW = el.style.maxWidth;
       el.style.maxWidth = `${safeMaxW}px`;
-
-      // Measure unscaled layout size (ignores transform)
       const width = Math.min(el.offsetWidth || el.scrollWidth || 0, safeMaxW);
       const rawHeight = el.scrollHeight || el.offsetHeight || 0;
+      if (prevMaxW !== `${safeMaxW}px`) {
+        el.style.maxWidth = `${safeMaxW}px`;
+      }
 
-      // Compute horizontal position candidates in viewport coordinates
+      // Horizontal alignment candidates in viewport coordinates
       const startLeft = isRtl ? parentRect.right - width : parentRect.left;
       const endLeft = isRtl ? parentRect.left : parentRect.right - width;
+      const centerLeft = parentRect.left + parentRect.width / 2 - width / 2;
 
+      const minLeft = vvOffsetX + effectiveMargin;
+      const maxLeft = Math.max(minLeft, vvOffsetX + vw - width - effectiveMargin);
       const overflowAmount = (left: number) =>
-        Math.max(0, effectiveMargin - left) + Math.max(0, left + width - (vw - effectiveMargin));
+        Math.max(0, minLeft - left) + Math.max(0, left + width - (vvOffsetX + vw - effectiveMargin));
 
-      const preferredLeft = preferredAlign === 'start' ? startLeft : endLeft;
-      const alternateLeft = preferredAlign === 'start' ? endLeft : startLeft;
+      let chosenLeft: number;
+      if (preferredAlign === 'center') {
+        chosenLeft = centerLeft;
+      } else {
+        const preferredLeft = preferredAlign === 'start' ? startLeft : endLeft;
+        const alternateLeft = preferredAlign === 'start' ? endLeft : startLeft;
+        chosenLeft =
+          overflowAmount(preferredLeft) <= overflowAmount(alternateLeft)
+            ? preferredLeft
+            : alternateLeft;
+      }
 
-      let chosenLeft =
-        overflowAmount(preferredLeft) <= overflowAmount(alternateLeft)
-          ? preferredLeft
-          : alternateLeft;
+      chosenLeft = Math.round(Math.max(minLeft, Math.min(chosenLeft, maxLeft)));
 
-      // Strictly clamp inside [effectiveMargin, vw - width - effectiveMargin]
-      const maxAllowedLeft = Math.max(effectiveMargin, vw - width - effectiveMargin);
-      chosenLeft = Math.max(effectiveMargin, Math.min(chosenLeft, maxAllowedLeft));
-
-      const parentClientLeft = parent.clientLeft || 0;
-      el.style.left = `${chosenLeft - parentRect.left - parentClientLeft}px`;
-      el.style.right = 'auto';
-
-      // Compute vertical flip / max-height clamping dynamically using floating header & custom bottom dock vars
+      // Vertical placement respecting floating header & mobile bottom dock
       const rootStyles = getComputedStyle(document.documentElement);
       const parseCssPx = (prop: string, fb: number) => {
         const val = parseFloat(rootStyles.getPropertyValue(prop));
@@ -94,17 +161,20 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
       };
       const dockReserve =
         vw < 1024
-          ? parseCssPx('--bh-dock-height', 54) + parseCssPx('--bh-dock-bottom-gap', 10) + 18
+          ? parseCssPx('--bh-dock-height', 54) + parseCssPx('--bh-dock-bottom-gap', 10) + 14
           : effectiveMargin;
       const headerReserve =
-        placement === 'top' && vw < 1024
-          ? Math.max(effectiveMargin, parseCssPx('--bh-header-height', 56) + parseCssPx('--bh-header-top-gap', 0) + 10)
+        placement === 'top' || vw >= 1024
+          ? Math.max(
+              effectiveMargin,
+              parseCssPx('--bh-header-height', 56) + parseCssPx('--bh-header-top-gap', 0) + 8
+            )
           : effectiveMargin;
 
       const bottomSafeReserve =
-        vw < 1024 && placement === 'bottom' && parentRect.top < 150 ? dockReserve : effectiveMargin;
-      const spaceBelow = Math.max(0, vh - parentRect.bottom - bottomSafeReserve - gap);
-      const spaceAbove = Math.max(0, parentRect.top - headerReserve - gap);
+        vw < 1024 && placement === 'bottom' && parentRect.top > vh * 0.55 ? dockReserve : effectiveMargin;
+      const spaceBelow = Math.max(0, vvOffsetY + vh - parentRect.bottom - bottomSafeReserve - gap);
+      const spaceAbove = Math.max(0, parentRect.top - (vvOffsetY + headerReserve) - gap);
 
       const useTop =
         placement === 'top'
@@ -112,57 +182,94 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
           : rawHeight > spaceBelow && spaceAbove > spaceBelow;
 
       const rawAvailableH = useTop ? spaceAbove : spaceBelow;
-      const availableH = Math.max(120, Math.min(vh - effectiveMargin * 2, rawAvailableH));
+      const availableH = Math.floor(Math.max(120, Math.min(vh - effectiveMargin * 2, rawAvailableH)));
 
-      if (useTop) {
-        el.style.top = 'auto';
-        el.style.bottom = '100%';
-        el.style.marginTop = '0px';
-        el.style.marginBottom = `${gap}px`;
-      } else {
-        el.style.top = '100%';
-        el.style.bottom = 'auto';
-        el.style.marginBottom = '0px';
-        el.style.marginTop = `${gap}px`;
-      }
+      const renderedH = Math.min(rawHeight, availableH);
+      let topPx = useTop ? parentRect.top - gap - renderedH : parentRect.bottom + gap;
+      const minTop = vvOffsetY + effectiveMargin;
+      const maxTop = Math.max(minTop, vvOffsetY + vh - effectiveMargin - renderedH);
+      topPx = Math.round(Math.max(minTop, Math.min(topPx, maxTop)));
 
-      setResolvedTop((prev) => (prev === useTop ? prev : useTop));
-      el.style.maxHeight = `${availableH}px`;
-      el.style.overflowX = 'hidden';
-      if (rawHeight > availableH) {
-        el.style.overflowY = 'auto';
-      }
+      const originX = Math.round(
+        Math.max(12, Math.min(Math.max(24, width - 12), parentRect.left + parentRect.width / 2 - chosenLeft))
+      );
+      const needsScroll = rawHeight > availableH + 1;
+
+      setGeom((prev) =>
+        prev.ready &&
+        prev.left === chosenLeft &&
+        prev.top === topPx &&
+        prev.maxWidth === safeMaxW &&
+        prev.maxHeight === availableH &&
+        prev.originX === originX &&
+        prev.useTop === useTop &&
+        prev.needsScroll === needsScroll
+          ? prev
+          : {
+              left: chosenLeft,
+              top: topPx,
+              maxWidth: safeMaxW,
+              maxHeight: availableH,
+              originX,
+              useTop,
+              needsScroll,
+              ready: true,
+            }
+      );
+    };
+
+    let scheduledRaf = 0;
+    const scheduleUpdate = () => {
+      if (scheduledRaf) return;
+      scheduledRaf = window.requestAnimationFrame(() => {
+        scheduledRaf = 0;
+        updatePosition();
+      });
     };
 
     updatePosition();
+    scheduleUpdate();
 
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return;
-      updatePosition();
+      scheduleUpdate();
     };
-    const rafId = window.requestAnimationFrame(updatePosition);
     const ro =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            updatePosition();
-          })
+        ? new ResizeObserver(() => scheduleUpdate())
         : null;
     if (ro) {
       ro.observe(el);
-      if (el.offsetParent instanceof HTMLElement) {
-        ro.observe(el.offsetParent);
-      }
+      const anchorTarget = getAnchorElement();
+      if (anchorTarget) ro.observe(anchorTarget);
     }
-    window.addEventListener('resize', updatePosition, { passive: true });
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => scheduleUpdate())
+        : null;
+    mo?.observe(el, { childList: true, subtree: true, characterData: true });
+    let disposed = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!disposed) scheduleUpdate();
+      });
+    }
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    window.visualViewport?.addEventListener('resize', scheduleUpdate, { passive: true });
+    window.visualViewport?.addEventListener('scroll', scheduleUpdate, { passive: true });
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      if (scheduledRaf) window.cancelAnimationFrame(scheduledRaf);
       ro?.disconnect();
-      window.removeEventListener('resize', updatePosition);
+      mo?.disconnect();
+      window.removeEventListener('resize', scheduleUpdate);
       window.removeEventListener('scroll', onScroll, { capture: true });
+      window.visualViewport?.removeEventListener('resize', scheduleUpdate);
+      window.visualViewport?.removeEventListener('scroll', scheduleUpdate);
     };
-  }, [preferredAlign, placement, gap, margin]);
+  }, [preferredAlign, placement, gap, margin, closeOutsideRef]);
 
   useLayoutEffect(() => {
     if (!onClose) return;
@@ -171,8 +278,14 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
     };
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (ref.current?.contains(target)) return;
-      if (closeOutsideRef?.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (
+        closeOutsideRef?.current &&
+        closeOutsideRef.current.getClientRects().length > 0 &&
+        closeOutsideRef.current.contains(target)
+      ) {
+        return;
+      }
       onClose();
     };
     document.addEventListener('keydown', onKeyDown);
@@ -187,22 +300,54 @@ export const ViewportPopover: React.FC<ViewportPopoverProps> = ({
     };
   }, [onClose, closeOutsideRef]);
 
-  return (
+  const popoverNode = (
     <motion.div
-      ref={ref}
+      ref={popoverRef}
+      data-bh-popover="true"
+      dir="rtl"
       role={role}
       aria-label={ariaLabel}
       initial={
         motionAllowed
-          ? { opacity: 0, scale: 0.96, y: resolvedTop ? 6 : -6 }
+          ? { opacity: 0, scale: 0.96, y: geom.useTop ? 6 : -6 }
           : false
       }
-      animate={{ opacity: 1, scale: 1, y: 0 }}
+      animate={{ opacity: geom.ready ? 1 : 0, scale: 1, y: 0 }}
       transition={motionAllowed ? BH_TRANSITION_FAST : { duration: 0 }}
-      style={{ transformOrigin: resolvedTop ? 'bottom center' : 'top center' }}
-      className={`bh-viewport-popover absolute z-[110] ${className}`}
+      style={{
+        left: `${geom.left}px`,
+        top: `${geom.top}px`,
+        right: 'auto',
+        bottom: 'auto',
+        maxWidth: `${geom.maxWidth}px`,
+        maxHeight: `${geom.maxHeight}px`,
+        overflowX: 'hidden',
+        overflowY: geom.needsScroll ? 'auto' : undefined,
+        transformOrigin: `${geom.originX}px ${geom.useTop ? 'bottom' : 'top'}`,
+        visibility: geom.ready ? 'visible' : 'hidden',
+        pointerEvents: geom.ready ? 'auto' : 'none',
+        zIndex: 'var(--bh-z-popover, 1200)',
+      }}
+      className={`bh-viewport-popover fixed z-[1200] ${className}`}
     >
       {children}
     </motion.div>
+  );
+
+  return (
+    <>
+      <span
+        ref={anchorRef}
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          width: 0,
+          height: 0,
+          overflow: 'hidden',
+          pointerEvents: 'none',
+        }}
+      />
+      {typeof document !== 'undefined' ? createPortal(popoverNode, document.body) : popoverNode}
+    </>
   );
 };

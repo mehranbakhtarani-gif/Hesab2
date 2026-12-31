@@ -33,7 +33,7 @@ export const AccountDrawer: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs no-print"
+      className="fixed inset-0 z-[90] flex justify-end bg-slate-950/45 backdrop-blur-xs no-print"
       onClick={onClose}
     >
       <motion.aside
@@ -93,7 +93,7 @@ export const AuditLogModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
@@ -103,7 +103,7 @@ export const AuditLogModal: React.FC<{
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
         transition={BH_SPRING}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
+        className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2">

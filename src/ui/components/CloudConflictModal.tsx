@@ -51,7 +51,7 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="حل تعارض نسخه‌های همگام‌سازی"
@@ -61,8 +61,9 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
         transition={BH_SPRING}
-        className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-amber-500/40 shadow-2xl overflow-hidden text-[12px]"
+        className="w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-amber-500/40 shadow-2xl overflow-hidden text-[12px] pb-[env(safe-area-inset-bottom,0px)]"
       >
+        <div className="sm:hidden bh-sheet-handle mt-2 mb-0" aria-hidden="true" />
         <div className="flex items-start justify-between gap-3 p-4 border-b border-light-outline-variant dark:border-dark-outline-variant bg-amber-500/10">
           <div className="flex items-start gap-2.5 min-w-0">
             <Icon name="sync_problem" className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -70,8 +71,8 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
               <h3 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 حل تعارض نسخه‌ها ({toPersianDigits(conflicts.length)} بخش)
               </h3>
-              <p className="text-[11.5px] text-light-on-surface-variant mt-0.5">
-                برخی بخش‌ها هم‌زمان در این دستگاه و در سرور مرکزی تغییر کرده‌اند. برای هر بخش نسخه مورد نظر را انتخاب کنید.
+              <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                برخی بخش‌ها هم‌زمان در این دستگاه و در سرور مرکزی تغییر کرده‌اند. انتخاب نسخه برای هر بخش، فقط همان بخش را به‌روزرسانی می‌کند و به سایر بخش‌ها آسیب نمی‌زند.
               </p>
             </div>
           </div>
@@ -79,7 +80,7 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="بستن پنجره حل تعارض"
-            className="p-1.5 rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer shrink-0"
+            className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer shrink-0"
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
@@ -98,7 +99,7 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
                   <div className="font-bold text-[12.5px] text-light-on-surface dark:text-dark-on-surface">
                     {label}
                   </div>
-                  <span className="text-[10.5px] text-light-on-surface-variant">
+                  <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                     آخرین تغییر سرور: {formatTimestamp(conflict.updatedAt)}
                   </span>
                 </div>
@@ -108,7 +109,7 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
                     <div className="font-semibold text-sky-800 dark:text-sky-200 mb-0.5">
                       نسخه این دستگاه
                     </div>
-                    <div className="text-light-on-surface-variant">
+                    <div className="text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                       تعداد: {formatRecordCount(conflict.localPayloadJson)} · نسخه{' '}
                       {toPersianDigits(conflict.expectedRevision)}
                     </div>
@@ -117,7 +118,7 @@ export const CloudConflictModal: React.FC<CloudConflictModalProps> = ({
                     <div className="font-semibold text-emerald-800 dark:text-emerald-200 mb-0.5">
                       نسخه سرور مرکزی
                     </div>
-                    <div className="text-light-on-surface-variant">
+                    <div className="text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                       تعداد: {formatRecordCount(conflict.serverPayloadJson)} · نسخه{' '}
                       {toPersianDigits(conflict.serverRevision)}
                     </div>

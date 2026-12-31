@@ -184,6 +184,12 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
           </div>
         )}
 
+        {/* Compact 3-Step Pairing Guide */}
+        <div className="rounded-xl border border-light-outline-variant/70 bg-light-surface-container-low/75 dark:bg-dark-surface-container/60 px-3 py-2 text-[11px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <strong className="text-light-on-surface dark:text-dark-on-surface">راهنمای اتصال سریع:</strong>{' '}
+          ۱. دستگاه اول کد پیشنهاد می‌سازد ← ۲. دستگاه دوم کد را اسکن یا جای‌گذاری کرده و کد پاسخ می‌گیرد ← ۳. دستگاه اول کد پاسخ را وارد می‌کند تا تغییرات دو طرف به‌صورت مستقیم ادغام شوند.
+        </div>
+
         {/* Role Selector Tabs */}
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-1">
           <button
@@ -195,14 +201,14 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
             className={`relative py-2 px-3 rounded-lg font-bold text-[11.5px] cursor-pointer transition-colors ${
               tab === 'host'
                 ? 'text-light-primary dark:text-dark-primary'
-                : 'text-light-on-surface-variant'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
             }`}
           >
             {tab === 'host' && (
               <motion.span
                 layoutId={motionAllowed ? 'p2p-role-pill' : undefined}
                 transition={BH_SPRING}
-                className="absolute inset-0 rounded-lg bg-white dark:bg-dark-surface-container-low shadow-sm"
+                className="absolute inset-0 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-sm"
               />
             )}
             <span className="relative z-10">۱. شروع اتصال (ساخت کد / QR)</span>
@@ -216,14 +222,14 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
             className={`relative py-2 px-3 rounded-lg font-bold text-[11.5px] cursor-pointer transition-colors ${
               tab === 'join'
                 ? 'text-light-primary dark:text-dark-primary'
-                : 'text-light-on-surface-variant'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
             }`}
           >
             {tab === 'join' && (
               <motion.span
                 layoutId={motionAllowed ? 'p2p-role-pill' : undefined}
                 transition={BH_SPRING}
-                className="absolute inset-0 rounded-lg bg-white dark:bg-dark-surface-container-low shadow-sm"
+                className="absolute inset-0 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-sm"
               />
             )}
             <span className="relative z-10">۲. پاسخ به دستگاه مقابل</span>
@@ -259,7 +265,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                   dir="ltr"
                   rows={3}
                   value={offerCode}
-                  className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
+                  className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
                 />
                 <button
                   type="button"
@@ -282,7 +288,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                 value={inputAnswer}
                 onChange={(e) => setInputAnswer(e.target.value)}
                 placeholder="BH1...."
-                className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
+                className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
               />
               <button
                 type="button"
@@ -313,7 +319,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                 value={inputOffer}
                 onChange={(e) => setInputOffer(e.target.value)}
                 placeholder="BH1...."
-                className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
+                className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
               />
               <button
                 type="button"
@@ -335,7 +341,7 @@ export const P2pHandshakeModal: React.FC<P2pHandshakeModalProps> = ({
                   dir="ltr"
                   rows={3}
                   value={answerCode}
-                  className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
+                  className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2 text-[11px] font-mono"
                 />
                 <button
                   type="button"

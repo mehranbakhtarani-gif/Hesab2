@@ -5,6 +5,7 @@ import {
   BankTransaction,
   BomFormulaRecord,
   ChequeItem,
+  CompanyRegistryEntry,
   CompanySettings,
   CostCenterRecord,
   CurrencyRate,
@@ -106,13 +107,251 @@ export const STORAGE_KEYS = {
   themeMode: 'billion_hesab_theme_mode_v2',
 } as const;
 
+export const DEFAULT_COMPANY_ID = 'co-default';
 export const PUBLIC_COMPANY_TITLE_KEY = 'billion_hesab_public_title_v1';
+export const ACTIVE_COMPANY_ID_KEY = 'billion_hesab_active_company_id_v1';
+export const COMPANY_REGISTRY_KEY = 'billion_hesab_companies_registry_v1';
+const LEGACY_PUBLIC_LOGIN_META_KEY = 'billion_hesab_public_login_meta_v1';
 
-const NON_SENSITIVE_BOOT_KEYS = new Set<string>([
+export interface CompanyRegistryMetadata {
+  activeCompanyId: string;
+  companies: CompanyRegistryEntry[];
+}
+
+const GLOBAL_UNSCOPED_KEYS = new Set<string>([
+  STORAGE_KEYS.role,
+  STORAGE_KEYS.userPrefs,
+  STORAGE_KEYS.operators,
+  STORAGE_KEYS.pairedPeers,
+  STORAGE_KEYS.aiModels,
+  STORAGE_KEYS.columnPrefs,
+  STORAGE_KEYS.chequeCalibration,
+  STORAGE_KEYS.theme,
+  STORAGE_KEYS.themeMode,
+]);
+
+const COMPANY_SCOPED_BASE_KEYS = new Set<string>(
+  Object.values(STORAGE_KEYS).filter((k) => !GLOBAL_UNSCOPED_KEYS.has(k))
+);
+
+const NON_SENSITIVE_BOOT_BASE_KEYS = new Set<string>([
   STORAGE_KEYS.theme,
   STORAGE_KEYS.themeMode,
   STORAGE_KEYS.workspaceMode,
 ]);
+
+let activeCompanyIdCache: string | null = null;
+
+function isCompanyScopedBaseKey(key: string): boolean {
+  return COMPANY_SCOPED_BASE_KEYS.has(key);
+}
+
+function isNonSensitiveBootKey(resolvedKey: string): boolean {
+  if (NON_SENSITIVE_BOOT_BASE_KEYS.has(resolvedKey)) return true;
+  const idx = resolvedKey.indexOf('__co_');
+  if (idx > 0) {
+    return NON_SENSITIVE_BOOT_BASE_KEYS.has(resolvedKey.slice(0, idx));
+  }
+  return false;
+}
+
+function matchesCompanyKey(resolvedKey: string, baseKey: string): boolean {
+  return resolvedKey === baseKey || resolvedKey.startsWith(`${baseKey}__co_`);
+}
+
+export function getActiveCompanyId(): string {
+  if (activeCompanyIdCache) return activeCompanyIdCache;
+  const ls = getLsSafe();
+  if (ls) {
+    try {
+      const saved = ls.getItem(ACTIVE_COMPANY_ID_KEY);
+      if (saved && saved.trim()) {
+        activeCompanyIdCache = saved.trim();
+        return activeCompanyIdCache;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  activeCompanyIdCache = DEFAULT_COMPANY_ID;
+  return DEFAULT_COMPANY_ID;
+}
+
+export function setActiveCompanyId(companyId: string): string {
+  const clean = (companyId || DEFAULT_COMPANY_ID).trim() || DEFAULT_COMPANY_ID;
+  activeCompanyIdCache = clean;
+  const ls = getLsSafe();
+  if (ls) {
+    try {
+      ls.setItem(ACTIVE_COMPANY_ID_KEY, clean);
+    } catch {
+      // ignore
+    }
+  }
+  return clean;
+}
+
+export function resolveCompanyStorageKey(baseKey: string, companyId?: string): string {
+  if (!isCompanyScopedBaseKey(baseKey)) return baseKey;
+  const cid = (companyId ?? getActiveCompanyId()).trim() || DEFAULT_COMPANY_ID;
+  if (cid === DEFAULT_COMPANY_ID) return baseKey;
+  return `${baseKey}__co_${cid}`;
+}
+
+export function getAllScopedStorageKeys(companyId?: string): string[] {
+  const cid = (companyId ?? getActiveCompanyId()).trim() || DEFAULT_COMPANY_ID;
+  return Array.from(new Set(Object.values(STORAGE_KEYS).map((k) => resolveCompanyStorageKey(k, cid))));
+}
+
+function buildDefaultCompaniesList(): CompanyRegistryEntry[] {
+  const ls = getLsSafe();
+  let defaultTitle = DEFAULT_COMPANY_SETTINGS.companyName;
+  if (ls) {
+    try {
+      const t = ls.getItem(PUBLIC_COMPANY_TITLE_KEY);
+      if (t && t.trim()) defaultTitle = t.trim();
+    } catch {
+      // ignore
+    }
+  }
+  return [
+    {
+      id: DEFAULT_COMPANY_ID,
+      companyName: defaultTitle,
+      fiscalYear: DEFAULT_COMPANY_SETTINGS.fiscalYear,
+      availableFiscalYears: [DEFAULT_COMPANY_SETTINGS.fiscalYear, '1405', '1403'],
+      createdAtIso: new Date().toISOString(),
+    },
+  ];
+}
+
+export function readCompanyRegistry(): CompanyRegistryMetadata {
+  const activeCompanyId = getActiveCompanyId();
+  const ls = getLsSafe();
+  if (!ls) {
+    return {
+      activeCompanyId,
+      companies: buildDefaultCompaniesList(),
+    };
+  }
+  try {
+    const raw = ls.getItem(COMPANY_REGISTRY_KEY) ?? ls.getItem(LEGACY_PUBLIC_LOGIN_META_KEY);
+    if (!raw) {
+      return {
+        activeCompanyId,
+        companies: buildDefaultCompaniesList(),
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<CompanyRegistryMetadata>;
+    const companies =
+      Array.isArray(parsed.companies) && parsed.companies.length > 0
+        ? parsed.companies
+        : buildDefaultCompaniesList();
+    return {
+      activeCompanyId:
+        typeof parsed.activeCompanyId === 'string' && parsed.activeCompanyId.trim()
+          ? parsed.activeCompanyId.trim()
+          : activeCompanyId,
+      companies,
+    };
+  } catch {
+    return {
+      activeCompanyId,
+      companies: buildDefaultCompaniesList(),
+    };
+  }
+}
+
+function writeCompanyRegistry(meta: CompanyRegistryMetadata): void {
+  const ls = getLsSafe();
+  if (!ls) return;
+  try {
+    ls.setItem(COMPANY_REGISTRY_KEY, JSON.stringify(meta));
+    ls.removeItem(LEGACY_PUBLIC_LOGIN_META_KEY);
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function syncCompanyRegistry(params: {
+  companyId?: string;
+  company?: CompanySettings;
+}): CompanyRegistryMetadata {
+  const meta = readCompanyRegistry();
+  const targetCid = (params.companyId ?? getActiveCompanyId()).trim() || DEFAULT_COMPANY_ID;
+  const nextCompanies = [...meta.companies];
+  if (params.company) {
+    const fy = (params.company.fiscalYear || DEFAULT_COMPANY_SETTINGS.fiscalYear).trim();
+    const idx = nextCompanies.findIndex((c) => c.id === targetCid);
+    if (idx >= 0) {
+      const existing = nextCompanies[idx];
+      const years = Array.from(new Set([fy, ...(existing.availableFiscalYears ?? [])].filter(Boolean)));
+      nextCompanies[idx] = {
+        ...existing,
+        companyName: params.company.companyName || existing.companyName,
+        fiscalYear: fy,
+        availableFiscalYears: years,
+      };
+    } else {
+      nextCompanies.push({
+        id: targetCid,
+        companyName: params.company.companyName || DEFAULT_COMPANY_SETTINGS.companyName,
+        fiscalYear: fy,
+        availableFiscalYears: Array.from(new Set([fy, '1404', '1405'])),
+        createdAtIso: new Date().toISOString(),
+      });
+    }
+  }
+
+  const updated: CompanyRegistryMetadata = {
+    activeCompanyId: targetCid,
+    companies: nextCompanies,
+  };
+  writeCompanyRegistry(updated);
+  return updated;
+}
+
+export function registerOrSelectCompany(input: {
+  id?: string;
+  companyName: string;
+  fiscalYear: string;
+}): CompanyRegistryEntry {
+  const meta = readCompanyRegistry();
+  const cleanName = input.companyName.trim() || DEFAULT_COMPANY_SETTINGS.companyName;
+  const cleanFy = input.fiscalYear.trim() || DEFAULT_COMPANY_SETTINGS.fiscalYear;
+  const existing =
+    (input.id ? meta.companies.find((c) => c.id === input.id) : undefined) ??
+    meta.companies.find((c) => c.companyName.trim() === cleanName);
+
+  if (existing) {
+    const updatedEntry: CompanyRegistryEntry = {
+      ...existing,
+      companyName: cleanName,
+      fiscalYear: cleanFy,
+      availableFiscalYears: Array.from(new Set([cleanFy, ...(existing.availableFiscalYears ?? [])])),
+    };
+    const nextCompanies = meta.companies.map((c) => (c.id === updatedEntry.id ? updatedEntry : c));
+    writeCompanyRegistry({ activeCompanyId: updatedEntry.id, companies: nextCompanies });
+    setActiveCompanyId(updatedEntry.id);
+    updatePublicCompanyTitleCache({ companyName: cleanName });
+    return updatedEntry;
+  }
+
+  const created: CompanyRegistryEntry = {
+    id: input.id?.trim() || `co-${Date.now().toString(36)}`,
+    companyName: cleanName,
+    fiscalYear: cleanFy,
+    availableFiscalYears: Array.from(new Set([cleanFy, '1404', '1405'])),
+    createdAtIso: new Date().toISOString(),
+  };
+  writeCompanyRegistry({
+    activeCompanyId: created.id,
+    companies: [...meta.companies, created],
+  });
+  setActiveCompanyId(created.id);
+  updatePublicCompanyTitleCache({ companyName: cleanName });
+  return created;
+}
 
 export interface VersionedStorageEnvelope {
   __bhEnv: 1;
@@ -252,7 +491,8 @@ function updatePublicCompanyTitleCache(value: unknown): void {
 }
 
 export function loadStored<T>(key: string, fallback: T): T {
-  const cached = hydratedCache.get(key);
+  const resolvedKey = resolveCompanyStorageKey(key);
+  const cached = hydratedCache.get(resolvedKey);
   if (cached !== undefined) {
     return mergeWithFallback(cached.value, fallback);
   }
@@ -260,7 +500,7 @@ export function loadStored<T>(key: string, fallback: T): T {
   const ls = getLsSafe();
   if (!ls) return fallback;
   try {
-    const raw = ls.getItem(key);
+    const raw = ls.getItem(resolvedKey);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as unknown;
 
@@ -270,7 +510,7 @@ export function loadStored<T>(key: string, fallback: T): T {
         return fallback;
       }
       if ('data' in parsed) {
-        hydratedCache.set(key, {
+        hydratedCache.set(resolvedKey, {
           rev: parsed.rev,
           updatedAtMs: parsed.updatedAtMs,
           value: parsed.data,
@@ -285,7 +525,7 @@ export function loadStored<T>(key: string, fallback: T): T {
     }
 
     // Legacy unencrypted localStorage value (for pre-upgrade migration or non-sensitive values)
-    hydratedCache.set(key, { rev: 0, updatedAtMs: 0, value: parsed });
+    hydratedCache.set(resolvedKey, { rev: 0, updatedAtMs: 0, value: parsed });
     return mergeWithFallback(parsed, fallback);
   } catch {
     return fallback;
@@ -322,17 +562,19 @@ function writeLocalStorageEnvelopeWithQuotaFallback(
 }
 
 export function saveStored<T>(key: string, value: T): SaveStoredResult {
-  const prev = hydratedCache.get(key);
+  const resolvedKey = resolveCompanyStorageKey(key);
+  const prev = hydratedCache.get(resolvedKey);
   const rev = (prev?.rev ?? 0) + 1;
   const updatedAtMs = Date.now();
-  hydratedCache.set(key, { rev, updatedAtMs, value });
+  hydratedCache.set(resolvedKey, { rev, updatedAtMs, value });
 
-  if (key === STORAGE_KEYS.company) {
+  if (matchesCompanyKey(resolvedKey, STORAGE_KEYS.company)) {
     updatePublicCompanyTitleCache(value);
+    syncCompanyRegistry({ company: value as CompanySettings });
   }
 
   const ls = getLsSafe();
-  const isSensitive = !NON_SENSITIVE_BOOT_KEYS.has(key);
+  const isSensitive = !isNonSensitiveBootKey(resolvedKey);
 
   if (!isSensitive) {
     const env: VersionedStorageEnvelope = {
@@ -341,18 +583,18 @@ export function saveStored<T>(key: string, value: T): SaveStoredResult {
       updatedAtMs,
       data: value,
     };
-    const lsRes = ls ? writeLocalStorageEnvelopeWithQuotaFallback(ls, key, env) : { ok: true, quotaExceeded: false };
-    const p = mirrorToIndexedDb(key, env, { rev, updatedAtMs }).then((idbOk) => ({
+    const lsRes = ls ? writeLocalStorageEnvelopeWithQuotaFallback(ls, resolvedKey, env) : { ok: true, quotaExceeded: false };
+    const p = mirrorToIndexedDb(resolvedKey, env, { rev, updatedAtMs }).then((idbOk) => ({
       ok: lsRes.ok || idbOk,
       rev,
       quotaExceeded: lsRes.quotaExceeded,
       persistedToIdb: idbOk,
     }));
-    pendingWriteChains.set(key, p);
+    pendingWriteChains.set(resolvedKey, p);
     return { ok: lsRes.ok, rev, quotaExceeded: lsRes.quotaExceeded };
   }
 
-  const prevChain = pendingWriteChains.get(key) ?? Promise.resolve<SaveStoredResult>({ ok: true, rev: 0, quotaExceeded: false });
+  const prevChain = pendingWriteChains.get(resolvedKey) ?? Promise.resolve<SaveStoredResult>({ ok: true, rev: 0, quotaExceeded: false });
   const nextChain = prevChain
     .catch(() => ({ ok: true, rev: 0, quotaExceeded: false }))
     .then(async (): Promise<SaveStoredResult> => {
@@ -384,8 +626,8 @@ export function saveStored<T>(key: string, value: T): SaveStoredResult {
       }
 
       // Write authoritative encrypted record to IndexedDB first, then localStorage
-      const idbOk = await mirrorToIndexedDb(key, envelope, { rev, updatedAtMs });
-      const lsRes = ls ? writeLocalStorageEnvelopeWithQuotaFallback(ls, key, envelope) : { ok: true, quotaExceeded: false };
+      const idbOk = await mirrorToIndexedDb(resolvedKey, envelope, { rev, updatedAtMs });
+      const lsRes = ls ? writeLocalStorageEnvelopeWithQuotaFallback(ls, resolvedKey, envelope) : { ok: true, quotaExceeded: false };
       return {
         ok: lsRes.ok || idbOk,
         rev,
@@ -394,8 +636,8 @@ export function saveStored<T>(key: string, value: T): SaveStoredResult {
       };
     });
 
-  pendingWriteChains.set(key, nextChain);
-  return { ok: true, rev, quotaExceeded: quotaSpilledKeys.has(key) };
+  pendingWriteChains.set(resolvedKey, nextChain);
+  return { ok: true, rev, quotaExceeded: quotaSpilledKeys.has(resolvedKey) };
 }
 
 export async function flushPendingStorageWrites(): Promise<SaveStoredResult[]> {
@@ -554,15 +796,16 @@ export async function reconcileAndHydrateVault(
     });
     hydratedValues[key] = decodedObj.decoded;
 
-    if (key === STORAGE_KEYS.company) {
+    if (matchesCompanyKey(key, STORAGE_KEYS.company)) {
       updatePublicCompanyTitleCache(decodedObj.decoded);
+      syncCompanyRegistry({ company: decodedObj.decoded as CompanySettings });
     }
 
     if (winner === 'idb' && (!lsSide.present || lsSide.spilledToIdb || idbSide.rev > lsSide.rev || idbSide.updatedAtMs > lsSide.updatedAtMs)) {
       newerFromIdbKeys.push(key);
     }
 
-    const isSensitive = !NON_SENSITIVE_BOOT_KEYS.has(key);
+    const isSensitive = !isNonSensitiveBootKey(key);
     // Migrate legacy plaintext OR backfill missing/stale localStorage/IDB cleanly
     if (isSensitive && isVaultSessionUnlocked() && (!decodedObj.wasEncrypted || !idbSide.present || winner === 'ls' || (winner === 'idb' && !lsSide.spilledToIdb))) {
       const enc = await encryptPayloadWithVault(JSON.stringify(decodedObj.decoded));
@@ -595,24 +838,27 @@ export async function reconcileAndHydrateVault(
   }
 
   // Determine workspaceMode (preserving backward compatibility for existing pre-upgrade vaults)
+  const resolvedModeKey = resolveCompanyStorageKey(STORAGE_KEYS.workspaceMode);
+  const resolvedJournalsKey = resolveCompanyStorageKey(STORAGE_KEYS.journals);
+  const resolvedInvoicesKey = resolveCompanyStorageKey(STORAGE_KEYS.invoices);
   let detectedWorkspaceMode: WorkspaceMode = 'uninitialized';
-  const rawMode = hydratedValues[STORAGE_KEYS.workspaceMode];
+  const rawMode = hydratedValues[resolvedModeKey] ?? hydratedValues[STORAGE_KEYS.workspaceMode];
   if (isValidWorkspaceMode(rawMode)) {
     detectedWorkspaceMode = rawMode;
-  } else if (hasRealStoreStarted()) {
+  } else if (getActiveCompanyId() === DEFAULT_COMPANY_ID && hasRealStoreStarted()) {
     detectedWorkspaceMode = 'real';
   } else if (
-    (Array.isArray(hydratedValues[STORAGE_KEYS.journals]) && (hydratedValues[STORAGE_KEYS.journals] as unknown[]).length > 0) ||
-    (Array.isArray(hydratedValues[STORAGE_KEYS.invoices]) && (hydratedValues[STORAGE_KEYS.invoices] as unknown[]).length > 0)
+    (Array.isArray(hydratedValues[resolvedJournalsKey]) && (hydratedValues[resolvedJournalsKey] as unknown[]).length > 0) ||
+    (Array.isArray(hydratedValues[resolvedInvoicesKey]) && (hydratedValues[resolvedInvoicesKey] as unknown[]).length > 0)
   ) {
     detectedWorkspaceMode = 'demo';
   }
-  hydratedCache.set(STORAGE_KEYS.workspaceMode, {
-    rev: Math.max(1, hydratedCache.get(STORAGE_KEYS.workspaceMode)?.rev ?? 0),
+  hydratedCache.set(resolvedModeKey, {
+    rev: Math.max(1, hydratedCache.get(resolvedModeKey)?.rev ?? 0),
     updatedAtMs: Date.now(),
     value: detectedWorkspaceMode,
   });
-  hydratedValues[STORAGE_KEYS.workspaceMode] = detectedWorkspaceMode;
+  hydratedValues[resolvedModeKey] = detectedWorkspaceMode;
 
   return {
     hydratedValues,
@@ -624,17 +870,18 @@ export async function reconcileAndHydrateVault(
 }
 
 export function getWorkspaceModeStored(): WorkspaceMode {
-  const cached = hydratedCache.get(STORAGE_KEYS.workspaceMode)?.value;
+  const resolvedKey = resolveCompanyStorageKey(STORAGE_KEYS.workspaceMode);
+  const cached = hydratedCache.get(resolvedKey)?.value;
   if (isValidWorkspaceMode(cached)) return cached;
   const loaded = loadStored<unknown>(STORAGE_KEYS.workspaceMode, 'uninitialized');
   if (isValidWorkspaceMode(loaded)) return loaded;
-  if (hasRealStoreStarted()) return 'real';
+  if (getActiveCompanyId() === DEFAULT_COMPANY_ID && hasRealStoreStarted()) return 'real';
   return 'uninitialized';
 }
 
 export function setWorkspaceModeStored(mode: WorkspaceMode): void {
   saveStored(STORAGE_KEYS.workspaceMode, mode);
-  if (mode === 'real') {
+  if (mode === 'real' && getActiveCompanyId() === DEFAULT_COMPANY_ID) {
     markRealStoreStarted();
   }
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -646,6 +893,7 @@ export function resetStorageRuntimeCacheForTests(): void {
   hydratedCache.clear();
   pendingWriteChains.clear();
   quotaSpilledKeys.clear();
+  activeCompanyIdCache = null;
 }
 
 export interface FullBackupSnapshot {
@@ -822,17 +1070,27 @@ export function recordEncryptedBackupMeta(meta: EncryptedBackupMeta): void {
 }
 
 export function resetAllDemoData(options?: { preserveAuthCredentials?: boolean }): void {
+  const meta = readCompanyRegistry();
   hydratedCache.clear();
   pendingWriteChains.clear();
   quotaSpilledKeys.clear();
+  activeCompanyIdCache = null;
   const ls = getLsSafe();
   if (ls) {
     Object.values(STORAGE_KEYS).forEach((k) => ls.removeItem(k));
+    meta.companies.forEach((c) => {
+      Object.values(STORAGE_KEYS).forEach((k) => {
+        ls.removeItem(resolveCompanyStorageKey(k, c.id));
+      });
+    });
     ls.removeItem(LAST_ENCRYPTED_BACKUP_KEY);
     ls.removeItem(REAL_STORE_STARTED_KEY);
     ls.removeItem(FRESH_STORE_BANNER_DISMISSED_KEY);
     ls.removeItem(FRESH_STORE_FIRST_VISIT_DONE_KEY);
     ls.removeItem(PUBLIC_COMPANY_TITLE_KEY);
+    ls.removeItem(COMPANY_REGISTRY_KEY);
+    ls.removeItem(LEGACY_PUBLIC_LOGIN_META_KEY);
+    ls.removeItem(ACTIVE_COMPANY_ID_KEY);
     ls.removeItem(WORKSPACE_MODE_STORAGE_KEY);
   }
   if (typeof window !== 'undefined') {

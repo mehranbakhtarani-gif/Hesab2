@@ -16,16 +16,18 @@ export function useShellPreferences() {
 
   const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
     try {
-      return window.localStorage.getItem('bh_nav_layout_mode_v3') === 'rail' ? 'rail' : 'topbar';
+      const saved = window.localStorage.getItem('bh_nav_layout_mode_v4');
+      if (saved === 'topbar' || saved === 'rail') return saved;
+      return 'rail';
     } catch {
-      return 'topbar';
+      return 'rail';
     }
   });
   const toggleNavLayoutMode = useCallback(() => {
     setNavLayoutMode((prev) => {
       const next = prev === 'rail' ? 'topbar' : 'rail';
       try {
-        window.localStorage.setItem('bh_nav_layout_mode_v3', next);
+        window.localStorage.setItem('bh_nav_layout_mode_v4', next);
       } catch {
         // ignore storage failure
       }
@@ -139,7 +141,15 @@ export function useShellPreferences() {
     });
   }, []);
 
-  const [zenTableMode, setZenTableMode] = useState(false);
+  const reorderPinnedModules = useCallback((nextOrder: NavTab[]) => {
+    setPinnedModules(nextOrder);
+    try {
+      window.localStorage.setItem('bh_pinned_modules', JSON.stringify(nextOrder));
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
   const [compactHeaderNav, setCompactHeaderNav] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -184,8 +194,7 @@ export function useShellPreferences() {
     toggleSidebarPinned,
     pinnedModules,
     togglePinModule,
-    zenTableMode,
-    setZenTableMode,
+    reorderPinnedModules,
     compactHeaderNav,
     setCompactHeaderNav,
     isOnline,

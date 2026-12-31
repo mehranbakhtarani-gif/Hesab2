@@ -89,7 +89,7 @@ export const MoreActionsMenu: React.FC<MoreActionsMenuProps> = ({
           ariaLabel={ariaLabel ?? label}
           closeOutsideRef={triggerRef}
           onClose={() => setOpen(false)}
-          className="w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 z-50 flex flex-col gap-0.5 text-[12px]"
+          className="w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 flex flex-col gap-0.5 text-[12px]"
         >
           {items.map((item) => (
             <motion.button

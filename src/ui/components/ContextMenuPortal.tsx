@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { Icon } from './Icon';
 import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
@@ -27,6 +28,12 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
   onClose,
 }) => {
   const allowed = useMotionAllowed();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number; origin: string }>({
+    left: x,
+    top: y,
+    origin: 'top center',
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -41,14 +48,33 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
     };
   }, [onClose]);
 
-  const menuW = 220;
-  const menuH = Math.min(340, items.length * 40 + (title ? 40 : 16));
-  const safeLeft = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - menuW - 8));
-  const safeTop = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - menuH - 8));
+  useLayoutEffect(() => {
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+    const ox = vv ? vv.offsetLeft : 0;
+    const oy = vv ? vv.offsetTop : 0;
+    const el = menuRef.current;
+    const menuW = el?.offsetWidth || 220;
+    const menuH = el?.offsetHeight || Math.min(340, items.length * 40 + (title ? 40 : 16));
+    const margin = 8;
+    const flipX = x + menuW > ox + vw - margin;
+    const flipY = y + menuH > oy + vh - margin;
+    const rawLeft = flipX ? x - menuW : x;
+    const rawTop = flipY ? y - menuH : y;
+    const left = Math.min(Math.max(ox + margin, rawLeft), Math.max(ox + margin, ox + vw - menuW - margin));
+    const top = Math.min(Math.max(oy + margin, rawTop), Math.max(oy + margin, oy + vh - menuH - margin));
+    setCoords({
+      left: Math.round(left),
+      top: Math.round(top),
+      origin: `${flipY ? 'bottom' : 'top'} ${flipX ? 'right' : 'left'}`,
+    });
+  }, [x, y, items.length, title]);
 
-  return (
+  const node = (
     <div
-      className="no-print fixed inset-0 z-[120]"
+      style={{ zIndex: 'var(--bh-z-context-menu, 1250)' }}
+      className="no-print fixed inset-0 z-[1250]"
       onClick={onClose}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -56,13 +82,14 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
       }}
     >
       <motion.div
+        ref={menuRef}
         role="menu"
         onClick={(e) => e.stopPropagation()}
         initial={allowed ? { opacity: 0, scale: 0.93, y: -4 } : false}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={allowed ? BH_SPRING : { duration: 0 }}
-        className="fixed w-[220px] rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/96 dark:bg-dark-surface-container/96 backdrop-blur-xl shadow-2xl p-1.5 flex flex-col gap-0.5 text-[12px]"
-        style={{ left: safeLeft, top: safeTop, transformOrigin: 'top center' }}
+        className="fixed w-[224px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/96 dark:bg-dark-surface-container/96 backdrop-blur-md shadow-2xl p-1.5 flex flex-col gap-0.5 text-[12px]"
+        style={{ left: coords.left, top: coords.top, transformOrigin: coords.origin }}
       >
         {title && (
           <div className="px-2.5 py-1.5 text-[11px] font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 truncate">
@@ -98,4 +125,6 @@ export const ContextMenuPortal: React.FC<ContextMenuPortalProps> = ({
       </motion.div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 };

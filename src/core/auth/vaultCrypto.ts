@@ -3,7 +3,7 @@ import { isValidSyncDeviceId, SYNC_DEVICE_IDS, type SyncDeviceId } from '../sync
 export const VAULT_KEYRING_STORAGE_KEY = 'billion_hesab_vault_keyring_v1';
 
 export interface WrappedDekRecord {
-  deviceId: SyncDeviceId;
+  deviceId: SyncDeviceId | string;
   alg: 'AES-GCM-256' | 'FALLBACK-HMAC-XOR';
   kdf: 'PBKDF2-SHA256' | 'ITER-SHA256-FALLBACK';
   iterations: number;

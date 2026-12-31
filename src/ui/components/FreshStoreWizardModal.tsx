@@ -119,7 +119,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-slate-950/65 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] flex items-end md:items-center justify-center md:p-4 bg-slate-950/65 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ویزارد شروع تمیز دفتر واقعی"
@@ -176,7 +176,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
               required
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
-              className="min-h-[42px] md:min-h-[36px] px-3 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant text-[12.5px]"
+              className="min-h-[42px] md:min-h-[36px] px-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[12.5px]"
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -184,9 +184,10 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
             <input
               type="text"
               dir="ltr"
+              inputMode="numeric"
               value={fiscalYear}
               onChange={(e) => setFiscalYear(e.target.value)}
-              className="min-h-[42px] md:min-h-[36px] px-3 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[12.5px] text-center"
+              className="min-h-[42px] md:min-h-[36px] px-3 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant tabular-nums text-[12.5px] text-center"
             />
           </label>
         </div>
@@ -214,7 +215,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
                     <motion.span
                       layoutId={motionAllowed ? 'fresh-store-currency-pill' : undefined}
                       transition={BH_SPRING}
-                      className="absolute inset-0 rounded-lg bg-white dark:bg-dark-surface-container-lowest shadow-sm"
+                      className="absolute inset-0 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest shadow-sm"
                     />
                   )}
                   <span className="relative z-10">{opt.label}</span>
@@ -226,8 +227,13 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
 
         {/* Opening Balances */}
         <div className="p-3.5 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant flex flex-col gap-2.5">
-          <div className="font-bold text-[12px]">
-            موجودی اول دوره صندوق، بانک و کارتخوان ({unitLabel})
+          <div className="space-y-0.5">
+            <div className="font-bold text-[12px]">
+              موجودی اول دوره صندوق، بانک و کارتخوان ({unitLabel})
+            </div>
+            <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              اگر فعلاً آماده نیستید می‌توانید صفر بگذارید و بعداً از بخش اسناد حسابداری تکمیل کنید.
+            </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <label className="flex flex-col gap-1">
@@ -238,7 +244,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
                 onValueChange={setCashOpeningStr}
                 showWords
                 wordsUnit={unitLabel}
-                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12.5px]"
+                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant tabular-nums text-[12.5px]"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -249,7 +255,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
                 onValueChange={setBankOpeningStr}
                 showWords
                 wordsUnit={unitLabel}
-                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12.5px]"
+                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant tabular-nums text-[12.5px]"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -260,7 +266,7 @@ export const FreshStoreWizardModal: React.FC<FreshStoreWizardModalProps> = ({
                 onValueChange={setPosOpeningStr}
                 showWords
                 wordsUnit={unitLabel}
-                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12.5px]"
+                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant tabular-nums text-[12.5px]"
               />
             </label>
           </div>

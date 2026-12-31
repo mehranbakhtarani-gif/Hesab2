@@ -1,7 +1,14 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { calculateInvoiceTotals, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
+import { calculateInvoiceTotals, formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
+import {
+  getFiscalYearEndDate,
+  isValidShamsiDate,
+  normalizeAndValidateSayadiId,
+  normalizeFiscalYearCode,
+  normalizeShamsiDatePadded,
+} from '../../core/domain/accountingCore';
 import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
 import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 import { getActiveDeviceShortCode } from '../../core/sync/types';
@@ -178,7 +185,7 @@ export const TimeMachineModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ماشین زمان مالی و اسنپ‌شات‌ها"
@@ -189,7 +196,7 @@ export const TimeMachineModal: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 pb-6 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
@@ -332,7 +339,7 @@ export const SystemHealthModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="پایش سلامت سیستم و حافظه"
@@ -343,7 +350,7 @@ export const SystemHealthModal: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 pb-6 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
@@ -452,7 +459,7 @@ export const ShortcutHelpModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="راهنمای کلیدهای میانبر"
@@ -463,7 +470,7 @@ export const ShortcutHelpModal: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
+        className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bh-dialog-header px-3.5 pt-3 pb-3 sm:px-5 sm:pt-4 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2.5">
@@ -616,7 +623,7 @@ export const OnboardingTourModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="تور آشنایی تعاملی"
@@ -627,7 +634,7 @@ export const OnboardingTourModal: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 12, scale: 0.96 } : undefined}
         transition={BH_SPRING_SOFT}
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl bh-dialog-shell text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bh-dialog-header px-3.5 pt-3 pb-2.5 sm:px-5 sm:pt-4 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
@@ -727,6 +734,7 @@ export const MobileQuickEntryModal: React.FC<{
   }) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
+  fiscalYear?: string;
 }> = ({
   open,
   currencyUnit,
@@ -737,7 +745,9 @@ export const MobileQuickEntryModal: React.FC<{
   onQuickCreateSlip,
   onClose,
   onNotify,
+  fiscalYear = '1404',
 }) => {
+  const fyCode = normalizeFiscalYearCode(fiscalYear);
   const [tab, setTab] = useState<'quick_sale' | 'expense' | 'receipt' | 'cheque' | 'slip'>('quick_sale');
   const [slipSku, setSlipSku] = useState(inventory[0]?.sku ?? '');
   const [slipQty, setSlipQty] = useState('50');
@@ -748,6 +758,8 @@ export const MobileQuickEntryModal: React.FC<{
   const [voucherType, setVoucherType] = useState<VoucherType>('خزانه‌داری');
   const [chequeParty, setChequeParty] = useState('');
   const [chequeNo, setChequeNo] = useState('');
+  const [chequeSayadiId, setChequeSayadiId] = useState('');
+  const [chequeDueDate, setChequeDueDate] = useState(() => getFiscalYearEndDate(fyCode));
   const [receiptParty, setReceiptParty] = useState('');
   const [saleSku, setSaleSku] = useState(inventory[0]?.sku ?? '');
   const [saleQty, setSaleQty] = useState('25');
@@ -775,7 +787,7 @@ export const MobileQuickEntryModal: React.FC<{
       animate={{ opacity: 1 }}
       exit={motionAllowed ? { opacity: 0 } : undefined}
       transition={BH_TRANSITION_FAST}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ثبت سریع موبایلی"
@@ -789,9 +801,10 @@ export const MobileQuickEntryModal: React.FC<{
         className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 pb-6 sm:p-5 flex flex-col gap-3 max-h-[90dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 rounded-full bg-light-outline-variant/60 dark:bg-dark-outline-variant/60 mx-auto -mt-1 sm:hidden shrink-0" aria-hidden="true" />
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <h2 className="font-title text-[15px] font-bold">ثبت سریع تک‌دستی (Mobile Quick Entry)</h2>
-          <motion.button type="button" whileTap={motionAllowed ? { scale: 0.9 } : undefined} onClick={onClose} aria-label="بستن" className="cursor-pointer shrink-0">
+          <h2 className="font-title text-[15px] font-bold">ثبت سریع تک‌دستی</h2>
+          <motion.button type="button" whileTap={motionAllowed ? { scale: 0.9 } : undefined} onClick={onClose} aria-label="بستن" className="w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0 hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
             <Icon name="close" className="w-[18px] h-[18px]" />
           </motion.button>
         </div>
@@ -841,16 +854,21 @@ export const MobileQuickEntryModal: React.FC<{
                 vatRateOverridePct: 10,
                 exchangeRate: 1,
               });
+              const cleanDate = normalizeShamsiDatePadded(entryDate.trim() || getTodayShamsi());
+              if (!isValidShamsiDate(cleanDate)) {
+                onNotify('تاریخ فاکتور از نظر تقویم شمسی معتبر نیست.');
+                return;
+              }
               const createdInv: InvoiceRecord = {
                 id: `inv-mq-${Date.now()}`,
-                invoiceNumber: `POS-1404-${makeUniqueSuffix()}`,
+                invoiceNumber: `POS-${fyCode}-${makeUniqueSuffix()}`,
                 moadianType: 'type2',
                 moadianPattern: '1_sale',
                 invoiceType: 'sale',
                 partyName: saleParty.trim() || 'مشتری فروش فوری',
                 warehouse: selectedProduct.warehouse,
-                date: entryDate.trim() || getTodayShamsi(),
-                dueDate: entryDate.trim() || getTodayShamsi(),
+                date: cleanDate,
+                dueDate: cleanDate,
                 subtotal: totals.subtotal,
                 discountAmount: totals.discountAmount,
                 vatAmount: totals.vatAmount,
@@ -867,7 +885,7 @@ export const MobileQuickEntryModal: React.FC<{
                     id: `it-mq-${Date.now()}`,
                     sku: selectedProduct.sku,
                     productName: selectedProduct.name,
-                    lotNumber: selectedProduct.lotNumber || 'LOT-1404',
+                    lotNumber: selectedProduct.lotNumber || `LOT-${fyCode}`,
                     quantity: qty,
                     unit: selectedProduct.unit,
                     unitPrice,
@@ -907,17 +925,18 @@ export const MobileQuickEntryModal: React.FC<{
             <div className="flex gap-2 items-center">
               <input
                 type="number"
+                inputMode="decimal"
                 min={1}
                 value={saleQty}
                 onChange={(e) => setSaleQty(e.target.value)}
                 placeholder="مقدار"
-                className="w-28 px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                className="w-28 px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant tabular-nums"
               />
-              <div className="text-[11px] text-light-on-surface-variant">
-                فی واحد: <strong className="font-mono">{toPersianDigits(unitPrice.toLocaleString('en-US'))}</strong> ریال
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                فی واحد: <strong className="tabular-nums text-light-on-surface dark:text-dark-on-surface">{formatMoney(unitPrice, currencyUnit)}</strong>
               </div>
             </div>
-            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               صدور فروش نقدی + کسر FIFO
             </button>
           </form>
@@ -935,10 +954,15 @@ export const MobileQuickEntryModal: React.FC<{
                 onNotify('شرح و مبلغ معتبر وارد کنید.');
                 return;
               }
+              const cleanDate = normalizeShamsiDatePadded(entryDate.trim() || getTodayShamsi());
+              if (!isValidShamsiDate(cleanDate)) {
+                onNotify('تاریخ سند هزینه از نظر تقویم شمسی معتبر نیست.');
+                return;
+              }
               onQuickCreateJournal({
                 id: `j-mq-${Date.now()}`,
-                docNumber: `DOC-1404-${makeUniqueSuffix()}`,
-                date: entryDate.trim() || getTodayShamsi(),
+                docNumber: `DOC-${fyCode}-${makeUniqueSuffix()}`,
+                date: cleanDate,
                 description: desc.trim(),
                 reference: trackingRef.trim() || undefined,
                 accountCode: '70201',
@@ -966,7 +990,7 @@ export const MobileQuickEntryModal: React.FC<{
             </select>
             <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="شرح کوتاه (مثلاً کرایه حمل بار)" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             <div className="grid grid-cols-2 gap-2">
-              <input type="text" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} placeholder="تاریخ شمسی (۱۴۰۴/...)" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]" />
+              <input type="text" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} placeholder={`تاریخ شمسی (${fyCode}/...)`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant tabular-nums text-[11.5px]" />
               <input type="text" dir="ltr" value={trackingRef} onChange={(e) => setTrackingRef(e.target.value)} placeholder="شماره پیگیری" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]" />
             </div>
             <AmountInput
@@ -978,7 +1002,7 @@ export const MobileQuickEntryModal: React.FC<{
               placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`}
               className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
             />
-            <button type="submit" className="min-h-[44px] md:min-h-0 py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت آنی هزینه نقدی
             </button>
           </form>
@@ -996,11 +1020,16 @@ export const MobileQuickEntryModal: React.FC<{
                 onNotify('نام پرداخت‌کننده و مبلغ معتبر وارد کنید.');
                 return;
               }
+              const cleanDate = normalizeShamsiDatePadded(entryDate.trim() || getTodayShamsi());
+              if (!isValidShamsiDate(cleanDate)) {
+                onNotify('تاریخ دریافت وجه از نظر تقویم شمسی معتبر نیست.');
+                return;
+              }
               const receiptDesc = `دریافت وجه نقد/بانکی از ${receiptParty.trim()}${trackingRef.trim() ? ` (پیگیری: ${trackingRef.trim()})` : ''}`;
               onQuickCreateJournal({
                 id: `j-rcpt-${Date.now()}`,
-                docNumber: `DOC-1404-${makeUniqueSuffix()}`,
-                date: entryDate.trim() || getTodayShamsi(),
+                docNumber: `DOC-${fyCode}-${makeUniqueSuffix()}`,
+                date: cleanDate,
                 description: receiptDesc,
                 reference: trackingRef.trim() || undefined,
                 accountCode: '10101',
@@ -1023,7 +1052,7 @@ export const MobileQuickEntryModal: React.FC<{
           >
             <input type="text" value={receiptParty} onChange={(e) => setReceiptParty(e.target.value)} placeholder="نام مشتری / پرداخت‌کننده وجه..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             <AmountInput ariaLabel="مبلغ دریافتی" showWords wordsUnit={currencyUnit === 'IRT' ? 'تومان' : 'ریال'} value={amount} onValueChange={setAmount} placeholder={`مبلغ دریافتی (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <button type="submit" className="min-h-[44px] md:min-h-0 py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت سند دریافت وجه در خزانه
             </button>
           </form>
@@ -1037,27 +1066,50 @@ export const MobileQuickEntryModal: React.FC<{
               e.preventDefault();
               const raw = Number(amount) || 0;
               const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
-              if (!chequeParty.trim() || amtIrr <= 0) return;
+              if (!chequeParty.trim() || amtIrr <= 0) {
+                onNotify('نام طرف‌حساب و مبلغ معتبر چک را وارد کنید.');
+                return;
+              }
+              const cleanDue = normalizeShamsiDatePadded(chequeDueDate.trim() || getTodayShamsi());
+              if (!isValidShamsiDate(cleanDue)) {
+                onNotify('تاریخ سررسید چک از نظر تقویم شمسی معتبر نیست.');
+                return;
+              }
+              let normalizedSayadi: string | undefined;
+              try {
+                normalizedSayadi = normalizeAndValidateSayadiId(chequeSayadiId);
+              } catch (err) {
+                onNotify(err instanceof Error ? err.message : 'شناسه صیادی ۱۶ رقمی معتبر نیست.');
+                return;
+              }
               onQuickCreateCheque({
                 id: `chk-mq-${Date.now()}`,
                 chequeNumber: chequeNo.trim() || `CHK-${String(Date.now()).slice(-5)}`,
+                sayadiId: normalizedSayadi,
                 party: chequeParty.trim(),
                 bank: 'بانک ملت',
-                dueDate: getTodayShamsi(),
+                dueDate: cleanDue,
                 amount: amtIrr,
                 type: 'دریافتنی',
                 status: 'در جریان',
               });
               setChequeParty('');
               setChequeNo('');
+              setChequeSayadiId('');
               onClose();
             }}
             className="flex flex-col gap-2.5"
           >
-            <input type="text" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="شماره چک / صیادی..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-            <input type="text" value={chequeParty} onChange={(e) => setChequeParty(e.target.value)} placeholder="نام طرف‌حساب..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="text" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="شماره سریال چک..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="text" dir="ltr" inputMode="numeric" maxLength={20} value={chequeSayadiId} onChange={(e) => setChequeSayadiId(e.target.value)} placeholder="شناسه صیادی ۱۶ رقمی (اختیاری)" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="text" value={chequeParty} onChange={(e) => setChequeParty(e.target.value)} placeholder="نام طرف‌حساب..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              <input type="text" dir="ltr" value={chequeDueDate} onChange={(e) => setChequeDueDate(e.target.value)} placeholder={`سررسید (${fyCode}/۱۲/۲۹)`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant tabular-nums text-center" />
+            </div>
             <AmountInput ariaLabel="مبلغ چک" showWords wordsUnit={currencyUnit === 'IRT' ? 'تومان' : 'ریال'} value={amount} onValueChange={setAmount} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <button type="submit" className="min-h-[44px] md:min-h-0 py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+            <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت چک در خزانه
             </button>
           </form>
@@ -1102,11 +1154,12 @@ export const MobileQuickEntryModal: React.FC<{
             </select>
             <input
               type="number"
+              inputMode="decimal"
               min={1}
               value={slipQty}
               onChange={(e) => setSlipQty(e.target.value)}
               placeholder="مقدار / وزن (کیلوگرم)"
-              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant tabular-nums"
             />
             <input
               type="text"
@@ -1122,7 +1175,7 @@ export const MobileQuickEntryModal: React.FC<{
               placeholder="نام راننده و پلاک (اختیاری)"
               className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
             />
-            <button type="submit" className="py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">
+            <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">
               صدور حواله خروج و کسر FIFO
             </button>
           </form>
