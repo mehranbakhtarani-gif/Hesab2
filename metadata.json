@@ -1,6 +1,0 @@
-{
-  "name": "بیلیون حساب — سامانه مالی و زنجیره تامین",
-  "description": "سامانه جامع حسابداری، دفتر کل، مدیریت فاکتورها، انبارداری FIFO، خزانه‌داری و گزارش‌های مالی بیلیون حساب",
-  "requestFramePermissions": ["microphone", "camera"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
