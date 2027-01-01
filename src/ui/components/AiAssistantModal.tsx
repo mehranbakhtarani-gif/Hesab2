@@ -10,6 +10,7 @@ import {
 } from './MotionPrimitives';
 import { aiFetch } from '../../lib/firebase';
 import { useSmartViewportLayout } from '../../hooks/useSmartViewportLayout';
+import { ModalPortal } from './ModalPortal';
 import Avatar from '@/components/ui/components-primitives-avatar';
 import {
   computeLiveTrialBalance,
@@ -62,6 +63,7 @@ import {
 import {
   buildOmniscientErpContext,
   computeProactiveErpNudges,
+  isSensitiveAiCommand,
   tryAnswerOmniscientLocalQuery,
   type OmniscientErpInput,
 } from '../../core/services/aiOmniscientBridge';
@@ -159,6 +161,8 @@ interface ChatMessage {
   rootCause?: RootCauseDiagnosis;
   engineLabel?: string;
   appliedLabels?: string[];
+  pendingCommands?: AiAppCommand[];
+  pendingCommandsStatus?: 'pending' | 'executed' | 'cancelled';
   actions?: {
     type: 'navigate' | 'finalize_clean_drafts' | 'generate_debtor_reminders' | 'open_vision_scanner';
     label: string;
@@ -1068,25 +1072,33 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         return;
       }
 
-      // 5) Omniscient ERP cross-module queries & direct actions (CRM, Support, Procurement, Credit, Approvals, Portal, No-Code, BI, HR/Assets)
+      // 5) Omniscient ERP cross-module queries & direct actions (CRM, Support, Procurement, Credit, Approvals, Portal, No-Code, BI, HR/Assets, Excel Export)
       const omniRes = tryAnswerOmniscientLocalQuery(q, omniscientInput);
       if (omniRes && omniRes.matched) {
+        const safeCmds = (omniRes.commands ?? []).filter((c) => !isSensitiveAiCommand(c));
+        const sensitiveCmds = (omniRes.commands ?? []).filter((c) => isSensitiveAiCommand(c));
         let appliedLabels: string[] = [];
-        if (omniRes.commands && omniRes.commands.length > 0 && onExecuteAiCommand) {
-          appliedLabels = await onExecuteAiCommand(omniRes.commands);
+        if (safeCmds.length > 0 && onExecuteAiCommand) {
+          appliedLabels = await onExecuteAiCommand(safeCmds);
         }
+        const replyText =
+          sensitiveCmds.length > 0
+            ? `پیش‌نمایش عملیات آماده است؛ برای اعمال نهایی، دکمه «تایید و اجرا» را بزنید.`
+            : omniRes.reply;
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
             engineLabel: omniRes.engineLabel,
-            text: omniRes.reply,
+            text: replyText,
             appliedLabels,
+            pendingCommands: sensitiveCmds.length > 0 ? sensitiveCmds : undefined,
+            pendingCommandsStatus: sensitiveCmds.length > 0 ? 'pending' : undefined,
             actions: omniRes.actions,
           },
         ]);
-        if (voiceOutputEnabled) speakPersianReply(omniRes.reply);
+        if (voiceOutputEnabled) speakPersianReply(replyText);
         return;
       }
 
@@ -1131,9 +1143,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         parties,
         currencyUnit,
       });
+      const localSafe = (localRes.commands ?? []).filter((c) => !isSensitiveAiCommand(c));
+      const localSensitive = (localRes.commands ?? []).filter((c) => isSensitiveAiCommand(c));
       let appliedLabels: string[] = [];
-      if (localRes.commands && localRes.commands.length > 0 && onExecuteAiCommand) {
-        appliedLabels = await onExecuteAiCommand(localRes.commands);
+      if (localSafe.length > 0 && onExecuteAiCommand) {
+        appliedLabels = await onExecuteAiCommand(localSafe);
       }
       const modelTag = ensembleEnabled
         ? `Ensemble (${toPersianDigits(activeModels.length)} مدل فعال)`
@@ -1148,6 +1162,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           engineLabel: modelTag,
           text: localRes.reply,
           appliedLabels,
+          pendingCommands: localSensitive.length > 0 ? localSensitive : undefined,
+          pendingCommandsStatus: localSensitive.length > 0 ? 'pending' : undefined,
           actions: localRes.actions,
         },
       ]);
@@ -1157,11 +1173,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       return;
     }
 
-    // Online Gemini Copilot via server-side /api/ai/copilot (+ local instant UI command execution)
+    // Online Gemini Copilot via server-side /api/ai/copilot (+ safe local UI command execution)
     const inlineCommands = parseOfflineAiAppCommands(q, parties, inventory);
+    const safeInlineCommands = inlineCommands.filter((c) => !isSensitiveAiCommand(c));
+    const sensitiveInlineCommands = inlineCommands.filter((c) => isSensitiveAiCommand(c));
     let inlineApplied: string[] = [];
-    if (inlineCommands.length > 0 && onExecuteAiCommand) {
-      inlineApplied = await onExecuteAiCommand(inlineCommands);
+    if (safeInlineCommands.length > 0 && onExecuteAiCommand) {
+      inlineApplied = await onExecuteAiCommand(safeInlineCommands);
     }
 
     setLoadingChat(true);
@@ -1206,6 +1224,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       }
       setGeminiServerState('ready');
       let remoteApplied: string[] = [];
+      let pendingRemote: AiAppCommand[] = [];
       if (
         Array.isArray(data.uiCommands) &&
         data.uiCommands.length > 0 &&
@@ -1215,10 +1234,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         const freshRemote = data.uiCommands.filter(
           (c) => c && typeof c === 'object' && typeof c.type === 'string' && !inlineTypes.has(c.type)
         );
-        if (freshRemote.length > 0) {
-          remoteApplied = await onExecuteAiCommand(freshRemote);
+        const safeRemote = freshRemote.filter((c) => !isSensitiveAiCommand(c));
+        pendingRemote = freshRemote.filter((c) => isSensitiveAiCommand(c));
+        if (safeRemote.length > 0) {
+          remoteApplied = await onExecuteAiCommand(safeRemote);
         }
       }
+      const combinedPending = [...sensitiveInlineCommands, ...pendingRemote];
       const replyText = data.reply || '';
       setMessages((prev) => [
         ...prev,
@@ -1228,6 +1250,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           engineLabel: `Gemini (${data.model || 'gemini-4-hydrogen'})`,
           text: replyText,
           appliedLabels: [...inlineApplied, ...remoteApplied],
+          pendingCommands: combinedPending.length > 0 ? combinedPending : undefined,
+          pendingCommandsStatus: combinedPending.length > 0 ? 'pending' : undefined,
           actions: Array.isArray(data.suggestedActions) ? data.suggestedActions : [],
         },
       ]);
@@ -1586,8 +1610,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   // Minimized sleek bar on desktop
   if (isMinimized) {
     return (
+      <ModalPortal>
       <motion.div
-        initial={motionAllowed ? { opacity: 0, y: 16, scale: 0.94 } : false}
+        initial={motionAllowed ? { opacity: 0, y: 12, scale: 0.94 } : false}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={motionAllowed ? { opacity: 0, y: 10, scale: 0.94 } : undefined}
         transition={BH_SPRING}
@@ -1632,11 +1657,12 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           <Icon name="close" className="w-[15px] h-[15px]" />
         </motion.button>
       </motion.div>
+      </ModalPortal>
     );
   }
 
   return (
-    <>
+    <ModalPortal>
       {/* Mobile-only invisible dismiss layer (no dimmed background) */}
       <motion.div
         initial={motionAllowed ? { opacity: 0 } : false}
@@ -2100,6 +2126,21 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                               type="button"
                               onClick={() => {
                                 if (nudge.commands && nudge.commands.length > 0 && onExecuteAiCommand) {
+                                  const hasSensitive = nudge.commands.some((c) => isSensitiveAiCommand(c));
+                                  if (hasSensitive) {
+                                    setMessages((prev) => [
+                                      ...prev,
+                                      {
+                                        id: `a-nudge-confirm-${Date.now()}`,
+                                        role: 'assistant',
+                                        engineLabel: 'پیش‌نمایش اقدام هوشمند رادار ERP',
+                                        text: `آیا عملیات «${nudge.title}» اجرا شود؟`,
+                                        pendingCommands: nudge.commands,
+                                        pendingCommandsStatus: 'pending',
+                                      },
+                                    ]);
+                                    return;
+                                  }
                                   void Promise.resolve(onExecuteAiCommand(nudge.commands)).then((labels: string[]) => {
                                     setErpPulseTick((t) => t + 1);
                                     if (labels.length > 0) {
@@ -2349,6 +2390,76 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                               >
                                 تأیید و ثبت همه به‌عنوان پیش‌نویس
                               </button>
+                            )}
+                          </div>
+                        )}
+
+                        {msg.pendingCommands && msg.pendingCommands.length > 0 && (
+                          <div className="mt-1 p-3 rounded-2xl bg-amber-500/[0.08] dark:bg-amber-500/[0.12] border border-amber-500/35 space-y-2 text-[11.5px]">
+                            <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                              <Icon name="settings_suggest" className="w-4 h-4 shrink-0" />
+                              <span>پیش‌نمایش عملیات پیشنهادی ({toPersianDigits(msg.pendingCommands.length)})</span>
+                            </div>
+                            <ul className="space-y-1 text-[11px] text-light-on-surface dark:text-dark-on-surface">
+                              {msg.pendingCommands.map((cmd, idx) => (
+                                <li key={idx} className="flex items-start gap-1.5">
+                                  <span className="text-amber-600 dark:text-amber-300 font-bold">•</span>
+                                  <span className="min-w-0 leading-relaxed">{cmd.label}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            {msg.pendingCommandsStatus === 'executed' ? (
+                              <div className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                <Icon name="check" className="w-4 h-4" />
+                                <span>تایید و با موفقیت اجرا شد</span>
+                              </div>
+                            ) : msg.pendingCommandsStatus === 'cancelled' ? (
+                              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-light-on-surface-variant">
+                                <Icon name="close" className="w-3.5 h-3.5" />
+                                <span>عملیات لغو شد</span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!onExecuteAiCommand) return;
+                                    void Promise.resolve(onExecuteAiCommand(msg.pendingCommands!)).then((labels) => {
+                                      setErpPulseTick((t) => t + 1);
+                                      setMessages((prev) =>
+                                        prev.map((m) =>
+                                          m.id === msg.id
+                                            ? {
+                                                ...m,
+                                                pendingCommandsStatus: 'executed',
+                                                appliedLabels: [...(m.appliedLabels ?? []), ...labels],
+                                              }
+                                            : m
+                                        )
+                                      );
+                                    });
+                                  }}
+                                  className="flex-1 min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer inline-flex items-center justify-center gap-1"
+                                >
+                                  <Icon name="check" className="w-3.5 h-3.5" />
+                                  <span>تایید و اجرا</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMessages((prev) =>
+                                      prev.map((m) =>
+                                        m.id === msg.id ? { ...m, pendingCommandsStatus: 'cancelled' } : m
+                                      )
+                                    );
+                                    onNotify('اجرای عملیات پیشنهادی لغو شد.');
+                                  }}
+                                  className="min-h-[34px] px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer inline-flex items-center justify-center gap-1"
+                                >
+                                  <Icon name="close" className="w-3.5 h-3.5" />
+                                  <span>انصراف</span>
+                                </button>
+                              </div>
                             )}
                           </div>
                         )}
@@ -2781,6 +2892,6 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         )}
         </AnimatePresence>
       </motion.aside>
-    </>
+    </ModalPortal>
   );
 };

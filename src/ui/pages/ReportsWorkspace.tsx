@@ -5,10 +5,13 @@ import {
   BH_SPRING,
   BH_SPRING_SOFT,
   BH_TRANSITION_FAST,
+  HoldToConfirmButton,
+  TapPillGlide,
   useMotionAllowed,
 } from '../components/MotionPrimitives';
 import { MobileTableStatusBar } from '../components/MobileTableStatusBar';
 import { MoreActionsMenu } from '../components/MoreActionsMenu';
+import { ModalPortal } from '../components/ModalPortal';
 import {
   computeLive12MonthAnalytics,
   computeLiveFinancialRatios,
@@ -67,7 +70,13 @@ import {
 import {
   HolooApexReportPrintSheet,
   type HolooApexPrintTheme,
+  type PrintableJournalBookRow,
 } from '../components/reports/HolooApexReportPrintSheet';
+import {
+  computeSeasonalTaxReport,
+  SHAMSI_SEASON_QUARTERS,
+  type SeasonalTaxQuarterKey,
+} from '../../core/services/holooCorporateEngine';
 import { DynamicReportBuilderPanel } from '../components/reports/DynamicReportBuilderPanel';
 import { PredictiveBiDashboardPanel } from '../components/reports/PredictiveBiDashboardPanel';
 import {
@@ -108,9 +117,11 @@ type ReportKind =
   | 'trial_balance'
   | 'moroor'
   | 'account_ledger'
+  | 'journal_book'
   | 'profit_loss'
   | 'balance_sheet'
   | 'cashflow'
+  | 'seasonal_tax'
   | 'party_ledger'
   | 'aging'
   | 'product_profit'
@@ -120,13 +131,44 @@ type ReportKind =
   | 'dynamic_builder'
   | 'predictive_bi';
 
+type ReportCategoryKey = 'financial' | 'operations' | 'bi';
+
+const REPORT_CATEGORIES: { id: ReportCategoryKey; label: string; tabs: ReportKind[] }[] = [
+  {
+    id: 'financial',
+    label: 'صورت‌های مالی و قانونی',
+    tabs: [
+      'trial_balance',
+      'moroor',
+      'account_ledger',
+      'journal_book',
+      'profit_loss',
+      'balance_sheet',
+      'cashflow',
+      'seasonal_tax',
+    ],
+  },
+  {
+    id: 'operations',
+    label: 'عملیاتی و اشخاص',
+    tabs: ['party_ledger', 'aging', 'product_profit', 'commissions', 'abc_analysis', 'consolidated'],
+  },
+  {
+    id: 'bi',
+    label: 'هوشمند و BI',
+    tabs: ['dynamic_builder', 'predictive_bi'],
+  },
+];
+
 const REPORT_TABS: { id: ReportKind; label: string }[] = [
   { id: 'trial_balance', label: 'تراز آزمایشی' },
   { id: 'moroor', label: 'مرور حساب‌ها (گروه/کل/معین)' },
   { id: 'account_ledger', label: 'دفتر کل و معین' },
+  { id: 'journal_book', label: 'دفتر روزنامه رسمی' },
   { id: 'profit_loss', label: 'سود و زیان' },
   { id: 'balance_sheet', label: 'ترازنامه' },
   { id: 'cashflow', label: 'جریان وجوه نقد' },
+  { id: 'seasonal_tax', label: 'گزارش فصلی ماده ۱۶۹ و ارزش افزوده' },
   { id: 'party_ledger', label: 'دفتر تفصیلی اشخاص' },
   { id: 'aging', label: 'سنی مطالبات (Aging)' },
   { id: 'product_profit', label: 'سودآوری کالا و فاکتور' },
@@ -236,6 +278,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
   // Product profit view toggle
   const [profitMode, setProfitMode] = useState<'product' | 'invoice'>('product');
+
+  // Statutory Seasonal Tax state (گزارش فصلی ماده ۱۶۹ و ارزش افزوده)
+  const [taxQuarter, setTaxQuarter] = useState<SeasonalTaxQuarterKey>('all');
+  const [seasonalTaxDirection, setSeasonalTaxDirection] = useState<'sale' | 'purchase'>('sale');
 
   // Month-End Close Checklist modal
   const [closeModalOpen, setCloseModalOpen] = useState(false);
@@ -653,6 +699,117 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     dateTo,
   ]);
 
+  const accountTitleByCode = useMemo(() => {
+    const map = new Map<string, { title: string; group?: string }>();
+    for (const acc of accounts) {
+      map.set(normalizeDigitsToAscii(acc.code).trim(), {
+        title: acc.title,
+        group: acc.group,
+      });
+    }
+    return map;
+  }, [accounts]);
+
+  const journalBookData = useMemo(() => {
+    const sorted = [...filteredJournals].sort((a, b) => {
+      const dateCmp = normalizeShamsiDatePadded(a.date || '').localeCompare(
+        normalizeShamsiDatePadded(b.date || ''),
+        'en'
+      );
+      if (dateCmp !== 0) return dateCmp;
+      return normalizeDigitsToAscii(a.docNumber || '').localeCompare(
+        normalizeDigitsToAscii(b.docNumber || ''),
+        'en',
+        { numeric: true }
+      );
+    });
+
+    const rows: Array<
+      PrintableJournalBookRow & {
+        status: string;
+        group: string;
+      }
+    > = [];
+    const docIds = new Set<string>();
+
+    for (const j of sorted) {
+      const lines =
+        j.lineItems && j.lineItems.length > 0
+          ? j.lineItems.map((l, idx) => ({
+              id: `${j.id}-jb-${idx}`,
+              accountCode: l.accountCode,
+              description: l.description || j.description,
+              partyOrTafsil: [l.partyName || j.partyName, l.costCenter || j.costCenter, l.projectCode]
+                .filter(Boolean)
+                .join(' · '),
+              debit: Math.round(Number(l.debit) || 0),
+              credit: Math.round(Number(l.credit) || 0),
+            }))
+          : [
+              {
+                id: `${j.id}-jb-h`,
+                accountCode: j.accountCode,
+                description: j.description,
+                partyOrTafsil: [j.partyName, j.costCenter].filter(Boolean).join(' · '),
+                debit: Math.round(Number(j.debit) || 0),
+                credit: Math.round(Number(j.credit) || 0),
+              },
+            ];
+
+      for (const ln of lines) {
+        const normCode = normalizeDigitsToAscii(ln.accountCode || '').trim();
+        const meta = accountTitleByCode.get(normCode);
+        const accountTitle = meta?.title || 'سرفصل حساب';
+        const group = meta?.group || '';
+        if (groupFilter !== 'همه' && group && group !== groupFilter) continue;
+        if (
+          search.trim() &&
+          !matchesSearchQuery(
+            `${j.docNumber} ${j.date} ${ln.accountCode} ${accountTitle} ${ln.description} ${ln.partyOrTafsil} ${j.status}`,
+            search
+          )
+        ) {
+          continue;
+        }
+        docIds.add(j.id);
+        rows.push({
+          id: ln.id,
+          docNumber: j.docNumber,
+          date: j.date,
+          accountCode: ln.accountCode,
+          accountTitle,
+          partyOrTafsil: ln.partyOrTafsil,
+          description: ln.description,
+          debit: ln.debit,
+          credit: ln.credit,
+          status: j.status,
+          group,
+        });
+      }
+    }
+
+    const totalDebit = rows.reduce((s, r) => s + r.debit, 0);
+    const totalCredit = rows.reduce((s, r) => s + r.credit, 0);
+
+    return {
+      rows,
+      voucherCount: docIds.size,
+      totalDebit,
+      totalCredit,
+      isBalanced: Math.abs(totalDebit - totalCredit) <= 10,
+    };
+  }, [filteredJournals, accountTitleByCode, groupFilter, search]);
+
+  const seasonalTaxReport = useMemo(
+    () =>
+      computeSeasonalTaxReport({
+        invoices,
+        parties,
+        quarter: taxQuarter,
+      }),
+    [invoices, parties, taxQuarter]
+  );
+
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
     if (trialColsCount === 2) {
@@ -729,6 +886,53 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         ])
       );
       onNotify('گزارش سودآوری واقعی FIFO کالاها در قالب CSV دانلود شد.');
+      return;
+    }
+    if (reportKind === 'journal_book') {
+      downloadCsvFile(
+        `billion-journal-book-${company.fiscalYear}.csv`,
+        ['ردیف', 'شماره سند', 'تاریخ', 'کد حساب', 'عنوان حساب', 'تفصیلی / طرف حساب', 'شرح آرتیکل', 'بدهکار', 'بستانکار', 'وضعیت'],
+        journalBookData.rows.map((r, idx) => [
+          idx + 1,
+          r.docNumber,
+          r.date,
+          r.accountCode,
+          r.accountTitle,
+          r.partyOrTafsil || '—',
+          r.description,
+          r.debit,
+          r.credit,
+          r.status,
+        ])
+      );
+      onNotify('دفتر روزنامه رسمی در قالب CSV دانلود شد.');
+      return;
+    }
+    if (reportKind === 'seasonal_tax') {
+      const combinedRows = [
+        ...seasonalTaxReport.saleRows.map((r) => ({ ...r, kindLabel: 'فروش / ارائه خدمات' })),
+        ...seasonalTaxReport.purchaseRows.map((r) => ({ ...r, kindLabel: 'خرید / دریافت خدمات' })),
+      ];
+      downloadCsvFile(
+        `billion-seasonal-tax-${taxQuarter}-${company.fiscalYear}.csv`,
+        ['نوع معامله', 'کد طرف حساب', 'نام طرف حساب', 'شناسه/کد ملی', 'کد اقتصادی', 'کد پستی', 'تعداد فاکتور', 'برگشتی', 'ناخالص', 'تخفیف', 'مشمول مالیات', 'ارزش افزوده', 'جمع کل'],
+        combinedRows.map((r) => [
+          r.kindLabel,
+          r.partyCode,
+          r.partyName,
+          r.nationalId || '—',
+          r.economicCode || '—',
+          r.postalCode || '—',
+          r.invoiceCount,
+          r.returnCount,
+          r.grossIrr,
+          r.discountIrr,
+          r.netTaxableIrr,
+          r.vatIrr,
+          r.grandTotalIrr,
+        ])
+      );
+      onNotify('گزارش فصلی ماده ۱۶۹ و ارزش افزوده در قالب CSV دانلود شد.');
       return;
     }
     const headers = [...(showRowNumbers ? ['ردیف'] : []), ...visibleColumns.map((c) => c.label)];
@@ -961,39 +1165,78 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* 14 Report Kind Pills */}
-        <div className="pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant/55 dark:border-dark-outline-variant/55">
-          {REPORT_TABS.map((rk) => {
-            const active = reportKind === rk.id;
-            return (
-              <button
-                key={rk.id}
-                type="button"
-                onClick={() => setReportKind(rk.id)}
-                className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  active
-                    ? 'text-white'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-primary/40 border border-transparent text-light-on-surface dark:text-dark-on-surface'
-                }`}
+        {/* 2-Level Categorized Report Tabs (3 Groups -> Active Sub-Tabs) */}
+        {(() => {
+          const activeCategory =
+            REPORT_CATEGORIES.find((cat) => cat.tabs.includes(reportKind)) ?? REPORT_CATEGORIES[0];
+          const visibleSubTabs = activeCategory.tabs
+            .map((id) => REPORT_TABS.find((t) => t.id === id))
+            .filter((t): t is { id: ReportKind; label: string } => Boolean(t));
+          return (
+            <div className="pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2">
+              <div
+                role="tablist"
+                aria-label="دسته‌بندی گزارش‌ها"
+                className="inline-flex self-start max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-xl p-1 bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant/65 dark:border-dark-outline-variant/65"
               >
-                {active && (
-                  <motion.span
-                    layoutId={motionAllowed ? 'reports-kind-pill' : undefined}
-                    transition={BH_SPRING}
-                    className="absolute inset-0 rounded-full bg-light-primary -z-0"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">{rk.label}</span>
-              </button>
-            );
-          })}
-          </div>
-        </div>
+                {REPORT_CATEGORIES.map((cat) => {
+                  const isCatActive = cat.id === activeCategory.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isCatActive}
+                      onClick={() => {
+                        if (!cat.tabs.includes(reportKind)) {
+                          setReportKind(cat.tabs[0]);
+                        }
+                      }}
+                      className={`relative px-3 py-1.5 rounded-lg text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        isCatActive
+                          ? 'text-white'
+                          : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-low/70'
+                      }`}
+                    >
+                      {isCatActive && <TapPillGlide layoutId="reports-category-pill" />}
+                      <span className="relative z-10">{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {visibleSubTabs.map((rk) => {
+                  const active = reportKind === rk.id;
+                  return (
+                    <button
+                      key={rk.id}
+                      type="button"
+                      onClick={() => setReportKind(rk.id)}
+                      className={`relative px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+                        active
+                          ? 'text-light-primary dark:text-dark-primary border-light-primary/40 bg-light-primary/8 dark:bg-dark-primary/15'
+                          : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/40 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/35'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId={motionAllowed ? 'reports-subtab-pill' : undefined}
+                          transition={BH_SPRING}
+                          className="absolute inset-0 rounded-lg border border-light-primary/50 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10">{rk.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Mobile Sticky Search & Filter Bar */}
-        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+        <div className="sm:hidden sticky top-[calc(var(--bh-header-height,56px)+var(--bh-header-top-gap,0px)+6px)] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
           <div className="relative flex-1 min-w-0">
             <Icon name="search" className="w-[16px] h-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
             <input
@@ -1860,6 +2103,363 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         )}
 
+        {reportKind === 'journal_book' && (
+          <div className="space-y-3 text-[12px]">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">تعداد اسناد و آرتیکل‌ها</div>
+                <div className="font-bold tabular-nums">
+                  {toPersianDigits(journalBookData.voucherCount)} سند · {toPersianDigits(journalBookData.rows.length)} آرتیکل
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">جمع ستون بدهکار</div>
+                <div className="font-bold bh-debit tabular-nums sensitive-money">
+                  {formatMoney(journalBookData.totalDebit, currencyUnit, false)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">جمع ستون بستانکار</div>
+                <div className="font-bold bh-credit tabular-nums sensitive-money">
+                  {formatMoney(journalBookData.totalCredit, currencyUnit, false)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="text-[11px] text-light-on-surface-variant">وضعیت توازن دفتر روزنامه</div>
+                <div className={`font-bold ${journalBookData.isBalanced ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {journalBookData.isBalanced
+                    ? 'کاملاً متوازن'
+                    : `اختلاف ${formatMoney(Math.abs(journalBookData.totalDebit - journalBookData.totalCredit), currencyUnit)}`}
+                </div>
+              </div>
+            </div>
+
+            <div className="md:hidden space-y-2.5">
+              {journalBookData.rows.map((r, idx) => (
+                <div key={r.id} className="bh-mobile-card text-[12px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold">
+                      {toPersianDigits(idx + 1)}. سند {toPersianDigits(r.docNumber)}
+                    </span>
+                    <span className="text-[11px] text-light-on-surface-variant tabular-nums">
+                      {toPersianDigits(r.date)} · {r.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAccount(r.accountCode, r.accountTitle)}
+                      className="text-start hover:text-light-primary cursor-pointer"
+                    >
+                      {toPersianDigits(r.accountCode)} — {r.accountTitle}
+                    </button>
+                  </div>
+                  <div className="text-[11.5px] text-light-on-surface dark:text-dark-on-surface">{r.description}</div>
+                  {r.partyOrTafsil && (
+                    <div className="text-[10.5px] text-light-on-surface-variant">{r.partyOrTafsil}</div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[10.5px] text-light-on-surface-variant">بدهکار</div>
+                      <div className="font-semibold bh-money bh-debit sensitive-money">
+                        {r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}
+                      </div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[10.5px] text-light-on-surface-variant">بستانکار</div>
+                      <div className="font-semibold bh-money bh-credit sensitive-money">
+                        {r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {journalBookData.rows.length === 0 && (
+                <div className="bh-mobile-card text-center text-light-on-surface-variant py-6">
+                  سند یا آرتیکلی با فیلترهای انتخابی برای دفتر روزنامه یافت نشد.
+                </div>
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[820px] text-start border-collapse">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2 text-start w-12">ردیف</th>
+                    <th className="py-2 px-2 text-start">شماره سند</th>
+                    <th className="py-2 px-2 text-start">تاریخ</th>
+                    <th className="py-2 px-2 text-start">کد حساب</th>
+                    <th className="py-2 px-2 text-start">عنوان سرفصل</th>
+                    <th className="py-2 px-2 text-start">تفصیلی / طرف حساب</th>
+                    <th className="py-2 px-2 text-start">شرح آرتیکل</th>
+                    <th className="py-2 px-2 text-end">بدهکار</th>
+                    <th className="py-2 px-2 text-end">بستانکار</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                  {journalBookData.rows.map((r, idx) => (
+                    <tr key={r.id} className="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                      <td className="py-2 px-2 tabular-nums text-light-on-surface-variant">{toPersianDigits(idx + 1)}</td>
+                      <td className="py-2 px-2 font-mono font-bold whitespace-nowrap">{toPersianDigits(r.docNumber)}</td>
+                      <td className="py-2 px-2 tabular-nums whitespace-nowrap">{toPersianDigits(r.date)}</td>
+                      <td className="py-2 px-2 font-mono text-[11px]">{toPersianDigits(r.accountCode)}</td>
+                      <td className="py-2 px-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectAccount(r.accountCode, r.accountTitle)}
+                          className="font-semibold hover:text-light-primary cursor-pointer text-start"
+                        >
+                          {r.accountTitle}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-[11px] text-light-on-surface-variant">{r.partyOrTafsil || '—'}</td>
+                      <td className="py-2 px-2">{r.description}</td>
+                      <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                        {r.debit > 0 ? formatMoney(r.debit, currencyUnit, false) : '—'}
+                      </td>
+                      <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                        {r.credit > 0 ? formatMoney(r.credit, currencyUnit, false) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                  {journalBookData.rows.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="py-6 text-center text-light-on-surface-variant">
+                        سند یا آرتیکلی در این بازه و فیلتر برای دفتر روزنامه رسمی ثبت نشده است.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/60 dark:bg-dark-surface-container/60">
+                    <td colSpan={7} className="py-2 px-2">
+                      جمع کل دفتر روزنامه رسمی ({toPersianDigits(journalBookData.voucherCount)} سند)
+                    </td>
+                    <td className="py-2 px-2 text-end bh-money bh-debit sensitive-money">
+                      {formatMoney(journalBookData.totalDebit, currencyUnit, false)}
+                    </td>
+                    <td className="py-2 px-2 text-end bh-money bh-credit sensitive-money">
+                      {formatMoney(journalBookData.totalCredit, currencyUnit, false)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {reportKind === 'seasonal_tax' && (() => {
+          const rawRows =
+            seasonalTaxDirection === 'sale'
+              ? seasonalTaxReport.saleRows
+              : seasonalTaxReport.purchaseRows;
+          const visibleRows = search.trim()
+            ? rawRows.filter((r) =>
+                matchesSearchQuery(
+                  `${r.partyName} ${r.partyCode} ${r.nationalId} ${r.economicCode} ${r.postalCode}`,
+                  search
+                )
+              )
+            : rawRows;
+          const totGross = visibleRows.reduce((s, r) => s + r.grossIrr, 0);
+          const totDisc = visibleRows.reduce((s, r) => s + r.discountIrr, 0);
+          const totTaxable = visibleRows.reduce((s, r) => s + r.netTaxableIrr, 0);
+          const totVat = visibleRows.reduce((s, r) => s + r.vatIrr, 0);
+          const totGrand = visibleRows.reduce((s, r) => s + r.grandTotalIrr, 0);
+          return (
+            <div className="space-y-3 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SHAMSI_SEASON_QUARTERS.map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      title={q.monthsLabel}
+                      onClick={() => setTaxQuarter(q.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11.5px] font-semibold cursor-pointer whitespace-nowrap ${
+                        taxQuarter === q.id
+                          ? 'bg-light-primary text-white'
+                          : 'bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant'
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setSeasonalTaxDirection('sale')}
+                    className={`px-3 py-1.5 font-semibold cursor-pointer whitespace-nowrap ${
+                      seasonalTaxDirection === 'sale'
+                        ? 'bg-light-tertiary text-white'
+                        : 'bg-light-surface-container-low dark:bg-dark-surface-container'
+                    }`}
+                  >
+                    فروش و خدمات ({toPersianDigits(seasonalTaxReport.saleRows.length)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSeasonalTaxDirection('purchase')}
+                    className={`px-3 py-1.5 font-semibold cursor-pointer whitespace-nowrap ${
+                      seasonalTaxDirection === 'purchase'
+                        ? 'bg-light-tertiary text-white'
+                        : 'bg-light-surface-container-low dark:bg-dark-surface-container'
+                    }`}
+                  >
+                    خرید و دریافت خدمات ({toPersianDigits(seasonalTaxReport.purchaseRows.length)})
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="text-[11px] text-light-on-surface-variant">خالص فروش مشمول</div>
+                  <div className="font-bold bh-money sensitive-money">
+                    {formatMoney(seasonalTaxReport.salesNetTaxableIrr, currencyUnit, false)}
+                  </div>
+                  <div className="text-[10.5px] text-light-on-surface-variant tabular-nums">
+                    ارزش افزوده: {formatMoney(seasonalTaxReport.salesVatIrr, currencyUnit, false)}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="text-[11px] text-light-on-surface-variant">خالص خرید مشمول</div>
+                  <div className="font-bold bh-money sensitive-money">
+                    {formatMoney(seasonalTaxReport.purchaseNetTaxableIrr, currencyUnit, false)}
+                  </div>
+                  <div className="text-[10.5px] text-light-on-surface-variant tabular-nums">
+                    ارزش افزوده: {formatMoney(seasonalTaxReport.purchaseVatIrr, currencyUnit, false)}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    {seasonalTaxReport.netVatPayableIrr >= 0 ? 'مالیات ارزش افزوده قابل پرداخت' : 'اضافه پرداخت / اعتبار مالیاتی'}
+                  </div>
+                  <div className={`font-bold bh-money sensitive-money ${seasonalTaxReport.netVatPayableIrr >= 0 ? 'bh-debit' : 'text-success'}`}>
+                    {formatMoney(Math.abs(seasonalTaxReport.netVatPayableIrr), currencyUnit, false)}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="text-[11px] text-light-on-surface-variant">نقص اطلاعات مالیاتی (ماده ۱۶۹)</div>
+                  <div className={`font-bold ${seasonalTaxReport.missingTaxIdCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-success'}`}>
+                    {seasonalTaxReport.missingTaxIdCount > 0
+                      ? `${toPersianDigits(seasonalTaxReport.missingTaxIdCount)} مؤدی بدون شناسه/کد اقتصادی`
+                      : 'اطلاعات هویتی کامل'}
+                  </div>
+                </div>
+              </div>
+
+              {seasonalTaxReport.missingTaxIdCount > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11.5px]">
+                  توصیه سامانه مودیان و ماده ۱۶۹: برای {toPersianDigits(seasonalTaxReport.missingTaxIdCount)} طرف‌حساب، شناسه/کد ملی یا کد اقتصادی ثبت نشده است؛ از بخش «طرف حساب‌ها» اطلاعات را تکمیل کنید.
+                </div>
+              )}
+
+              <div className="md:hidden space-y-2.5">
+                {visibleRows.map((r) => (
+                  <div key={r.key} className="bh-mobile-card text-[12px]">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold">{r.partyName}</div>
+                        <div className="text-[10.5px] text-light-on-surface-variant tabular-nums">
+                          ملی/شناسه: {r.nationalId ? toPersianDigits(r.nationalId) : 'ثبت‌نشده'} · اقتصادی: {r.economicCode ? toPersianDigits(r.economicCode) : '—'}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0">
+                        {toPersianDigits(r.invoiceCount)} فاکتور
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                      <div>
+                        <div className="text-[10.5px] text-light-on-surface-variant">مشمول مالیات</div>
+                        <div className="font-semibold bh-money sensitive-money">{formatMoney(r.netTaxableIrr, currencyUnit, false)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] text-light-on-surface-variant">ارزش افزوده</div>
+                        <div className="font-semibold bh-money sensitive-money">{formatMoney(r.vatIrr, currencyUnit, false)}</div>
+                      </div>
+                      <div className="text-end">
+                        <div className="text-[10.5px] text-light-on-surface-variant">جمع کل</div>
+                        <div className="font-bold bh-money sensitive-money">{formatMoney(r.grandTotalIrr, currencyUnit, false)}</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {visibleRows.length === 0 && (
+                  <div className="bh-mobile-card text-center text-light-on-surface-variant py-6">
+                    فاکتور قطعی در این بخش و فصل یافت نشد.
+                  </div>
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto max-h-[60vh] bh-table-sticky-head">
+                <table className="w-full min-w-[920px] text-start border-collapse">
+                  <thead>
+                    <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                      <th className="py-2 px-2 text-start">ردیف</th>
+                      <th className="py-2 px-2 text-start">کد</th>
+                      <th className="py-2 px-2 text-start">نام طرف حساب</th>
+                      <th className="py-2 px-2 text-start">شناسه/کد ملی</th>
+                      <th className="py-2 px-2 text-start">کد اقتصادی</th>
+                      <th className="py-2 px-2 text-start">کدپستی</th>
+                      <th className="py-2 px-2 text-center">فاکتور / برگشت</th>
+                      <th className="py-2 px-2 text-end">مبلغ ناخالص</th>
+                      <th className="py-2 px-2 text-end">تخفیفات</th>
+                      <th className="py-2 px-2 text-end">خالص مشمول</th>
+                      <th className="py-2 px-2 text-end">ارزش افزوده</th>
+                      <th className="py-2 px-2 text-end">جمع کل</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                    {visibleRows.map((r, idx) => (
+                      <tr key={r.key} className="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                        <td className="py-2 px-2 tabular-nums text-light-on-surface-variant">{toPersianDigits(idx + 1)}</td>
+                        <td className="py-2 px-2 font-mono text-[11px]">{toPersianDigits(r.partyCode)}</td>
+                        <td className="py-2 px-2 font-semibold">
+                          {r.partyName}
+                          {r.missingTaxIdentity && (
+                            <span className="ms-1.5 text-[10px] text-amber-700 dark:text-amber-300 font-normal">
+                              (ناقص)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2 font-mono text-[11px]">{r.nationalId ? toPersianDigits(r.nationalId) : '—'}</td>
+                        <td className="py-2 px-2 font-mono text-[11px]">{r.economicCode ? toPersianDigits(r.economicCode) : '—'}</td>
+                        <td className="py-2 px-2 font-mono text-[11px]">{r.postalCode ? toPersianDigits(r.postalCode) : '—'}</td>
+                        <td className="py-2 px-2 text-center tabular-nums">
+                          {toPersianDigits(r.invoiceCount)} / {toPersianDigits(r.returnCount)}
+                        </td>
+                        <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(r.grossIrr, currencyUnit, false)}</td>
+                        <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(r.discountIrr, currencyUnit, false)}</td>
+                        <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(r.netTaxableIrr, currencyUnit, false)}</td>
+                        <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(r.vatIrr, currencyUnit, false)}</td>
+                        <td className="py-2 px-2 text-end font-bold bh-money sensitive-money">{formatMoney(r.grandTotalIrr, currencyUnit, false)}</td>
+                      </tr>
+                    ))}
+                    {visibleRows.length === 0 && (
+                      <tr>
+                        <td colSpan={12} className="py-6 text-center text-light-on-surface-variant">
+                          فاکتور قطعی در این بخش و فصل ثبت نشده است.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container-low/60 dark:bg-dark-surface-container/60">
+                      <td colSpan={7} className="py-2 px-2">جمع کل ({toPersianDigits(visibleRows.length)} مؤدی)</td>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(totGross, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(totDisc, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(totTaxable, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(totVat, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end bh-money sensitive-money">{formatMoney(totGrand, currencyUnit, false)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+
         {reportKind === 'profit_loss' && (
           <ReportsProfitLossTab
             liveRatios={liveRatios}
@@ -2100,6 +2700,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           const isTrialBalanced = trialDiffIrr <= 10;
           const canLockPeriod = isTrialBalanced && draftsPending === 0;
           return (
+          <ModalPortal>
           <motion.div
             key="reports-close-modal-backdrop"
             className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
@@ -2189,12 +2790,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 >
                   بستن
                 </button>
-                <motion.button
-                  type="button"
+                <HoldToConfirmButton
                   disabled={!canLockPeriod}
-                  whileHover={motionAllowed && canLockPeriod ? { y: -1 } : undefined}
-                  whileTap={motionAllowed && canLockPeriod ? { scale: 0.97 } : undefined}
-                  onClick={() => {
+                  label="تایید و قفل دوره تا این تاریخ"
+                  holdLabel="در حال تایید قفل دوره..."
+                  icon="lock"
+                  tone="warning"
+                  onConfirm={() => {
                     const normalized = normalizeShamsiDatePadded(lockPeriodDate);
                     if (!isValidShamsiDate(normalized)) {
                       onNotify('تاریخ پایان قفل دوره از نظر تقویم شمسی معتبر نیست (فرمت صحیح: ۱۴۰۴/۰۹/۳۰).');
@@ -2207,13 +2809,11 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     }
                     setCloseModalOpen(false);
                   }}
-                  className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-45 cursor-pointer"
-                >
-                  تایید و قفل دوره تا این تاریخ
-                </motion.button>
+                />
               </div>
             </motion.div>
           </motion.div>
+          </ModalPortal>
           );
         })()}
       </AnimatePresence>
@@ -2221,6 +2821,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       {/* ReportPrintPdfModal */}
       <AnimatePresence>
         {printPdfModalOpen && (
+          <ModalPortal>
           <motion.div
             key="reports-print-pdf-modal"
             initial={motionAllowed ? { opacity: 0 } : false}
@@ -2389,9 +2990,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               includePartyCheques={includePartyCheques}
               agingBuckets={agingBreakdown}
               consolidatedResult={consolidatedResult}
+              journalBookRows={journalBookData.rows}
+              seasonalTaxReport={seasonalTaxReport}
             />
           </div>
         </motion.div>
+        </ModalPortal>
       )}
       </AnimatePresence>
       <MobileTableStatusBar count={filteredInvoices.length} label="رکورد گزارش" />

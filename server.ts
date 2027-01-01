@@ -296,6 +296,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
 - create_reorder_pr () — ساخت خودکار درخواست خرید (PR) از کالاهای کم‌موجود و پرریسک
 - add_custom_field (fieldEntity: parties|invoices|inventory, fieldLabel, fieldType?: text|number|date|boolean)
 - open_settings_tab (settingsTab: profile|company|invoice|schema|backup|p2p|diagnostics)
+- export_report (reportKind: full_erp|parties|invoices|inventory|crm|support|procurement|predictive_bi) — دانلود مستقیم گزارش اکسل راست‌به‌چپ
 - set_theme (mode: light | dark | aura)
 - set_accent_preset (presetId: billion-crimson | apex-indigo | emerald-treasury | royal-sapphire | executive-amber)
 - set_font_scale (scale: sm | md | lg)
@@ -418,6 +419,7 @@ export async function createServerApp(options: CreateServerAppOptions = {}) {
                     fieldEntity: { type: 'string' },
                     fieldLabel: { type: 'string' },
                     fieldType: { type: 'string' },
+                    reportKind: { type: 'string' },
                     settingsTab: { type: 'string' },
                   },
                   required: ['type', 'label'],

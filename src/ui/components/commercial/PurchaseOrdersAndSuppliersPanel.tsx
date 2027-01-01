@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Icon } from '../Icon';
+import { HoldToConfirmButton } from '../MotionPrimitives';
 import {
   computeSupplierRankings,
   evaluatePoThreeWayMatch,
@@ -203,6 +204,22 @@ export const PurchaseOrdersAndSuppliersPanel: React.FC<PurchaseOrdersAndSupplier
                             >
                               {po.onTimeDelivery !== false ? 'به‌موقع' : 'با تاخیر'}
                             </button>
+                          )}
+                          {po.status === 'لغوشده' && (
+                            <HoldToConfirmButton
+                              label="حذف"
+                              holdLabel="نگه دارید..."
+                              icon="delete"
+                              tone="danger"
+                              onConfirm={() => {
+                                onUpdateState({
+                                  ...state,
+                                  purchaseOrders: state.purchaseOrders.filter((x) => x.id !== po.id),
+                                });
+                                onNotify(`سفارش لغوشده ${po.poNumber} حذف شد.`);
+                              }}
+                              className="px-2 py-1 rounded-lg text-[10.5px] font-semibold"
+                            />
                           )}
                         </div>
                       </td>

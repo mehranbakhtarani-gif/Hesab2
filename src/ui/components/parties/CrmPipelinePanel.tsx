@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
+import { HoldToConfirmButton } from '../MotionPrimitives';
+import { BottomSheetGrabHandle } from '../UiPrimitives';
 import {
   computeCrmPipelineMetrics,
   CRM_SOURCES,
@@ -33,6 +35,11 @@ export const CrmPipelinePanel: React.FC<CrmPipelinePanelProps> = ({
 }) => {
   const today = getTodayShamsi();
   const [leads, setLeads] = useState<CrmLeadRecord[]>(() => loadCrmLeads());
+  useEffect(() => {
+    const onChanged = () => setLeads(loadCrmLeads());
+    window.addEventListener('bh-erp-modules-changed', onChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onChanged);
+  }, []);
   const [search, setSearch] = useState('');
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -427,7 +434,7 @@ export const CrmPipelinePanel: React.FC<CrmPipelinePanelProps> = ({
 
       {formOpen && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           onClick={() => setFormOpen(false)}
@@ -435,13 +442,14 @@ export const CrmPipelinePanel: React.FC<CrmPipelinePanelProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSave}
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
           >
+            <BottomSheetGrabHandle />
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant">
               <h2 className="font-title text-[14px] font-bold">
                 {editingId ? 'ویرایش سرنخ / فرصت فروش' : 'ثبت سرنخ / فرصت فروش جدید'}
               </h2>
-              <button type="button" onClick={() => setFormOpen(false)} className="cursor-pointer">
+              <button type="button" onClick={() => setFormOpen(false)} className="cursor-pointer p-1.5 rounded-full hover:bg-light-surface-container">
                 <Icon name="close" className="w-4 h-4" />
               </button>
             </div>
@@ -566,17 +574,18 @@ export const CrmPipelinePanel: React.FC<CrmPipelinePanelProps> = ({
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant">
               <div>
                 {editingId && (
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <HoldToConfirmButton
+                    label="حذف سرنخ"
+                    holdLabel="نگه دارید..."
+                    icon="delete"
+                    tone="danger"
+                    onConfirm={() => {
                       persist(leads.filter((l) => l.id !== editingId));
                       setFormOpen(false);
                       onNotify('سرنخ حذف شد.');
                     }}
-                    className="px-3 py-1.5 rounded-lg text-rose-600 font-semibold cursor-pointer"
-                  >
-                    حذف
-                  </button>
+                    className="px-3 py-1.5 rounded-lg text-[11.5px] font-semibold"
+                  />
                 )}
               </div>
               <div className="flex items-center gap-2">

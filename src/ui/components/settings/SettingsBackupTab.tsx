@@ -12,6 +12,7 @@ import {
 } from '../../../core/storage/localStorage';
 import { getActiveDeviceShortCode } from '../../../core/sync/types';
 import { Icon } from '../Icon';
+import { HoldToConfirmButton, ProgressButton } from '../MotionPrimitives';
 import { AutoSnapshotsPanel } from '../UtilityModals';
 
 const CloudSyncPanel = lazy(() =>
@@ -220,14 +221,14 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
           <button type="button" onClick={handleDownloadJsonBackup} className="px-3.5 py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
             دانلود فایل پشتیبان JSON
           </button>
-          <button
-            type="button"
+          <ProgressButton
             onClick={handleSaveToLocalFolder}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-light-tertiary text-white font-semibold cursor-pointer"
+            loadingLabel="در حال ذخیره..."
+            className="px-3.5 py-2 rounded-xl bg-light-tertiary text-white font-semibold cursor-pointer"
           >
             <Icon name="folder_open" className="w-[16px] h-[16px]" />
             ذخیره مستقیم در پوشه محلی
-          </button>
+          </ProgressButton>
         </div>
       </div>
 
@@ -253,13 +254,13 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
             placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
             className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
           />
-          <button
-            type="button"
+          <ProgressButton
             onClick={handleDownloadEncryptedBackup}
+            loadingLabel="در حال رمزگذاری..."
             className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
           >
             دانلود بکاپ رمزگذاری‌شده
-          </button>
+          </ProgressButton>
         </div>
       </div>
 
@@ -402,31 +403,34 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
 
       <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
         <div className="font-bold">بازنشانی انتخابی بخش‌ها (Selective Reset Center)</div>
+        <div className="text-[11px] text-light-on-surface-variant">
+          برای جلوگیری از پاک‌سازی تصادفی، دکمه را حدود ۰.۹ ثانیه نگه دارید.
+        </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
+          <HoldToConfirmButton
+            label="بازنشانی فقط فاکتورها"
+            holdLabel="نگه دارید..."
+            tone="warning"
+            icon="delete"
             disabled={!canDeleteRecords && !canManageSettings}
-            onClick={() => onSelectiveReset('invoices')}
-            className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            بازنشانی فقط فاکتورها
-          </button>
-          <button
-            type="button"
+            onConfirm={() => onSelectiveReset('invoices')}
+          />
+          <HoldToConfirmButton
+            label="بازنشانی فقط اسناد حسابداری"
+            holdLabel="نگه دارید..."
+            tone="warning"
+            icon="delete"
             disabled={!canDeleteRecords && !canManageSettings}
-            onClick={() => onSelectiveReset('journals')}
-            className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            بازنشانی فقط اسناد حسابداری
-          </button>
-          <button
-            type="button"
+            onConfirm={() => onSelectiveReset('journals')}
+          />
+          <HoldToConfirmButton
+            label="بازنشانی تنظیمات و قالب فاکتور"
+            holdLabel="نگه دارید..."
+            tone="warning"
+            icon="refresh"
             disabled={!canManageSettings}
-            onClick={() => onSelectiveReset('settings')}
-            className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            بازنشانی تنظیمات و قالب فاکتور
-          </button>
+            onConfirm={() => onSelectiveReset('settings')}
+          />
         </div>
       </div>
 
@@ -461,14 +465,16 @@ export const SettingsBackupTab: React.FC<SettingsBackupTabProps> = ({
             تمامی تغییرات محلی و اطلاعات فعلی پاک شده و برنامه به وضعیت اولیه {toPersianDigits(company.fiscalYear)} بازمی‌گردد.
           </div>
         </div>
-        <button
-          type="button"
+        <HoldToConfirmButton
+          label="بازنشانی کامل برنامه"
+          holdLabel="در حال تایید پاک‌سازی..."
+          tone="danger"
+          icon="warning"
+          durationMs={1100}
           disabled={!canManageSettings}
-          onClick={onResetDemo}
-          className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-        >
-          بازنشانی کامل برنامه
-        </button>
+          onConfirm={onResetDemo}
+          className="px-4 py-2"
+        />
       </div>
     </div>
   );

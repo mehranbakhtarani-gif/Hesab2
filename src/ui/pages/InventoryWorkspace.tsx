@@ -1,5 +1,6 @@
 import { Icon } from '../components/Icon';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ModalPortal } from '../components/ModalPortal';
 import {
   formatMoney,
   getTodayShamsi,
@@ -34,9 +35,12 @@ import {
   convertPrimaryToSecondaryQty,
   convertSecondaryToPrimaryQty,
   getStockByWarehouse,
-  transferInventoryBetweenWarehouses,
 } from '../../core/services/holooCorporateEngine';
 import type { ProductCategoryNode, SerialLotRecord } from '../../core/services/enterprisePlusStore';
+import { CustomFieldsEditorCard } from '../components/settings/CustomFieldsEditorCard';
+import { HoldToConfirmButton } from '../components/MotionPrimitives';
+import { canViewField, loadCustomSchemaState, type CustomSchemaStoreState } from '../../core/services/portalSchemaBiEngine';
+import type { UserRole } from '../../core/domain/types';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
@@ -45,18 +49,21 @@ interface InventoryWorkspaceProps {
   currencyUnit: CurrencyUnit;
   costingMethod?: 'fifo' | 'weighted_avg';
   permissions: RbacPermissions;
+  currentRole?: UserRole;
   onAddMovement: (payload: {
     itemId: string;
     type: 'ورود' | 'خروج' | 'انتقال';
     qty: number;
     cartons?: number;
     bobbins?: number;
+    sourceWarehouse?: string;
     targetWarehouse?: string;
     unitCost: number;
     referenceDoc: string;
     source?: 'movement' | 'stocktake';
   }) => void;
   onUpsertItem: (item: InventoryItem) => void;
+  onDeleteItem?: (itemId: string) => void;
   onBulkImportItems: (items: InventoryItem[]) => void;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
   onOpenVoiceAssistant?: () => void;
@@ -74,8 +81,10 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   currencyUnit,
   costingMethod = 'fifo',
   permissions,
+  currentRole = 'cfo',
   onAddMovement,
   onUpsertItem,
+  onDeleteItem,
   onBulkImportItems,
   onBulkAdjustPrices,
   onOpenVoiceAssistant,
@@ -84,6 +93,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   fiscalYear = '1404',
   lockedPeriodUntilShamsi,
 }) => {
+  const [schemaState, setSchemaState] = useState<CustomSchemaStoreState>(() => loadCustomSchemaState());
+  useEffect(() => {
+    const onChanged = () => setSchemaState(loadCustomSchemaState());
+    window.addEventListener('bh-erp-modules-changed', onChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onChanged);
+  }, []);
+  const canViewFifoCost = canViewField(schemaState, currentRole, 'fifoUnitCost');
   const normalizedFy = normalizeFiscalYearCode(fiscalYear);
   const [movementYearScope, setMovementYearScope] = useState<'active_year' | 'all'>('active_year');
   const [search, setSearch] = useState('');
@@ -98,10 +114,19 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [moveQty, setMoveQty] = useState('50');
   const [moveCartons, setMoveCartons] = useState('2');
   const [moveBobbins, setMoveBobbins] = useState('24');
+  const [sourceWarehouse, setSourceWarehouse] = useState(() => items[0]?.warehouse ?? 'انبار مرکزی FIFO');
   const [targetWarehouse, setTargetWarehouse] = useState(() => getSmartDefault('warehouse', 'انبار گمرک شهید رجایی'));
   const [moveCost, setMoveCost] = useState('200000');
   const [moveRef, setMoveRef] = useState('');
   const [formErr, setFormErr] = useState('');
+
+  useEffect(() => {
+    const it = items.find((i) => i.id === selectedItemId);
+    if (!it) return;
+    const whMap = getStockByWarehouse(it);
+    const nonZeroWh = Object.entries(whMap).find(([, bal]) => bal > 0)?.[0];
+    setSourceWarehouse(nonZeroWh || it.warehouse || 'انبار مرکزی FIFO');
+  }, [selectedItemId, items, modalOpen]);
 
   // Add/Edit Product Modal
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -133,8 +158,18 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [stocktakeOpen, setStocktakeOpen] = useState(false);
   const [stocktakeItemId, setStocktakeItemId] = useState(items[0]?.id ?? '');
   const [stocktakeCounted, setStocktakeCounted] = useState('');
-  const [barcodeTarget, setBarcodeTarget] = useState<InventoryItem | null>(null);
-  const [kardexTarget, setKardexTarget] = useState<InventoryItem | null>(null);
+  const [barcodeItemId, setBarcodeItemId] = useState<string | null>(null);
+  const [kardexItemId, setKardexItemId] = useState<string | null>(null);
+  const barcodeTarget = useMemo(
+    () => (barcodeItemId ? items.find((i) => i.id === barcodeItemId) ?? null : null),
+    [barcodeItemId, items]
+  );
+  const kardexTarget = useMemo(
+    () => (kardexItemId ? items.find((i) => i.id === kardexItemId) ?? null : null),
+    [kardexItemId, items]
+  );
+  const setBarcodeTarget = (it: InventoryItem | null) => setBarcodeItemId(it ? it.id : null);
+  const setKardexTarget = (it: InventoryItem | null) => setKardexItemId(it ? it.id : null);
   const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
   const [inlineEditId, setInlineEditId] = useState<string | null>(null);
   const [inlineReorder, setInlineReorder] = useState('');
@@ -174,6 +209,33 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   );
   const warehouses = useMemo(
     () => ['همه', ...Array.from(new Set(items.map((i) => i.warehouse)))],
+    [items]
+  );
+  const warehouseSuggestions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          'انبار مرکزی FIFO',
+          'انبار گمرک شهید رجایی',
+          'انبار مرکزی تهران',
+          'انبار فروشگاه',
+          ...items.map((i) => i.warehouse).filter(Boolean),
+        ])
+      ),
+    [items]
+  );
+  const categorySuggestions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          'نخ و منسوجات',
+          'نخ و الیاف',
+          'پارچه',
+          'مواد اولیه',
+          'کالای تجاری',
+          ...items.map((i) => i.category).filter(Boolean),
+        ])
+      ),
     [items]
   );
 
@@ -245,25 +307,23 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       setFormErr('موجودی انبار برای خروج این مقدار کافی نیست.');
       return;
     }
+    const cleanSourceWh = (sourceWarehouse || item.warehouse || 'انبار مرکزی FIFO').trim();
+    const cleanTargetWh = targetWarehouse.trim();
     if (moveType === 'انتقال') {
-      if (targetWarehouse.trim() === item.warehouse.trim()) {
-        setFormErr('انبار مبدا و انبار مقصد نمی‌توانند یکسان باشند.');
+      if (!cleanTargetWh) {
+        setFormErr('نام انبار مقصد را وارد کنید.');
         return;
       }
-      try {
-        const res = transferInventoryBetweenWarehouses({
-          inventory: items,
-          sku: item.sku,
-          fromWarehouse: item.warehouse,
-          toWarehouse: targetWarehouse,
-          qty,
-        });
-        const updatedItem = res.nextInventory.find((i) => i.id === item.id);
-        if (updatedItem) {
-          onUpsertItem(updatedItem);
-        }
-      } catch (err) {
-        setFormErr(err instanceof Error ? err.message : 'خطا در انتقال بین انبارها.');
+      if (cleanTargetWh === cleanSourceWh) {
+        setFormErr('انبار مبدأ و انبار مقصد نمی‌توانند یکسان باشند.');
+        return;
+      }
+      const whBalances = getStockByWarehouse(item);
+      const availableInSource = whBalances[cleanSourceWh] ?? 0;
+      if (qty > availableInSource) {
+        setFormErr(
+          `موجودی «${cleanSourceWh}» (${toPersianDigits(availableInSource)} ${item.unit}) برای انتقال ${toPersianDigits(qty)} ${item.unit} کافی نیست.`
+        );
         return;
       }
     }
@@ -273,7 +333,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       qty,
       cartons: Number(moveCartons) || 0,
       bobbins: Number(moveBobbins) || 0,
-      targetWarehouse: moveType === 'انتقال' ? targetWarehouse : undefined,
+      sourceWarehouse: moveType === 'انتقال' ? cleanSourceWh : undefined,
+      targetWarehouse: moveType === 'انتقال' ? cleanTargetWh : undefined,
       unitCost: cost,
       referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
     });
@@ -472,7 +533,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         </div>
 
         {/* Mobile Sticky Search & Filter Bar */}
-        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+        <div className="sm:hidden sticky top-[calc(var(--bh-header-height,56px)+var(--bh-header-top-gap,0px)+6px)] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
           <div className="relative flex-1 min-w-0">
             <Icon name="search" className="w-[16px] h-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
             <input
@@ -703,15 +764,15 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                     <th className="py-2 px-2">نام کالا</th>
                     {colPrefs.warehouse !== false && <th className="py-2 px-2">انبار</th>}
                     <th className="py-2 px-2 text-end">موجودی</th>
-                    {colPrefs.fifoUnitCost !== false && <th className="py-2 px-2 text-end">بهای واحد FIFO</th>}
-                    <th className="py-2 px-2 text-end">ارزش کل</th>
+                    {colPrefs.fifoUnitCost !== false && canViewFifoCost && <th className="py-2 px-2 text-end">بهای واحد FIFO</th>}
+                    {canViewFifoCost && <th className="py-2 px-2 text-end">ارزش کل</th>}
                     {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
                     <th className="py-2 px-2 text-end bh-sticky-col-end">عملیات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
                   {inventoryWindow.paddingTop > 0 && (
-                    <tr aria-hidden="true"><td colSpan={8} style={{ height: inventoryWindow.paddingTop }} /></tr>
+                    <tr aria-hidden="true"><td colSpan={canViewFifoCost ? 8 : 6} style={{ height: inventoryWindow.paddingTop }} /></tr>
                   )}
                   {inventoryWindow.visibleRows.map((item) => {
                     const low = item.qtyOnHand <= item.reorderPoint;
@@ -735,14 +796,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                             {toPersianDigits(item.cartonCount)} کارتن{item.bobbinCount ? ` · ${toPersianDigits(item.bobbinCount)} بوبین` : ''}
                           </div>
                         </td>
-                        {colPrefs.fifoUnitCost !== false && (
+                        {colPrefs.fifoUnitCost !== false && canViewFifoCost && (
                         <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
                           {formatMoney(item.fifoUnitCost, currencyUnit, false)}
                         </td>
                         )}
+                        {canViewFifoCost && (
                         <td className="py-2.5 px-2 text-end font-bold tabular-nums sensitive-money">
                           {formatMoney(item.totalValue, currencyUnit)}
                         </td>
+                        )}
                         {colPrefs.status !== false && (
                         <td className="py-2.5 px-2 text-center">
                           <span
@@ -949,7 +1012,28 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                   >
                     {mv.type} کالا
                   </span>
-                  <span className="font-mono text-[11px] text-light-on-surface-variant">{mv.date}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[11px] text-light-on-surface-variant">{mv.date}</span>
+                    {permissions.canEditInventory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const matched = items.find((i) => i.sku === mv.sku || i.name === mv.itemName);
+                          if (matched) setSelectedItemId(matched.id);
+                          setMoveType(mv.type === 'ورود' ? 'خروج' : 'ورود');
+                          setMoveQty(String(mv.qty));
+                          setMoveCost(String(mv.unitCost));
+                          setMoveRef(`برگشت-${mv.referenceDoc}`);
+                          setFormErr('');
+                          setModalOpen(true);
+                        }}
+                        title="ثبت سند برگشت / اصلاح این گردش"
+                        className="px-1.5 py-0.5 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold cursor-pointer"
+                      >
+                        برگشت / اصلاح
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="font-semibold">{mv.itemName}</div>
                 <div className="flex justify-between text-light-on-surface-variant mt-0.5">
@@ -967,6 +1051,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
 
       {/* Stock Movement Modal */}
       {modalOpen && (
+        <ModalPortal>
         <div
           className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/55 backdrop-blur-sm"
           role="dialog"
@@ -1028,6 +1113,28 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 />
               </label>
             </div>
+            {moveType === 'انتقال' && (() => {
+              const selectedItem = items.find((i) => i.id === selectedItemId);
+              if (!selectedItem) return null;
+              const whMap = getStockByWarehouse(selectedItem);
+              const sourceOptions = Array.from(new Set([selectedItem.warehouse, ...Object.keys(whMap)].filter(Boolean)));
+              return (
+                <label className="flex flex-col gap-1 text-[12px]">
+                  <span className="font-semibold">انبار مبدأ (موجودی تفکیکی)</span>
+                  <select
+                    value={sourceWarehouse}
+                    onChange={(e) => setSourceWarehouse(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    {sourceOptions.map((wh) => (
+                      <option key={wh} value={wh}>
+                        {wh} (موجودی: {toPersianDigits(whMap[wh] ?? 0)} {selectedItem.unit})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
               {(() => {
                 const selectedItem = items.find((i) => i.id === selectedItemId);
@@ -1072,17 +1179,17 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">انبار مقصد</span>
-                <select
+                <input
+                  type="text"
+                  list="inventory-warehouses-list"
                   value={targetWarehouse}
                   onChange={(e) => {
                     setTargetWarehouse(e.target.value);
-                    setSmartDefault('warehouse', e.target.value);
+                    if (e.target.value.trim()) setSmartDefault('warehouse', e.target.value.trim());
                   }}
+                  placeholder="نام انبار مقصد..."
                   className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-                >
-                  <option value="انبار گمرک شهید رجایی">گمرک شهید رجایی</option>
-                  <option value="انبار مرکزی FIFO">انبار مرکزی FIFO</option>
-                </select>
+                />
               </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
@@ -1137,14 +1244,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 type="submit"
                 className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
               >
-                ثبت در کاردکس FIFO
+                {moveType === 'انتقال' ? 'ثبت حواله انتقال بین انبارها' : 'ثبت در کاردکس FIFO'}
               </button>
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
       {/* Add / Edit Product Modal */}
       {productModalOpen && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setProductModalOpen(false)}>
           <form
             data-enter-nav
@@ -1232,16 +1341,26 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
               <label className="flex flex-col gap-1">
                 <span>دسته‌بندی</span>
-                <input type="text" value={editingProduct.category ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, category: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+                <input type="text" list="inventory-categories-list" value={editingProduct.category ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, category: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               </label>
               <label className="flex flex-col gap-1">
                 <span>انبار نگهداری</span>
-                <input type="text" value={editingProduct.warehouse ?? ''} onChange={(e) => {
+                <input type="text" list="inventory-warehouses-list" value={editingProduct.warehouse ?? ''} onChange={(e) => {
                   const val = e.target.value;
                   setEditingProduct((p) => ({ ...p, warehouse: val }));
                   if (val.trim()) setSmartDefault('warehouse', val.trim());
                 }} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               </label>
+              <datalist id="inventory-warehouses-list">
+                {warehouseSuggestions.map((w) => (
+                  <option key={w} value={w} />
+                ))}
+              </datalist>
+              <datalist id="inventory-categories-list">
+                {categorySuggestions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
               <label className="flex flex-col gap-1">
                 <span>قفسه / راهرو (Shelf)</span>
                 <input type="text" dir="ltr" value={editingProduct.shelfLocation ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, shelfLocation: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -1334,16 +1453,37 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <input type="number" min={0} step="any" value={editingProduct.unitConversionFactor ?? ''} onChange={(e) => setEditingProduct((p) => ({ ...p, unitConversionFactor: Number(e.target.value) || undefined }))} placeholder="مثلاً 25" className="px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
               </label>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setProductModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-              <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">ذخیره مشخصات کالا</button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div>
+                {editingProduct.id && onDeleteItem && (
+                  <HoldToConfirmButton
+                    label="حذف کالای بدون گردش"
+                    holdLabel="نگه دارید..."
+                    icon="delete"
+                    tone="danger"
+                    title="فقط کالاهای با موجودی صفر و بدون سابقه گردش/FIFO/فاکتور قابل حذف هستند."
+                    onConfirm={() => {
+                      if (!editingProduct.id) return;
+                      onDeleteItem(editingProduct.id);
+                      setProductModalOpen(false);
+                    }}
+                    className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg text-[11.5px] font-semibold"
+                  />
+                )}
+              </div>
+              <div className="flex items-center gap-2 ms-auto">
+                <button type="button" onClick={() => setProductModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+                <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">ذخیره مشخصات کالا</button>
+              </div>
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
 
       {/* Bulk CSV / Holoo Excel Import Modal */}
       {csvModalOpen && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setCsvModalOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <BottomSheetGrabHandle />
@@ -1483,6 +1623,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* FIFO Cost Layers Slide-Over Drawer */}
@@ -1493,6 +1634,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         const activeLayers = skuLayers.filter((l) => l.remainingQty > 0);
         const itemMoves = movements.filter((m) => m.sku === target.sku).slice(0, 6);
         return (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[90] flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
             role="dialog"
@@ -1524,9 +1666,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 </div>
                 <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
                   <div className="text-[11px] text-light-on-surface-variant">ارزش موجودی</div>
-                  <div className="font-bold text-[14px] bh-money sensitive-money">{formatMoney(target.totalValue, currencyUnit)}</div>
+                  <div className="font-bold text-[14px] bh-money sensitive-money">
+                    {canViewFifoCost ? formatMoney(target.totalValue, currencyUnit) : 'محدود (RBAC)'}
+                  </div>
                 </div>
               </div>
+              <CustomFieldsEditorCard entity="inventory" recordId={target.id} currentRole={currentRole} />
               <div className="space-y-1.5">
                 <div className="font-bold text-[12px]">تفکیک موجودی به تفکیک انبارها</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1572,11 +1717,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </div>
             </aside>
           </div>
+          </ModalPortal>
         );
       })()}
 
       {/* 4-Tier Price List & Bulk % Updater */}
       {priceListOpen && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setPriceListOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]">
             <BottomSheetGrabHandle />
@@ -1621,6 +1768,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Physical Stocktake Modal */}
@@ -1631,6 +1779,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         const estVarianceIrr = target ? Math.abs(diff) * (target.fifoUnitCost || 0) : 0;
         const stocktakeLocked = isDateInLockedPeriod(getTodayShamsi(), lockedPeriodUntilShamsi);
         return (
+          <ModalPortal>
           <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setStocktakeOpen(false)}>
             <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
               <BottomSheetGrabHandle />
@@ -1696,11 +1845,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </div>
             </div>
           </div>
+          </ModalPortal>
         );
       })()}
 
       {/* Printable Barcode Label Modal */}
       {barcodeTarget && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setBarcodeTarget(null)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col items-center gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">برچسب بارکد قفسه انبار</h2>
@@ -1720,10 +1871,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* 4-Section FIFO Kardex Modal */}
       {kardexTarget && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setKardexTarget(null)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <BottomSheetGrabHandle />
@@ -1777,6 +1930,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

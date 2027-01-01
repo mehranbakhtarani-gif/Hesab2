@@ -8,6 +8,7 @@ import {
 import type { PayrollStatutoryTable } from '../../core/domain/accountingCore';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './Icon';
+import { ModalPortal } from './ModalPortal';
 import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
 
 interface PayrollStatutoryExportModalProps {
@@ -127,6 +128,7 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -398,5 +400,6 @@ export const PayrollStatutoryExportModal: React.FC<PayrollStatutoryExportModalPr
         </div>
       </motion.div>
     </motion.div>
+    </ModalPortal>
   );
 };

@@ -1,4 +1,7 @@
 import { Icon } from '../components/Icon';
+import { DirectionalTabSlide, HoldToConfirmButton, MagneticButton, MobileBottomSheet, TapPillGlide } from '../components/MotionPrimitives';
+import { ModalPortal } from '../components/ModalPortal';
+import { resolveTabSlideDirection } from '../../core/services/uiFeedback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatMoney,
@@ -37,14 +40,11 @@ import { CrmPipelinePanel } from '../components/parties/CrmPipelinePanel';
 import { SupportTicketsPanel } from '../components/parties/SupportTicketsPanel';
 import { CustomerSupplierPortalPanel } from '../components/parties/CustomerSupplierPortalPanel';
 import {
-  canEditField,
   canViewField,
-  getEntityCustomValues,
   loadCustomSchemaState,
-  saveCustomSchemaState,
-  setEntityCustomValue,
   type CustomSchemaStoreState,
 } from '../../core/services/portalSchemaBiEngine';
+import { CustomFieldsEditorCard } from '../components/settings/CustomFieldsEditorCard';
 import type { UserRole } from '../../core/domain/types';
 
 interface PartiesWorkspaceProps {
@@ -60,6 +60,7 @@ interface PartiesWorkspaceProps {
   onAddParty: (party: PartyRecord) => void;
   onBulkImportParties?: (parties: PartyRecord[]) => void;
   onUpdateParty: (party: PartyRecord) => void;
+  onDeleteParty?: (partyId: string) => void;
   onPrintInvoice: (inv: InvoiceRecord) => void;
   onSettleBroker?: (brokerName: string, amountIrr: number) => void;
 }
@@ -84,31 +85,55 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   onAddParty,
   onBulkImportParties,
   onUpdateParty,
+  onDeleteParty,
   onPrintInvoice,
   onSettleBroker,
 }) => {
   const [search, setSearch] = useState('');
-  const [statementParty, setStatementParty] = useState<PartyRecord | null>(null);
+  const [statementPartyId, setStatementPartyId] = useState<string | null>(null);
+  const statementParty = useMemo(
+    () => (statementPartyId ? parties.find((p) => p.id === statementPartyId) ?? null : null),
+    [statementPartyId, parties]
+  );
+  const setStatementParty = (p: PartyRecord | null) => setStatementPartyId(p ? p.id : null);
   const [typeFilter, setTypeFilter] = useState<'all' | PartyRecord['partyType']>('all');
   const [onlyOverLimit, setOnlyOverLimit] = useState(false);
   const [onlyHighRisk, setOnlyHighRisk] = useState(false);
+  const PARTIES_TAB_ORDER = ['directory', 'crm', 'support', 'portal'] as const;
   const [partiesTab, setPartiesTab] = useState<'directory' | 'crm' | 'support' | 'portal'>('directory');
+  const [partiesTabDir, setPartiesTabDir] = useState<-1 | 0 | 1>(0);
+  const handleSwitchPartiesTab = (next: 'directory' | 'crm' | 'support' | 'portal') => {
+    setPartiesTabDir(resolveTabSlideDirection(PARTIES_TAB_ORDER.indexOf(partiesTab), PARTIES_TAB_ORDER.indexOf(next)));
+    setPartiesTab(next);
+  };
   const [schemaState, setSchemaState] = useState<CustomSchemaStoreState>(() => loadCustomSchemaState());
-  const partyCustomFields = useMemo(
-    () => schemaState.fields.filter((f) => f.entity === 'parties'),
-    [schemaState.fields]
-  );
-  const canViewCustomFields = canViewField(schemaState, currentRole, 'customFields');
-  const canEditCustomFields = canEditField(schemaState, currentRole, 'customFields');
   const canViewCredit = canViewField(schemaState, currentRole, 'creditLimit');
   const [sortField, setSortField] = useState<PartySortField | null>('netBalanceIrr');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [followupOpen, setFollowupOpen] = useState(false);
   const [brokerPanelOpen, setBrokerPanelOpen] = useState(false);
   const [inspectedPartyId, setInspectedPartyId] = useState<string | null>(null);
+  const [isDesktopXl, setIsDesktopXl] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1280px)').matches
+      : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1280px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktopXl(e.matches);
+    setIsDesktopXl(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   useEffect(() => {
     setSchemaState(loadCustomSchemaState());
   }, [inspectedPartyId, partiesTab, currentRole]);
+  useEffect(() => {
+    const onChanged = () => setSchemaState(loadCustomSchemaState());
+    window.addEventListener('bh-erp-modules-changed', onChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onChanged);
+  }, []);
   const [focusedIdx, setFocusedIdx] = useState<number>(-1);
   const [quickPeekParty, setQuickPeekParty] = useState<typeof filtered[number] | null>(null);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
@@ -183,6 +208,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [partyType, setPartyType] = useState<PartyRecord['partyType']>('customer');
   const [nationalId, setNationalId] = useState('');
   const [economicCode, setEconomicCode] = useState('');
+  const [registrationNumber, setRegistrationNumber] = useState('');
+  const [postalCode, setPostalCode] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('تهران');
@@ -191,6 +218,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [priceTier, setPriceTier] = useState<PriceTierKey>('wholesale');
   const [discountPct, setDiscountPct] = useState('0');
   const [commissionRate, setCommissionRate] = useState('1.5');
+  const [openingBalAbs, setOpeningBalAbs] = useState('0');
+  const [openingBalSide, setOpeningBalSide] = useState<'بد' | 'بس'>('بد');
+  const [partyStatus, setPartyStatus] = useState<PartyRecord['status']>('فعال');
   const [formErr, setFormErr] = useState('');
   const [initialFormSnap, setInitialFormSnap] = useState('');
 
@@ -202,6 +232,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         partyType,
         nationalId,
         economicCode,
+        registrationNumber,
+        postalCode,
         phone,
         email,
         city,
@@ -210,8 +242,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         priceTier,
         discountPct,
         commissionRate,
+        openingBalAbs,
+        openingBalSide,
+        partyStatus,
       }),
-    [name, code, partyType, nationalId, economicCode, phone, email, city, address, creditLimit, priceTier, discountPct, commissionRate]
+    [name, code, partyType, nationalId, economicCode, registrationNumber, postalCode, phone, email, city, address, creditLimit, priceTier, discountPct, commissionRate, openingBalAbs, openingBalSide, partyStatus]
   );
   const isModalDirty = modalOpen && initialFormSnap !== '' && currentFormSnap !== initialFormSnap;
 
@@ -304,6 +339,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     setPartyType('customer');
     setNationalId('');
     setEconomicCode('');
+    setRegistrationNumber('');
+    setPostalCode('');
     setPhone('');
     setEmail('');
     setCity('تهران');
@@ -312,6 +349,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     setPriceTier('wholesale');
     setDiscountPct('0');
     setCommissionRate('1.5');
+    setOpeningBalAbs('0');
+    setOpeningBalSide('بد');
+    setPartyStatus('فعال');
     setFormErr('');
     setInitialFormSnap(
       JSON.stringify({
@@ -320,6 +360,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         partyType: 'customer',
         nationalId: '',
         economicCode: '',
+        registrationNumber: '',
+        postalCode: '',
         phone: '',
         email: '',
         city: 'تهران',
@@ -328,6 +370,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         priceTier: 'wholesale',
         discountPct: '0',
         commissionRate: '1.5',
+        openingBalAbs: '0',
+        openingBalSide: 'بد',
+        partyStatus: 'فعال',
       })
     );
     setModalOpen(true);
@@ -337,12 +382,19 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     const nextCredit = String(p.creditLimit);
     const nextDisc = String(p.discountPct);
     const nextComm = String(p.commissionRate ?? 1.5);
+    const nextOpeningAbs = String(Math.abs(Math.round(p.openingBalance || 0)));
+    const nextOpeningSide: 'بد' | 'بس' = (p.openingBalance || 0) < 0 ? 'بس' : 'بد';
+    const nextStatus: PartyRecord['status'] = p.status || 'فعال';
+    const nextRegNo = p.registrationNumber || '';
+    const nextPostal = p.postalCode || '';
     setEditingId(p.id);
     setCode(p.code);
     setName(p.name);
     setPartyType(p.partyType);
     setNationalId(p.nationalId);
     setEconomicCode(p.economicCode);
+    setRegistrationNumber(nextRegNo);
+    setPostalCode(nextPostal);
     setPhone(p.phone);
     setEmail(p.email);
     setCity(p.city);
@@ -351,6 +403,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     setPriceTier(p.priceTier);
     setDiscountPct(nextDisc);
     setCommissionRate(nextComm);
+    setOpeningBalAbs(nextOpeningAbs);
+    setOpeningBalSide(nextOpeningSide);
+    setPartyStatus(nextStatus);
     setFormErr('');
     setInitialFormSnap(
       JSON.stringify({
@@ -359,6 +414,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         partyType: p.partyType,
         nationalId: p.nationalId,
         economicCode: p.economicCode,
+        registrationNumber: nextRegNo,
+        postalCode: nextPostal,
         phone: p.phone,
         email: p.email,
         city: p.city,
@@ -367,6 +424,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         priceTier: p.priceTier,
         discountPct: nextDisc,
         commissionRate: nextComm,
+        openingBalAbs: nextOpeningAbs,
+        openingBalSide: nextOpeningSide,
+        partyStatus: nextStatus,
       })
     );
     setModalOpen(true);
@@ -388,11 +448,22 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       setFormErr('سقف اعتبار نمی‌تواند منفی یا نامعتبر باشد.');
       return;
     }
+    const parsedOpening = Math.max(0, Number(openingBalAbs) || 0);
+    if (!Number.isFinite(parsedOpening)) {
+      setFormErr('مانده اول دوره نامعتبر است.');
+      return;
+    }
     const parsedDiscount = Number(discountPct);
     if (!Number.isFinite(parsedDiscount) || parsedDiscount < 0 || parsedDiscount > 100) {
       setFormErr('درصد تخفیف توافقی باید بین ۰ تا ۱۰۰ باشد.');
       return;
     }
+    const signedOpening =
+      parsedOpening === 0
+        ? 0
+        : openingBalSide === 'بس'
+        ? -Math.round(parsedOpening)
+        : Math.round(parsedOpening);
     setFormErr('');
     const payload: PartyRecord = {
       id: editingId ?? `p-${Date.now()}`,
@@ -401,6 +472,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       partyType,
       nationalId: nationalId.trim(),
       economicCode: economicCode.trim(),
+      registrationNumber: registrationNumber.trim() || undefined,
+      postalCode: postalCode.trim() || undefined,
       phone: phone.trim(),
       email: email.trim(),
       city: city.trim(),
@@ -409,8 +482,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       priceTier,
       discountPct: parsedDiscount,
       commissionRate: partyType === 'broker' ? Number(commissionRate) || 0 : undefined,
-      openingBalance: 0,
-      status: 'فعال',
+      openingBalance: signedOpening,
+      status: partyStatus,
     };
     if (editingId) {
       onUpdateParty(payload);
@@ -436,51 +509,33 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setPartiesTab('directory')}
-                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                  partiesTab === 'directory'
-                    ? 'bg-light-primary text-white shadow-sm'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                اشخاص و اعتبارسنجی
-              </button>
-              <button
-                type="button"
-                onClick={() => setPartiesTab('crm')}
-                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                  partiesTab === 'crm'
-                    ? 'bg-light-primary text-white shadow-sm'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                سرنخ‌ها و فرصت‌ها (CRM)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPartiesTab('support')}
-                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                  partiesTab === 'support'
-                    ? 'bg-light-primary text-white shadow-sm'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                خدمات پس از فروش
-              </button>
-              <button
-                type="button"
-                onClick={() => setPartiesTab('portal')}
-                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                  partiesTab === 'portal'
-                    ? 'bg-light-primary text-white shadow-sm'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                پورتال مشتری/تامین‌کننده
-              </button>
+            <div
+              role="tablist"
+              aria-label="بخش‌های مدیریت اشخاص"
+              className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl p-1 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold"
+            >
+              {[
+                { id: 'directory' as const, label: 'اشخاص و اعتبارسنجی' },
+                { id: 'crm' as const, label: 'سرنخ‌ها (CRM)' },
+                { id: 'support' as const, label: 'خدمات پس از فروش' },
+                { id: 'portal' as const, label: 'پورتال سلف‌سرویس' },
+              ].map((tb) => (
+                <button
+                  key={tb.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={partiesTab === tb.id}
+                  onClick={() => handleSwitchPartiesTab(tb.id)}
+                  className={`relative px-3 py-1.5 rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                    partiesTab === tb.id
+                      ? 'text-white'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-lowest/60 dark:hover:bg-dark-surface-container-low/60'
+                  }`}
+                >
+                  {partiesTab === tb.id && <TapPillGlide layoutId="parties-subtab-pill" />}
+                  <span className="relative z-10">{tb.label}</span>
+                </button>
+              ))}
             </div>
             <button
               type="button"
@@ -503,13 +558,15 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               onClick={() =>
                 downloadCsvFile(
                   'billion-hesab-parties.csv',
-                  ['کد تفصیلی', 'نام طرف‌حساب', 'نوع', 'شناسه ملی', 'کد اقتصادی', 'تلفن', 'سقف اعتبار', 'مانده خالص'],
+                  ['کد تفصیلی', 'نام طرف‌حساب', 'نوع', 'شناسه ملی', 'کد اقتصادی', 'شماره ثبت', 'کد پستی', 'تلفن', 'سقف اعتبار', 'مانده خالص'],
                   filtered.map((r) => [
                     r.party.code,
                     r.party.name,
                     PARTY_TYPE_LABELS[r.party.partyType],
                     r.party.nationalId,
                     r.party.economicCode,
+                    r.party.registrationNumber || '',
+                    r.party.postalCode || '',
                     r.party.phone,
                     r.party.creditLimit,
                     r.netBalanceIrr,
@@ -531,21 +588,21 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 ورود گروهی Excel/CSV
               </button>
             )}
-            <button
+            <MagneticButton
               type="button"
               onClick={openCreateModal}
               className="bh-btn-primary inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[34px] px-4 rounded-xl text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               <Icon name="person_add" className="w-[16px] h-[16px]" />
               تعریف طرف‌حساب جدید
-            </button>
+            </MagneticButton>
           </div>
         </div>
 
         {partiesTab === 'directory' && (
         <>
         {/* Filter Bar (Sticky search on mobile) */}
-        <div className="sticky top-[62px] z-20 sm:static grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-sm sm:backdrop-blur-none pb-1.5 -mx-1 px-1 rounded-xl sm:rounded-none sm:mx-0 sm:px-0 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="sticky top-[calc(var(--bh-header-height,56px)+var(--bh-header-top-gap,0px)+6px)] z-20 sm:static grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-sm sm:backdrop-blur-none pb-1.5 -mx-1 px-1 rounded-xl sm:rounded-none sm:mx-0 sm:px-0 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <div className="sm:col-span-2 lg:col-span-5 relative">
             <Icon name="search" className="w-[17px] h-[17px] text-light-on-surface-variant absolute top-2 start-2.5" />
             <input
@@ -668,31 +725,35 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         )}
       </article>
 
-      {partiesTab === 'crm' && (
-        <CrmPipelinePanel
-          currencyUnit={currencyUnit}
-          partiesCount={parties.length}
-          onConvertLeadToParty={(newParty) => onAddParty(newParty)}
-          onNotify={onNotify}
-        />
-      )}
+      {partiesTab !== 'directory' && (
+        <DirectionalTabSlide activeKey={partiesTab} direction={partiesTabDir}>
+          {partiesTab === 'crm' && (
+            <CrmPipelinePanel
+              currencyUnit={currencyUnit}
+              partiesCount={parties.length}
+              onConvertLeadToParty={(newParty) => onAddParty(newParty)}
+              onNotify={onNotify}
+            />
+          )}
 
-      {partiesTab === 'support' && (
-        <SupportTicketsPanel
-          parties={parties}
-          invoices={invoices}
-          onNotify={onNotify}
-        />
-      )}
+          {partiesTab === 'support' && (
+            <SupportTicketsPanel
+              parties={parties}
+              invoices={invoices}
+              onNotify={onNotify}
+            />
+          )}
 
-      {partiesTab === 'portal' && (
-        <CustomerSupplierPortalPanel
-          parties={parties}
-          invoices={invoices}
-          cheques={cheques}
-          currencyUnit={currencyUnit}
-          onNotify={onNotify}
-        />
+          {partiesTab === 'portal' && (
+            <CustomerSupplierPortalPanel
+              parties={parties}
+              invoices={invoices}
+              cheques={cheques}
+              currencyUnit={currencyUnit}
+              onNotify={onNotify}
+            />
+          )}
+        </DirectionalTabSlide>
       )}
 
       {partiesTab === 'directory' && (
@@ -806,13 +867,20 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                       <span>کپی مانده</span>
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setInspectedPartyId(row.party.id)}
                       className="px-3 h-9 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
                     >
                       گردش
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatementParty(row.party)}
+                      className="px-3 h-9 rounded-lg bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      صورت‌حساب
                     </button>
                     <button
                       type="button"
@@ -1125,13 +1193,15 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           onClose={() => setBrokerPanelOpen(false)}
         />
 
-        {inspected && (
+        {inspected && isDesktopXl && (
           <aside className="xl:col-span-4 xl:sticky xl:top-[80px] self-start bg-light-surface-container-lowest/38 dark:bg-dark-surface-container-lowest/38 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 text-[12px]">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <div>
                 <h2 className="font-title text-[14px] font-bold">{inspected.party.name}</h2>
                 <div className="text-[11px] text-light-on-surface-variant">
                   کد تفصیلی: {inspected.party.code} · کد اقتصادی: {inspected.party.economicCode || 'ثبت‌نشده'}
+                  {inspected.party.registrationNumber ? ` · ثبت: ${inspected.party.registrationNumber}` : ''}
+                  {inspected.party.postalCode ? ` · کدپستی: ${inspected.party.postalCode}` : ''}
                 </div>
               </div>
               <button type="button" onClick={() => setInspectedPartyId(null)} className="cursor-pointer">
@@ -1178,74 +1248,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               );
             })()}
 
-            {canViewCustomFields && partyCustomFields.length > 0 && (
-              <div className="p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold">فیلدهای سفارشی (No-Code)</span>
-                  {!canEditCustomFields && (
-                    <span className="text-[10px] text-light-on-surface-variant">فقط مشاهده</span>
-                  )}
-                </div>
-                <div className="flex flex-col gap-2">
-                  {partyCustomFields.map((field) => {
-                    const values = getEntityCustomValues(schemaState, 'parties', inspected.party.id);
-                    const rawVal = values[field.key];
-                    const updateVal = (val: string | number | boolean) => {
-                      const next = setEntityCustomValue(schemaState, 'parties', inspected.party.id, field.key, val);
-                      setSchemaState(next);
-                      saveCustomSchemaState(next);
-                    };
-                    if (field.type === 'boolean') {
-                      return (
-                        <label key={field.id} className="inline-flex items-center justify-between gap-2 text-[11px]">
-                          <span>{field.label}</span>
-                          <input
-                            type="checkbox"
-                            disabled={!canEditCustomFields}
-                            checked={Boolean(rawVal)}
-                            onChange={(e) => updateVal(e.target.checked)}
-                          />
-                        </label>
-                      );
-                    }
-                    if (field.type === 'select') {
-                      return (
-                        <label key={field.id} className="flex flex-col gap-0.5 text-[11px]">
-                          <span className="text-light-on-surface-variant">{field.label}{field.required ? ' *' : ''}</span>
-                          <select
-                            disabled={!canEditCustomFields}
-                            value={String(rawVal ?? '')}
-                            onChange={(e) => updateVal(e.target.value)}
-                            className="px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px] disabled:opacity-60"
-                          >
-                            <option value="">انتخاب کنید...</option>
-                            {(field.options ?? []).map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                        </label>
-                      );
-                    }
-                    return (
-                      <label key={field.id} className="flex flex-col gap-0.5 text-[11px]">
-                        <span className="text-light-on-surface-variant">{field.label}{field.required ? ' *' : ''}</span>
-                        <input
-                          type={field.type === 'number' ? 'number' : 'text'}
-                          dir={field.type === 'number' || field.type === 'date' ? 'ltr' : 'rtl'}
-                          disabled={!canEditCustomFields}
-                          value={rawVal === undefined ? '' : String(rawVal)}
-                          onChange={(e) =>
-                            updateVal(field.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)
-                          }
-                          placeholder={field.type === 'date' ? '1404/01/01' : ''}
-                          className="px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px] disabled:opacity-60"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <CustomFieldsEditorCard
+              entity="parties"
+              recordId={inspected.party.id}
+              currentRole={currentRole}
+            />
 
             <div className="space-y-1.5">
               <div className="text-[11px] font-bold">فاکتورهای مرتبط ({toPersianDigits(inspectedInvoices.length)}):</div>
@@ -1276,8 +1283,102 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       </div>
       )}
 
+      {!isDesktopXl && (
+        <MobileBottomSheet
+          open={Boolean(inspected)}
+          onClose={() => setInspectedPartyId(null)}
+          ariaLabel={inspected ? `پرونده ${inspected.party.name}` : 'پرونده طرف‌حساب'}
+          maxWidthClass="max-w-lg"
+        >
+          {inspected && (
+            <div className="flex flex-col gap-3 text-[12px]">
+              <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+                <div>
+                  <h2 className="font-title text-[14px] font-bold">{inspected.party.name}</h2>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    کد تفصیلی: {inspected.party.code} · کد اقتصادی: {inspected.party.economicCode || 'ثبت‌نشده'}
+                    {inspected.party.registrationNumber ? ` · ثبت: ${inspected.party.registrationNumber}` : ''}
+                    {inspected.party.postalCode ? ` · کدپستی: ${inspected.party.postalCode}` : ''}
+                  </div>
+                </div>
+                <button type="button" onClick={() => setInspectedPartyId(null)} aria-label="بستن پرونده طرف‌حساب" className="cursor-pointer p-1.5 rounded-full hover:bg-light-surface-container">
+                  <Icon name="close" className="w-[18px] h-[18px]" />
+                </button>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container space-y-1">
+                <div className="flex justify-between">
+                  <span>کل فروش ثبت‌شده:</span>
+                  <span className="font-bold sensitive-money">{formatMoney(inspected.totalSalesIrr, currencyUnit)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>مانده دریافتنی باز:</span>
+                  <span className="font-bold sensitive-money">{formatMoney(inspected.openReceivableIrr, currencyUnit)}</span>
+                </div>
+                {inspected.overCreditLimit && (
+                  <div className="text-[11px] font-bold text-light-primary pt-1">
+                    ⚠ مانده فعلی از سقف اعتبار مجاز فراتر رفته است.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setConfirmPartyId(inspected.party.id)}
+                  className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11.5px] font-bold cursor-pointer min-h-[36px]"
+                >
+                  <Icon name="print" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  گواهی تاییدیه مانده حساب
+                </button>
+              </div>
+              {canViewCredit && (() => {
+                const cp = creditProfileById.get(inspected.party.id);
+                if (!cp) return null;
+                return (
+                  <PartyCreditRiskCard
+                    profile={cp}
+                    currencyUnit={currencyUnit}
+                    onApplyRecommendedLimit={(nextLimit) => {
+                      onUpdateParty({ ...inspected.party, creditLimit: nextLimit });
+                      onNotify(`سقف اعتبار «${inspected.party.name}» به مبلغ پیشنهادی به‌روزرسانی شد.`);
+                    }}
+                  />
+                );
+              })()}
+              <CustomFieldsEditorCard
+                entity="parties"
+                recordId={inspected.party.id}
+                currentRole={currentRole}
+              />
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold">فاکتورهای مرتبط ({toPersianDigits(inspectedInvoices.length)}):</div>
+                {inspectedInvoices.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-2 rounded-lg bg-light-surface-container-low/34 dark:bg-dark-surface-container/34 border border-light-outline-variant flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="font-mono font-bold">{inv.invoiceNumber}</div>
+                      <div className="text-[11px] text-light-on-surface-variant">{inv.date} · {inv.status}</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold sensitive-money">{formatMoney(inv.amount, currencyUnit, false)}</span>
+                      <button
+                        type="button"
+                        onClick={() => onPrintInvoice(inv)}
+                        className="p-1 rounded bg-light-primary/10 text-light-primary cursor-pointer"
+                      >
+                        <Icon name="print" className="w-[14px] h-[14px]" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </MobileBottomSheet>
+      )}
+
       {/* Add/Edit Party Modal */}
       {modalOpen && (
+        <ModalPortal>
         <div
           className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
           role="dialog"
@@ -1339,8 +1440,19 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 <input type="text" dir="ltr" value={economicCode} onChange={(e) => setEconomicCode(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </label>
               <label className="flex flex-col gap-1">
+                <span className="font-semibold">شماره ثبت شرکت / جواز</span>
+                <input type="text" dir="ltr" value={registrationNumber} onChange={(e) => setRegistrationNumber(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1">
                 <span className="font-semibold">تلفن / موبایل</span>
                 <input type="text" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">کد پستی ۱۰ رقمی</span>
+                <input type="text" dir="ltr" maxLength={12} value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="مثلاً 1415512345" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </label>
             </div>
 
@@ -1373,6 +1485,41 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </label>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">مانده اول دوره (ریال)</span>
+                <AmountInput
+                  value={openingBalAbs}
+                  onValueChange={setOpeningBalAbs}
+                  ariaLabel="مانده اول دوره طرف حساب به ریال"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">ماهیت مانده اول دوره</span>
+                <select
+                  value={openingBalSide}
+                  onChange={(e) => setOpeningBalSide(e.target.value as 'بد' | 'بس')}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  <option value="بد">بدهکار (طلب ما از طرف‌حساب)</option>
+                  <option value="بس">بستانکار (بدهی ما به طرف‌حساب)</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">وضعیت اعتبار و حساب</span>
+                <select
+                  value={partyStatus}
+                  onChange={(e) => setPartyStatus(e.target.value as PartyRecord['status'])}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  <option value="فعال">فعال</option>
+                  <option value="اعتبار محدود">اعتبار محدود</option>
+                  <option value="مسدود">مسدود</option>
+                </select>
+              </label>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">ایمیل رسمی</span>
@@ -1391,16 +1538,36 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-light-surface-container font-semibold cursor-pointer">انصراف</button>
-              <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">ذخیره طرف‌حساب</button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div>
+                {editingId && onDeleteParty && (
+                  <HoldToConfirmButton
+                    label="حذف طرف‌حساب بدون گردش"
+                    holdLabel="نگه دارید..."
+                    icon="delete"
+                    tone="danger"
+                    title="فقط طرف‌حساب‌هایی که هیچ فاکتور، چک یا سند حسابداری ندارند قابل حذف هستند."
+                    onConfirm={() => {
+                      onDeleteParty(editingId);
+                      setModalOpen(false);
+                    }}
+                    className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold"
+                  />
+                )}
+              </div>
+              <div className="flex items-center gap-2 ms-auto">
+                <button type="button" onClick={() => setModalOpen(false)} className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-light-surface-container font-semibold cursor-pointer">انصراف</button>
+                <button type="submit" className="min-h-[44px] md:min-h-[36px] px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">ذخیره طرف‌حساب</button>
+              </div>
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
 
       {/* Batch Party Holoo / Excel / CSV Import Modal */}
       {batchImportOpen && onBulkImportParties && (
+        <ModalPortal>
         <div
           className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
           role="dialog"
@@ -1535,6 +1702,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Printable Customer Balance Confirmation Certificate */}
@@ -1552,6 +1720,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           .reduce((s, inv) => s + (inv.paidAmount ?? (inv.status === 'تسویه شده' ? inv.amount : 0)), 0);
         const closingIrr = summary.netBalanceIrr;
         return (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
             role="dialog"
@@ -1575,7 +1744,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               <p className="leading-relaxed text-[12px]">
                 بدین‌وسیله گواهی می‌شود مطابق دفاتر مالی <strong>{companyName}</strong>، خلاصه وضعیت حساب فی‌مابین با{' '}
                 <strong>{p.name}</strong> (شناسه ملی: <span className="font-mono">{p.nationalId || 'ثبت‌نشده'}</span> / کد اقتصادی:{' '}
-                <span className="font-mono">{p.economicCode || 'ثبت‌نشده'}</span>) تا تاریخ{' '}
+                <span className="font-mono">{p.economicCode || 'ثبت‌نشده'}</span>
+                {p.registrationNumber ? ` / شماره ثبت: ${p.registrationNumber}` : ''}
+                {p.postalCode ? ` / کد پستی: ${p.postalCode}` : ''}) تا تاریخ{' '}
                 <strong className="tabular-nums">{toPersianDigits(getTodayShamsi())}</strong> به شرح زیر است:
               </p>
               <div className="rounded-xl border border-slate-300 dark:border-dark-outline-variant overflow-hidden break-inside-avoid">
@@ -1634,6 +1805,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </div>
             </div>
           </div>
+          </ModalPortal>
         );
       })()}
       <QuickPeekCard

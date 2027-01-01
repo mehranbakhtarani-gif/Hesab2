@@ -37,29 +37,19 @@ import {
   computeChequesAverageMaturity,
   DEFAULT_CASH_ACCOUNTS,
 } from '../../core/services/holooCorporateEngine';
+import { loadStored, saveStored, STORAGE_KEYS } from '../../core/storage/localStorage';
 import { Icon } from './Icon';
 import { AmountInput, handleFormEnterKeyDown } from './UiPrimitives';
 
-const CASH_ACCOUNTS_STORAGE_KEY = 'bh_cash_accounts_v1';
-
 export function loadStoredCashAccounts(): CashAccountRecord[] {
-  if (typeof window === 'undefined') return DEFAULT_CASH_ACCOUNTS;
-  try {
-    const raw = window.localStorage.getItem(CASH_ACCOUNTS_STORAGE_KEY);
-    if (!raw) return DEFAULT_CASH_ACCOUNTS;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_CASH_ACCOUNTS;
-  } catch {
-    return DEFAULT_CASH_ACCOUNTS;
-  }
+  const loaded = loadStored<CashAccountRecord[]>(STORAGE_KEYS.cashAccounts, DEFAULT_CASH_ACCOUNTS);
+  return Array.isArray(loaded) && loaded.length > 0 ? loaded : DEFAULT_CASH_ACCOUNTS;
 }
 
 export function saveStoredCashAccounts(list: CashAccountRecord[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(CASH_ACCOUNTS_STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // ignore storage quota errors
+  saveStored(STORAGE_KEYS.cashAccounts, list);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bh-cash-accounts-changed'));
   }
 }
 
@@ -75,6 +65,7 @@ export const CashAccountsRegistryPanel: React.FC<{
 }> = ({ journals = [], currencyUnit, canManage, onNotify }) => {
   const [accounts, setAccounts] = useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
   const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<CashAccountKind>('bank');
   const [code, setCode] = useState('');
@@ -82,12 +73,42 @@ export const CashAccountsRegistryPanel: React.FC<{
   const [terminalOrAcc, setTerminalOrAcc] = useState('');
   const [openingBal, setOpeningBal] = useState('0');
 
+  useEffect(() => {
+    const refresh = () => setAccounts(loadStoredCashAccounts());
+    window.addEventListener('bh-cash-accounts-changed', refresh);
+    return () => window.removeEventListener('bh-cash-accounts-changed', refresh);
+  }, []);
+
   const liveBalances = useMemo(
     () => computeCashAccountBalances(accounts, journals),
     [accounts, journals]
   );
 
-  const handleAdd = (e: React.FormEvent) => {
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle('');
+    setKind('bank');
+    setCode('');
+    setBankName('');
+    setTerminalOrAcc('');
+    setOpeningBal('0');
+    setFormOpen(false);
+  };
+
+  const startEdit = (acc: CashAccountRecord) => {
+    setEditingId(acc.id);
+    setTitle(acc.title);
+    setKind(acc.kind);
+    setCode(acc.code);
+    setBankName(acc.bankName ?? '');
+    setTerminalOrAcc(acc.kind === 'pos' ? acc.terminalId ?? '' : acc.accountNumber ?? '');
+    const displayOpening =
+      currencyUnit === 'IRT' ? Math.round((acc.openingBalanceIrr || 0) / 10) : Math.round(acc.openingBalanceIrr || 0);
+    setOpeningBal(String(displayOpening));
+    setFormOpen(true);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     const nextCode =
@@ -101,6 +122,29 @@ export const CashAccountsRegistryPanel: React.FC<{
       currencyUnit === 'IRT'
         ? Math.round((Number(openingBal) || 0) * 10)
         : Math.round(Number(openingBal) || 0);
+
+    if (editingId) {
+      const next = accounts.map((acc) =>
+        acc.id === editingId
+          ? {
+              ...acc,
+              code: nextCode,
+              title: title.trim(),
+              kind,
+              bankName: kind === 'bank' || kind === 'pos' ? bankName.trim() || undefined : undefined,
+              accountNumber: kind === 'bank' ? terminalOrAcc.trim() || undefined : undefined,
+              terminalId: kind === 'pos' ? terminalOrAcc.trim() || undefined : undefined,
+              openingBalanceIrr: openingIrr,
+            }
+          : acc
+      );
+      setAccounts(next);
+      saveStoredCashAccounts(next);
+      onNotify?.(`حساب «${title.trim()}» به‌روزرسانی شد.`);
+      resetForm();
+      return;
+    }
+
     const created: CashAccountRecord = {
       id: `ca-${Date.now()}`,
       code: nextCode,
@@ -115,16 +159,36 @@ export const CashAccountsRegistryPanel: React.FC<{
     const next = [...accounts, created];
     setAccounts(next);
     saveStoredCashAccounts(next);
-    setTitle('');
-    setCode('');
-    setBankName('');
-    setTerminalOrAcc('');
-    setOpeningBal('0');
-    setFormOpen(false);
+    resetForm();
     onNotify?.(`حساب «${created.title}» به خزانه‌داری اضافه شد.`);
   };
 
-  const totalIrr = liveBalances.reduce((s, r) => s + r.balanceIrr, 0);
+  const handleToggleActive = (acc: CashAccountRecord) => {
+    const next = accounts.map((item) =>
+      item.id === acc.id ? { ...item, active: item.active === false } : item
+    );
+    setAccounts(next);
+    saveStoredCashAccounts(next);
+    onNotify?.(
+      acc.active === false
+        ? `حساب «${acc.title}» مجدداً فعال شد.`
+        : `حساب «${acc.title}» غیرفعال شد.`
+    );
+  };
+
+  const handleDelete = (acc: CashAccountRecord) => {
+    if (acc.code === '10101' || accounts.length <= 1) {
+      onNotify?.('صندوق اصلی (۱۰۱۰۱) یا تنها حساب فعال خزانه قابل حذف نیست.');
+      return;
+    }
+    const next = accounts.filter((item) => item.id !== acc.id);
+    setAccounts(next);
+    saveStoredCashAccounts(next);
+    if (editingId === acc.id) resetForm();
+    onNotify?.(`حساب «${acc.title}» از فهرست خزانه‌داری حذف شد.`);
+  };
+
+  const totalIrr = liveBalances.reduce((s, r) => s + (r.account.active === false ? 0 : r.balanceIrr), 0);
 
   return (
     <article className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
@@ -135,13 +199,16 @@ export const CashAccountsRegistryPanel: React.FC<{
             <span>بانک‌ها، صندوق‌ها، کارت‌خوان (POS) و تنخواه‌گردان</span>
           </h3>
           <p className="text-[11px] text-light-on-surface-variant">
-            مجموع نقدینگی کل: <strong className="sensitive-money font-mono">{formatMoney(totalIrr, currencyUnit)}</strong>
+            مجموع نقدینگی فعال: <strong className="sensitive-money font-mono">{formatMoney(totalIrr, currencyUnit)}</strong>
           </p>
         </div>
         {canManage && (
           <button
             type="button"
-            onClick={() => setFormOpen((v) => !v)}
+            onClick={() => {
+              if (formOpen) resetForm();
+              else setFormOpen(true);
+            }}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11.5px] font-semibold cursor-pointer"
           >
             <Icon name={formOpen ? 'close' : 'add'} className="w-[15px] h-[15px]" />
@@ -151,7 +218,7 @@ export const CashAccountsRegistryPanel: React.FC<{
       </div>
 
       {formOpen && (
-        <form data-enter-nav="true" onKeyDown={(e) => handleFormEnterKeyDown(e)} onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant text-[11.5px]">
+        <form data-enter-nav="true" onKeyDown={(e) => handleFormEnterKeyDown(e)} onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 p-3 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant text-[11.5px]">
           <select
             aria-label="نوع حساب خزانه"
             value={kind}
@@ -204,7 +271,7 @@ export const CashAccountsRegistryPanel: React.FC<{
             type="submit"
             className="py-1.5 px-3 rounded-lg bg-light-primary text-white font-bold cursor-pointer sm:col-span-2"
           >
-            ثبت حساب در خزانه‌داری
+            {editingId ? 'ذخیره تغییرات حساب' : 'ثبت حساب در خزانه‌داری'}
           </button>
         </form>
       )}
@@ -213,7 +280,9 @@ export const CashAccountsRegistryPanel: React.FC<{
         {liveBalances.map(({ account, balanceIrr }) => (
           <div
             key={account.id}
-            className="p-3 rounded-xl border border-light-outline-variant/80 bg-white/70 dark:bg-dark-surface-container/60 flex flex-col gap-1"
+            className={`p-3 rounded-xl border border-light-outline-variant/80 bg-white/70 dark:bg-dark-surface-container/60 flex flex-col gap-1 ${
+              account.active === false ? 'opacity-60' : ''
+            }`}
           >
             <div className="flex items-center justify-between gap-1 text-[11px]">
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-bold">
@@ -230,6 +299,33 @@ export const CashAccountsRegistryPanel: React.FC<{
             <div className="text-[13px] font-extrabold bh-money sensitive-money text-emerald-700 dark:text-emerald-300 pt-0.5">
               {formatMoney(balanceIrr, currencyUnit)}
             </div>
+            {canManage && (
+              <div className="flex flex-wrap items-center gap-1 pt-1.5 mt-auto border-t border-light-outline-variant/50 text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => startEdit(account)}
+                  className="px-2 py-0.5 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer"
+                >
+                  ویرایش
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleActive(account)}
+                  className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant font-semibold cursor-pointer"
+                >
+                  {account.active === false ? 'فعال‌سازی' : 'غیرفعال'}
+                </button>
+                {account.code !== '10101' && accounts.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(account)}
+                    className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 font-semibold cursor-pointer ms-auto"
+                  >
+                    حذف
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -875,13 +971,14 @@ export const OpeningBalanceWizardModal: React.FC<{
 }) => {
   const defaultOpeningDate = `${toPersianDigits(normalizeFiscalYearCode(fiscalYear))}/01/01`;
   const [date, setDate] = useState(defaultOpeningDate);
-  const [cashAccounts] = useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
+  const [cashAccounts, setCashAccounts] = useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
   const [errorMsg, setErrorMsg] = useState('');
   const capitalCode = resolveAccountCode('capital', accountMapping);
 
   useEffect(() => {
     if (open) {
       setDate(`${toPersianDigits(normalizeFiscalYearCode(fiscalYear))}/01/01`);
+      setCashAccounts(loadStoredCashAccounts());
       setErrorMsg('');
     }
   }, [open, fiscalYear]);

@@ -42,6 +42,7 @@ import {
 } from '../../core/domain/types';
 import { LuminousOverviewHero } from '../components/overview/LuminousOverviewHero';
 import { LuminousMaturityHeatmapCard } from '../components/overview/LuminousMaturityHeatmapCard';
+import { ModalPortal } from '../components/ModalPortal';
 import {
   AnimatedMoney,
   BH_SPRING,
@@ -1159,6 +1160,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       )}
       <AnimatePresence>
       {expandedCard && (
+        <ModalPortal>
         <motion.div
           role="dialog"
           aria-modal="true"
@@ -1176,7 +1178,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             exit={motionAllowed ? { opacity: 0, scale: 0.96, y: 8 } : undefined}
             transition={BH_SPRING}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-[1.75rem] border border-[var(--aura-divider)] glass-panel-strong p-5 sm:p-6 shadow-2xl space-y-4"
+            className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[1.75rem] border border-[var(--aura-divider)] glass-panel-strong p-5 sm:p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant/70 pb-2.5">
               <h3 className="font-title text-[16px] font-bold">
@@ -1243,6 +1245,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             )}
           </motion.div>
         </motion.div>
+        </ModalPortal>
       )}
       </AnimatePresence>
     </div>

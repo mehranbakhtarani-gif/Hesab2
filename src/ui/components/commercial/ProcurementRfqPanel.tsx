@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Icon } from '../Icon';
+import { HoldToConfirmButton } from '../MotionPrimitives';
 import {
   buildLowStockRequisitionItems,
   scoreSupplierQuotes,
@@ -397,7 +398,26 @@ export const ProcurementRfqPanel: React.FC<ProcurementRfqPanelProps> = ({
                     {activePr.items.map((i) => `${i.productName} (${toPersianDigits(i.qty)} ${i.unit})`).join(' · ')}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activePr.status !== 'تبدیل به سفارش' && (
+                    <HoldToConfirmButton
+                      label="حذف PR"
+                      holdLabel="نگه دارید..."
+                      icon="delete"
+                      tone="danger"
+                      onConfirm={() => {
+                        const remaining = state.requisitions.filter((r) => r.id !== activePr.id);
+                        onUpdateState({
+                          ...state,
+                          requisitions: remaining,
+                          quotes: state.quotes.filter((q) => q.prId !== activePr.id),
+                        });
+                        setSelectedPrId(remaining[0]?.id ?? null);
+                        onNotify(`درخواست خرید ${activePr.prNumber} حذف شد.`);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold"
+                    />
+                  )}
                   <button
                     type="button"
                     disabled={activeQuotesScored.length === 0 || exporting}
@@ -536,13 +556,30 @@ export const ProcurementRfqPanel: React.FC<ProcurementRfqPanelProps> = ({
                           </td>
                           <td className="py-2.5 px-2 text-end">
                             {activePr.status !== 'تبدیل به سفارش' ? (
-                              <button
-                                type="button"
-                                onClick={() => handleAwardQuote(q)}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
-                              >
-                                انتخاب برنده و صدور PO
-                              </button>
+                              <div className="inline-flex items-center gap-1.5 justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAwardQuote(q)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  انتخاب برنده و صدور PO
+                                </button>
+                                <HoldToConfirmButton
+                                  label="حذف"
+                                  holdLabel="نگه دارید..."
+                                  icon="delete"
+                                  tone="danger"
+                                  title={`حذف پیشنهاد ${q.supplierName}`}
+                                  onConfirm={() => {
+                                    onUpdateState({
+                                      ...state,
+                                      quotes: state.quotes.filter((x) => x.id !== q.id),
+                                    });
+                                    onNotify(`پیشنهاد قیمت «${q.supplierName}» حذف شد.`);
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold"
+                                />
+                              </div>
                             ) : (
                               <span className="text-[11px] text-light-on-surface-variant">سفارش صادر شده</span>
                             )}

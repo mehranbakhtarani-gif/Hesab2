@@ -3,10 +3,11 @@ import { DiagnosticsPanel, SettingsStatusBar } from './DiagnosticsPanel';
 import { OpeningBalanceWizardModal } from './HolooCorporatePanels';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { ModalPortal } from './ModalPortal';
 import { SettingsBackupTab } from './settings/SettingsBackupTab';
 import { SettingsP2PTab } from './settings/SettingsP2PTab';
 import { NoCodeSchemaRbacPanel } from './settings/NoCodeSchemaRbacPanel';
-import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
+import { BH_SPRING, BH_TRANSITION_FAST, ToggleSquash, useMotionAllowed } from './MotionPrimitives';
 import {
   CURRENCY_META,
   RBAC_PERMISSION_LABELS,
@@ -262,6 +263,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -623,67 +625,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="pt-2 border-t border-light-outline-variant space-y-1.5">
                 <div className="font-bold">شخصی‌سازی اقلام نوار بالای صفحه (TopBar Controls):</div>
                 <div className="flex flex-wrap gap-3 text-[11.5px]">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={topBarPrefs.showClock}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({
-                          ...userPrefs,
-                          topBarPrefs: { ...topBarPrefs, showClock: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>ساعت دیجیتال فارسی</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={topBarPrefs.showAudioToggle}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({
-                          ...userPrefs,
-                          topBarPrefs: { ...topBarPrefs, showAudioToggle: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>دکمه سریع صدا</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={topBarPrefs.showCurrencyToggle}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({
-                          ...userPrefs,
-                          topBarPrefs: { ...topBarPrefs, showCurrencyToggle: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>تغییر واحد ریال/تومان</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={topBarPrefs.showQuickSearch}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({
-                          ...userPrefs,
-                          topBarPrefs: { ...topBarPrefs, showQuickSearch: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>دکمه جستجوی سریع</span>
-                  </label>
+                  <ToggleSquash
+                    size="sm"
+                    label="ساعت دیجیتال فارسی"
+                    checked={topBarPrefs.showClock}
+                    onChange={(checked) =>
+                      onUpdateUserPrefs({
+                        ...userPrefs,
+                        topBarPrefs: { ...topBarPrefs, showClock: checked },
+                      })
+                    }
+                  />
+                  <ToggleSquash
+                    size="sm"
+                    label="دکمه سریع صدا"
+                    checked={topBarPrefs.showAudioToggle}
+                    onChange={(checked) =>
+                      onUpdateUserPrefs({
+                        ...userPrefs,
+                        topBarPrefs: { ...topBarPrefs, showAudioToggle: checked },
+                      })
+                    }
+                  />
+                  <ToggleSquash
+                    size="sm"
+                    label="تغییر واحد ریال/تومان"
+                    checked={topBarPrefs.showCurrencyToggle}
+                    onChange={(checked) =>
+                      onUpdateUserPrefs({
+                        ...userPrefs,
+                        topBarPrefs: { ...topBarPrefs, showCurrencyToggle: checked },
+                      })
+                    }
+                  />
+                  <ToggleSquash
+                    size="sm"
+                    label="دکمه جستجوی سریع"
+                    checked={topBarPrefs.showQuickSearch}
+                    onChange={(checked) =>
+                      onUpdateUserPrefs({
+                        ...userPrefs,
+                        topBarPrefs: { ...topBarPrefs, showQuickSearch: checked },
+                      })
+                    }
+                  />
                   {onToggleCompactHeaderNav && (
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-light-tertiary">
-                      <input
-                        type="checkbox"
-                        checked={compactHeaderNav}
-                        onChange={onToggleCompactHeaderNav}
-                      />
-                      <span>نوار ناوبری فشرده</span>
-                    </label>
+                    <ToggleSquash
+                      size="sm"
+                      label="نوار ناوبری فشرده"
+                      checked={compactHeaderNav}
+                      onChange={() => onToggleCompactHeaderNav()}
+                      className="text-light-tertiary"
+                    />
                   )}
                 </div>
               </div>
@@ -1349,6 +1342,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
               />
             </label>
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-light-surface-container-low/65 dark:bg-dark-surface-container/65 border border-light-outline-variant">
+              <label className="flex items-start gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(company.allowNegativeInventory)}
+                  onChange={(e) =>
+                    onUpdateCompany({
+                      ...company,
+                      allowNegativeInventory: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-bold text-[11.5px]">مجوز فروش / خروج با موجودی منفی انبار</span>
+                  <span className="text-[10.5px] text-light-on-surface-variant">
+                    در حالت غیرفعال (استاندارد هلو)، خروج کالا بیش از موجودی واقعی انبار مسدود می‌شود.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(company.requirePartyDimensions)}
+                  onChange={(e) =>
+                    onUpdateCompany({
+                      ...company,
+                      requirePartyDimensions: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 w-4 h-4 accent-emerald-600 shrink-0"
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-bold text-[11.5px]">الزام ثبت تفصیلی طرف‌حساب روی حساب‌های ذی‌حساب</span>
+                  <span className="text-[10.5px] text-light-on-surface-variant">
+                    در اسناد دستی، ثبت سطر حساب‌های دریافتنی/پرداختنی بدون انتخاب طرف‌حساب مجاز نیست.
+                  </span>
+                </span>
+              </label>
+            </div>
             {onEmitOpeningJournal && (
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
                 <div className="text-[11.5px]">
@@ -1578,5 +1611,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         />
       )}
     </motion.div>
+    </ModalPortal>
   );
 };

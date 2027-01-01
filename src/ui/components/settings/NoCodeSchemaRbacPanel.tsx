@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import {
   ACCESS_SCOPE_LABELS,
@@ -36,6 +36,11 @@ export const NoCodeSchemaRbacPanel: React.FC<NoCodeSchemaRbacPanelProps> = ({
   onNotify = () => undefined,
 }) => {
   const [schema, setSchema] = useState<CustomSchemaStoreState>(() => loadCustomSchemaState());
+  useEffect(() => {
+    const onChanged = () => setSchema(loadCustomSchemaState());
+    window.addEventListener('bh-erp-modules-changed', onChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onChanged);
+  }, []);
   const [entity, setEntity] = useState<SchemaEntityKey>('parties');
   const [label, setLabel] = useState('');
   const [rawKey, setRawKey] = useState('');
@@ -46,6 +51,7 @@ export const NoCodeSchemaRbacPanel: React.FC<NoCodeSchemaRbacPanelProps> = ({
   const persist = (next: CustomSchemaStoreState) => {
     setSchema(next);
     saveCustomSchemaState(next);
+    window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
   };
 
   const handleAddField = (e: React.FormEvent) => {

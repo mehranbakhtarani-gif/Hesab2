@@ -8,6 +8,10 @@ import {
 } from 'motion/react';
 import { Icon } from './Icon';
 import { ModalPortal } from './ModalPortal';
+import {
+  HOLD_TO_CONFIRM_DEFAULT_MS,
+  clampHoldProgress,
+} from '../../core/services/uiFeedback';
 
 /* ============================================================================
  * Shared Motion Tokens & Presets (GPU-composited transform/opacity only)
@@ -15,27 +19,37 @@ import { ModalPortal } from './ModalPortal';
 
 export const BH_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
+export const BH_DURATION = {
+  micro: 0.12,
+  fast: 0.15,
+  normal: 0.17,
+  view: 0.22,
+  holdMs: HOLD_TO_CONFIRM_DEFAULT_MS,
+  toastMs: 3600,
+  undoToastMs: 5600,
+} as const;
+
 export const BH_SPRING: Transition = {
   type: 'spring',
-  stiffness: 420,
-  damping: 32,
-  mass: 0.85,
+  stiffness: 440,
+  damping: 34,
+  mass: 0.82,
 };
 
 export const BH_SPRING_SOFT: Transition = {
   type: 'spring',
-  stiffness: 310,
-  damping: 28,
-  mass: 0.9,
+  stiffness: 320,
+  damping: 30,
+  mass: 0.88,
 };
 
 export const BH_TRANSITION_FAST: Transition = {
-  duration: 0.17,
+  duration: BH_DURATION.normal,
   ease: BH_EASE,
 };
 
 export const BH_TRANSITION_VIEW: Transition = {
-  duration: 0.22,
+  duration: BH_DURATION.view,
   ease: BH_EASE,
 };
 
@@ -161,11 +175,23 @@ let lastScrollAt = 0;
 let lastHapticAt = 0;
 let scrollGuardBound = false;
 
+let scrollClearTimer: number | null = null;
+
 function ensureScrollGuard(): void {
   if (scrollGuardBound || typeof window === 'undefined') return;
   scrollGuardBound = true;
   const markScroll = () => {
     lastScrollAt = Date.now();
+    if (typeof document !== 'undefined') {
+      if (document.documentElement.dataset.bhScrolling !== '1') {
+        document.documentElement.dataset.bhScrolling = '1';
+      }
+      if (scrollClearTimer !== null) window.clearTimeout(scrollClearTimer);
+      scrollClearTimer = window.setTimeout(() => {
+        document.documentElement.dataset.bhScrolling = '0';
+        scrollClearTimer = null;
+      }, 240);
+    }
   };
   window.addEventListener('scroll', markScroll, { passive: true, capture: true });
 }
@@ -684,3 +710,626 @@ export const TactileCopyButton: React.FC<TactileCopyButtonProps> = ({
     </motion.button>
   );
 };
+
+/* ============================================================================
+ * Loading: Skeleton Block & Smooth Handoff
+ * ============================================================================ */
+
+export const SkeletonBlock: React.FC<{ className?: string }> = ({ className = 'h-4 w-full rounded-lg' }) => (
+  <div className={`bh-shimmer ${className}`} aria-hidden="true" />
+);
+
+interface SkeletonHandoffProps {
+  loading: boolean;
+  skeleton: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Cross-fades smoothly from skeleton placeholder to live accounting data
+ * without layout jumps. Never delays rendering when loading is false.
+ */
+export const SkeletonHandoff: React.FC<SkeletonHandoffProps> = ({
+  loading,
+  skeleton,
+  children,
+  className = '',
+}) => {
+  const allowed = useMotionAllowed();
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {loading ? (
+        <motion.div
+          key="bh-skeleton"
+          initial={allowed ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={allowed ? { opacity: 0 } : undefined}
+          transition={{ duration: BH_DURATION.micro, ease: BH_EASE }}
+          className={className}
+          aria-busy="true"
+        >
+          {skeleton}
+        </motion.div>
+      ) : (
+        <motion.div
+          key="bh-content"
+          initial={allowed ? { opacity: 0, y: 4 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: BH_DURATION.fast, ease: BH_EASE }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ============================================================================
+ * Processing: Button to Progress (prevents duplicate submissions)
+ * ============================================================================ */
+
+interface ProgressButtonProps extends Omit<HTMLMotionProps<'button'>, 'onClick' | 'children'> {
+  loading?: boolean;
+  loadingLabel?: string;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<unknown>;
+  children: React.ReactNode;
+}
+
+/**
+ * Locks interaction while an async financial or export action is genuinely running.
+ * Displays an inline spinner only during real pending execution — never fakes success.
+ */
+export const ProgressButton: React.FC<ProgressButtonProps> = ({
+  loading = false,
+  loadingLabel,
+  disabled = false,
+  onClick,
+  children,
+  className = '',
+  type = 'button',
+  ...rest
+}) => {
+  const allowed = useMotionAllowed();
+  const [internalBusy, setInternalBusy] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const isBusy = loading || internalBusy;
+  const isDisabled = disabled || isBusy;
+
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (isDisabled || !onClick) return;
+    const maybePromise = onClick(e);
+    if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+      setInternalBusy(true);
+      (maybePromise as Promise<unknown>).finally(() => {
+        if (mountedRef.current) setInternalBusy(false);
+      });
+    }
+  };
+
+  return (
+    <motion.button
+      type={type}
+      disabled={isDisabled}
+      aria-busy={isBusy}
+      onClick={handleClick}
+      whileHover={allowed && !isDisabled ? { y: -1 } : undefined}
+      whileTap={allowed && !isDisabled ? { scale: 0.97 } : undefined}
+      transition={BH_TRANSITION_FAST}
+      className={`inline-flex items-center justify-center gap-1.5 ${isBusy ? 'opacity-85 cursor-wait' : ''} ${className}`}
+      {...rest}
+    >
+      {isBusy ? (
+        <>
+          <motion.span
+            aria-hidden="true"
+            animate={allowed ? { rotate: 360 } : undefined}
+            transition={allowed ? { repeat: Infinity, duration: 0.85, ease: 'linear' } : undefined}
+            className="inline-flex shrink-0"
+          >
+            <Icon name="sync" className="w-4 h-4" />
+          </motion.span>
+          {loadingLabel ? <span>{loadingLabel}</span> : children}
+        </>
+      ) : (
+        children
+      )}
+    </motion.button>
+  );
+};
+
+/* ============================================================================
+ * Interactive: Toggle Squash, Tap Pill Glide, Directional Tab Slide, Accordion
+ * ============================================================================ */
+
+interface ToggleSquashProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  label?: string;
+  ariaLabel?: string;
+  size?: 'sm' | 'md';
+  className?: string;
+}
+
+/**
+ * Accessible switch toggle with subtle tactile thumb squash driven by Motion springs.
+ */
+export const ToggleSquash: React.FC<ToggleSquashProps> = ({
+  checked,
+  onChange,
+  disabled = false,
+  label,
+  ariaLabel,
+  size = 'md',
+  className = '',
+}) => {
+  const allowed = useMotionAllowed();
+  const [pressed, setPressed] = useState(false);
+
+  const trackCls = size === 'sm' ? 'w-9 h-5 p-0.5' : 'w-11 h-6 p-0.5';
+  const thumbSize = size === 'sm' ? 16 : 20;
+  const travel = size === 'sm' ? 16 : 20;
+  const squashW = pressed && allowed ? (size === 'sm' ? 20 : 24) : thumbSize;
+
+  const toggleBtn = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel || label || 'تغییر وضعیت'}
+      disabled={disabled}
+      onPointerDown={() => !disabled && setPressed(true)}
+      onPointerUp={() => setPressed(false)}
+      onPointerLeave={() => setPressed(false)}
+      onPointerCancel={() => setPressed(false)}
+      onClick={() => {
+        if (disabled) return;
+        triggerHaptic('light');
+        onChange(!checked);
+      }}
+      className={`relative inline-flex items-center shrink-0 rounded-full border transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/50 ${trackCls} ${
+        checked
+          ? 'bg-light-primary border-light-primary'
+          : 'bg-light-surface-container-high dark:bg-dark-surface-container-high border-light-outline-variant dark:border-dark-outline-variant'
+      }`}
+    >
+      <motion.span
+        layout
+        initial={false}
+        animate={{
+          width: squashW,
+          x: checked ? -travel : 0,
+        }}
+        transition={allowed ? { type: 'spring', stiffness: 520, damping: 32, mass: 0.7 } : { duration: 0 }}
+        style={{ height: thumbSize }}
+        className={`rounded-full shadow-sm ${
+          checked
+            ? 'bg-white'
+            : 'bg-light-surface-container-lowest dark:bg-dark-on-surface-variant'
+        }`}
+      />
+    </button>
+  );
+
+  if (!label) return <span className={className}>{toggleBtn}</span>;
+
+  return (
+    <label className={`inline-flex items-center gap-2.5 cursor-pointer select-none ${disabled ? 'opacity-60 cursor-not-allowed' : ''} ${className}`}>
+      {toggleBtn}
+      <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+        {label}
+      </span>
+    </label>
+  );
+};
+
+interface TapPillGlideProps {
+  layoutId: string;
+  className?: string;
+}
+
+/**
+ * Shared-element sliding active pill for segmented tabs and filter switchers.
+ * Place inside a `position: relative` active button (`aria-selected="true"`).
+ */
+export const TapPillGlide: React.FC<TapPillGlideProps> = ({
+  layoutId,
+  className = 'bg-light-primary shadow-sm',
+}) => {
+  const allowed = useMotionAllowed();
+  return (
+    <motion.span
+      layoutId={allowed ? layoutId : undefined}
+      aria-hidden="true"
+      transition={allowed ? BH_SPRING : { duration: 0 }}
+      className={`pointer-events-none absolute inset-0 rounded-[inherit] -z-0 ${className}`}
+    />
+  );
+};
+
+interface DirectionalTabSlideProps {
+  activeKey: string;
+  direction: -1 | 0 | 1;
+  children: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * RTL-aware directional horizontal cross-slide for workspace sub-tabs.
+ * Uses transform/opacity only and finishes in ~180ms for crisp daily workflow.
+ */
+export const DirectionalTabSlide: React.FC<DirectionalTabSlideProps> = ({
+  activeKey,
+  direction,
+  children,
+  className = '',
+}) => {
+  const allowed = useMotionAllowed();
+  const offset = allowed && direction !== 0 ? direction * 18 : 0;
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={activeKey}
+        initial={allowed ? { opacity: 0, x: offset } : false}
+        animate={{ opacity: 1, x: 0 }}
+        exit={allowed ? { opacity: 0, x: -offset * 0.6 } : undefined}
+        transition={{ duration: BH_DURATION.fast, ease: BH_EASE }}
+        className={className}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
+interface AccordionRevealProps {
+  open: boolean;
+  children: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Smooth accordion reveal/collapse for expandable transaction & ledger details.
+ * Uses opacity + slight vertical shift without animating layout thrashing props.
+ */
+export const AccordionReveal: React.FC<AccordionRevealProps> = ({
+  open,
+  children,
+  className = '',
+}) => {
+  const allowed = useMotionAllowed();
+
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          key="bh-accordion-body"
+          initial={allowed ? { opacity: 0, height: 0, y: -4 } : false}
+          animate={{ opacity: 1, height: 'auto', y: 0 }}
+          exit={allowed ? { opacity: 0, height: 0, y: -4 } : undefined}
+          transition={{ duration: BH_DURATION.fast, ease: BH_EASE }}
+          style={{ overflow: 'hidden' }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ============================================================================
+ * Financial Safety: Hold to Confirm & Undo Countdown Ring
+ * ============================================================================ */
+
+interface HoldToConfirmButtonProps {
+  onConfirm: () => void | Promise<unknown>;
+  label: string;
+  holdLabel?: string;
+  durationMs?: number;
+  icon?: string;
+  tone?: 'danger' | 'warning' | 'primary';
+  disabled?: boolean;
+  className?: string;
+  title?: string;
+}
+
+/**
+ * Requires a deliberate press-and-hold (pointer or Enter/Space) to trigger
+ * sensitive/irreversible accounting operations. Releases early cancel cleanly.
+ */
+export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
+  onConfirm,
+  label,
+  holdLabel = 'نگه دارید...',
+  durationMs = BH_DURATION.holdMs,
+  icon = 'warning',
+  tone = 'danger',
+  disabled = false,
+  className = '',
+  title,
+}) => {
+  const [progress, setProgress] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const rafRef = useRef<number | null>(null);
+  const startAtRef = useRef<number | null>(null);
+  const firedRef = useRef(false);
+  const allowed = useMotionAllowed();
+
+  const stopHold = (reset = true) => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    startAtRef.current = null;
+    setHolding(false);
+    if (reset) setProgress(0);
+  };
+
+  useEffect(() => {
+    return () => stopHold(false);
+  }, []);
+
+  const triggerConfirm = () => {
+    if (firedRef.current || disabled || busy) return;
+    firedRef.current = true;
+    stopHold(false);
+    setProgress(1);
+    triggerHaptic('error');
+    const result = onConfirm();
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      setBusy(true);
+      (result as Promise<unknown>).finally(() => {
+        setBusy(false);
+        setProgress(0);
+        firedRef.current = false;
+      });
+    } else {
+      window.setTimeout(() => {
+        setProgress(0);
+        firedRef.current = false;
+      }, 180);
+    }
+  };
+
+  const beginHold = () => {
+    if (disabled || busy || holding) return;
+    firedRef.current = false;
+    setHolding(true);
+    startAtRef.current = performance.now();
+
+    const step = (now: number) => {
+      if (startAtRef.current === null) return;
+      const pct = clampHoldProgress(now - startAtRef.current, durationMs);
+      setProgress(pct);
+      if (pct >= 1) {
+        triggerConfirm();
+        return;
+      }
+      rafRef.current = window.requestAnimationFrame(step);
+    };
+    rafRef.current = window.requestAnimationFrame(step);
+  };
+
+  const toneClasses =
+    tone === 'warning'
+      ? 'border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/18'
+      : tone === 'primary'
+        ? 'border-light-primary/45 bg-light-primary/10 text-light-primary hover:bg-light-primary/18'
+        : 'border-rose-500/45 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/18';
+
+  const fillClass =
+    tone === 'warning'
+      ? 'bg-amber-500/35'
+      : tone === 'primary'
+        ? 'bg-light-primary/28'
+        : 'bg-rose-500/35';
+
+  return (
+    <motion.button
+      type="button"
+      disabled={disabled || busy}
+      title={title || `${label} (برای تایید ${Math.round(durationMs / 100) / 10} ثانیه نگه دارید)`}
+      aria-label={`${label} — برای اجرا نگه دارید`}
+      onPointerDown={(e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        beginHold();
+      }}
+      onPointerUp={() => stopHold(true)}
+      onPointerLeave={() => stopHold(true)}
+      onPointerCancel={() => stopHold(true)}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+          e.preventDefault();
+          beginHold();
+        }
+      }}
+      onKeyUp={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          stopHold(true);
+        }
+      }}
+      whileTap={allowed && !disabled ? { scale: 0.98 } : undefined}
+      transition={BH_TRANSITION_FAST}
+      className={`relative overflow-hidden select-none touch-none inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 ${toneClasses} ${className}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-y-0 right-0 origin-right ${fillClass}`}
+        style={{
+          width: '100%',
+          transform: `scaleX(${progress})`,
+          transition: holding ? 'none' : 'transform 160ms ease-out',
+        }}
+      />
+      <span className="relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap">
+        <Icon name={busy ? 'sync' : icon} className={`w-3.5 h-3.5 shrink-0 ${busy ? 'animate-spin' : ''}`} />
+        <span>{busy ? 'در حال اجرا...' : holding ? holdLabel : label}</span>
+      </span>
+    </motion.button>
+  );
+};
+
+interface UndoCountdownRingProps {
+  durationMs: number;
+  size?: number;
+  strokeWidth?: number;
+  className?: string;
+}
+
+/**
+ * Circular SVG countdown ring synchronized to the undo toast expiry window.
+ */
+export const UndoCountdownRing: React.FC<UndoCountdownRingProps> = ({
+  durationMs,
+  size = 18,
+  strokeWidth = 2.2,
+  className = 'text-amber-400',
+}) => {
+  const allowed = useMotionAllowed();
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      aria-hidden="true"
+      className={`shrink-0 -rotate-90 ${className}`}
+    >
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity={0.25}
+        strokeWidth={strokeWidth}
+      />
+      <motion.circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        initial={{ strokeDashoffset: 0 }}
+        animate={{ strokeDashoffset: allowed ? circumference : 0 }}
+        transition={
+          allowed
+            ? { duration: Math.max(0.5, durationMs / 1000), ease: 'linear' }
+            : { duration: 0 }
+        }
+      />
+    </svg>
+  );
+};
+
+/* ============================================================================
+ * Tables & KPI Grids: Restrained Staggered Cascade (capped for 60fps lists)
+ * ============================================================================ */
+
+interface StaggeredItemProps {
+  index: number;
+  maxAnimatedIndex?: number;
+  children: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Subtle stagger entrance capped at the first 8 visible items so large
+ * accounting ledgers and tables remain immediate and responsive.
+ */
+export const StaggeredItem: React.FC<StaggeredItemProps> = ({
+  index,
+  maxAnimatedIndex = 8,
+  children,
+  className = '',
+}) => {
+  const allowed = useMotionAllowed();
+  if (!allowed || index > maxAnimatedIndex) {
+    return <div className={className}>{children}</div>;
+  }
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: BH_DURATION.fast,
+        delay: Math.min(index, maxAnimatedIndex) * 0.025,
+        ease: BH_EASE,
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+interface MagneticButtonProps extends HTMLMotionProps<'button'> {
+  strength?: number;
+  disabled?: boolean;
+}
+
+/**
+ * Subtle desktop pointer-responsive magnetic displacement (<= 3.5px) for select
+ * primary dashboard CTAs. Disabled automatically on touch devices & reduced motion.
+ */
+export const MagneticButton: React.FC<MagneticButtonProps> = ({
+  strength = 0.14,
+  disabled = false,
+  onPointerMove,
+  onPointerLeave,
+  children,
+  ...rest
+}) => {
+  const allowed = useMotionAllowed();
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+
+  const handleMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    onPointerMove?.(e);
+    if (!allowed || disabled || e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - (rect.left + rect.width / 2);
+    const dy = e.clientY - (rect.top + rect.height / 2);
+    const clamp = (v: number) => Math.max(-3.5, Math.min(3.5, v));
+    setOffset({ x: clamp(dx * strength), y: clamp(dy * strength) });
+  };
+
+  const handleLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
+    onPointerLeave?.(e);
+    if (offset.x !== 0 || offset.y !== 0) setOffset({ x: 0, y: 0 });
+  };
+
+  return (
+    <motion.button
+      disabled={disabled}
+      onPointerMove={handleMove}
+      onPointerLeave={handleLeave}
+      animate={allowed ? { x: offset.x, y: offset.y } : undefined}
+      whileTap={allowed && !disabled ? { scale: 0.97 } : undefined}
+      transition={allowed ? { type: 'spring', stiffness: 460, damping: 28, mass: 0.6 } : { duration: 0 }}
+      {...rest}
+    >
+      {children}
+    </motion.button>
+  );
+};
+
+

@@ -1824,21 +1824,6 @@ html.aura.high-contrast .bg-dark-surface-container-lowest\/90 {
   animation: bhShake 260ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-@keyframes bhToastIn {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-.bh-toast-in {
-  animation: bhToastIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 /* =========================================================
    Strict Executive Login Gate & Staggered Reveal Motion
    (100% GPU-composited transform / opacity / clip-path)
@@ -4815,8 +4800,23 @@ html:not(.high-contrast):not(.render-performance) .glass-bento-inner {
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease;
 }
 
-.interactive-card:hover {
+.interactive-card:hover,
+.interactive-card:focus-within {
+  position: relative;
+  z-index: 20;
+}
+
+.interactive-card:not(.bh-tilt-card):hover {
   transform: translateY(-3px) scale(1.003);
+  border-color: rgba(118, 220, 255, 0.45);
+  box-shadow: var(--aura-glass-shadow),
+              0 18px 36px -12px rgba(15, 23, 42, 0.14),
+              0 0 32px -8px rgba(103, 96, 253, 0.26),
+              0 0 22px -6px rgba(76, 184, 218, 0.20);
+}
+
+.interactive-card.bh-tilt-card:hover {
+  transform: perspective(1150px) rotateX(var(--bh-rx, 0deg)) rotateY(var(--bh-ry, 0deg)) translateY(-3px) scale(1.003);
   border-color: rgba(118, 220, 255, 0.45);
   box-shadow: var(--aura-glass-shadow),
               0 18px 36px -12px rgba(15, 23, 42, 0.14),
@@ -4834,7 +4834,10 @@ html.aura .interactive-card:hover {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease;
 }
 
-.interactive-subcard:hover {
+.interactive-subcard:hover,
+.interactive-subcard:focus-within {
+  position: relative;
+  z-index: 10;
   transform: translateY(-2px) scale(1.012);
   border-color: rgba(103, 96, 253, 0.34);
   box-shadow: 0 10px 20px -8px rgba(15, 23, 42, 0.14),
@@ -4922,6 +4925,7 @@ html.aura .bh-sidebar-capsule {
 /* Subtle Multi-Stop Ambient Aura Halo — NEVER override fixed/absolute positioning */
 .card-neon-aura:not(.fixed):not(.absolute) {
   position: relative;
+  isolation: isolate;
 }
 
 /* Floating Borderless Header Bar in Stitch Rail Mode (no heavy top stripe when unscrolled) */
@@ -4936,7 +4940,7 @@ html.aura .bh-sidebar-capsule {
 .card-neon-aura::after {
   content: '';
   position: absolute;
-  inset: -10px;
+  inset: -6px;
   border-radius: inherit;
   background: radial-gradient(circle at 20% 15%, rgba(103, 96, 253, 0.14), transparent 58%),
               radial-gradient(circle at 80% 85%, rgba(76, 184, 218, 0.14), transparent 58%);
@@ -5751,6 +5755,36 @@ html.render-performance .bh-lhm-heat-cell[data-level="4"] {
   .bh-lhm-heat-cell-ripple {
     animation: none !important;
   }
+}
+
+/* Smooth 60fps mobile & low-GPU compositor budget: avoid stacked heavy gaussian blurs during scroll */
+@media (max-width: 767px) {
+  .bh-header-shell,
+  .glass-bento,
+  .bh-luxury-login .lux-glass-card {
+    backdrop-filter: blur(4px) saturate(112%) !important;
+    -webkit-backdrop-filter: blur(4px) saturate(112%) !important;
+  }
+  .bh-header-shell {
+    background-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 92%, transparent) !important;
+  }
+  html.dark .bh-header-shell,
+  html.aura .bh-header-shell {
+    background-color: color-mix(in srgb, var(--color-dark-surface-container-low) 92%, transparent) !important;
+  }
+  .backdrop-blur-xl,
+  .backdrop-blur-2xl,
+  .backdrop-blur-lg {
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+  }
+}
+
+html.render-performance .glass-bento,
+html.render-performance .bh-header-shell,
+html.render-performance .bh-luxury-login .lux-glass-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 

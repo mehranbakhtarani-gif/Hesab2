@@ -4,6 +4,7 @@ import {
   BankLoanRecord,
   BankTransaction,
   BomFormulaRecord,
+  CashAccountRecord,
   ChequeItem,
   CompanyRegistryEntry,
   CompanySettings,
@@ -933,12 +934,19 @@ export interface FullBackupSnapshot {
   bomFormulas?: BomFormulaRecord[];
   installments?: InstallmentPlanRecord[];
   pinnedInvoices?: string[];
+  cashAccounts?: CashAccountRecord[];
   enterprisePlus?: Record<string, unknown>;
+  crmLeads?: unknown[];
+  supportTickets?: unknown[];
+  procurementState?: Record<string, unknown>;
+  customSchema?: Record<string, unknown>;
+  approvalDecisions?: Record<string, unknown>;
+  customReportTemplates?: unknown[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 5,
+    version: 6,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     workspaceMode: getWorkspaceModeStored(),
@@ -974,8 +982,54 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
     installments: loadStored<InstallmentPlanRecord[]>(STORAGE_KEYS.installments, []),
     pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
+    cashAccounts: loadStored<CashAccountRecord[]>(STORAGE_KEYS.cashAccounts, []),
     enterprisePlus: loadStored<Record<string, unknown> | undefined>(STORAGE_KEYS.enterprisePlus, undefined),
+    crmLeads: loadStored<unknown[]>('bh_crm_leads_v1', []),
+    supportTickets: loadStored<unknown[]>('bh_support_tickets_v1', []),
+    procurementState: loadStored<Record<string, unknown> | undefined>('bh_procurement_state_v1', undefined),
+    customSchema: loadStored<Record<string, unknown> | undefined>('bh_custom_schema_v1', undefined),
+    approvalDecisions: loadStored<Record<string, unknown>>('bh_approval_decisions_v1', {}),
+    customReportTemplates: loadStored<unknown[]>('bh_custom_report_templates_v1', []),
   };
+}
+
+export function restoreErpExtensionModules(snap: Partial<FullBackupSnapshot>): number {
+  let restored = 0;
+  if (Array.isArray(snap.crmLeads)) {
+    saveStored('bh_crm_leads_v1', snap.crmLeads);
+    restored += 1;
+  }
+  if (Array.isArray(snap.supportTickets)) {
+    saveStored('bh_support_tickets_v1', snap.supportTickets);
+    restored += 1;
+  }
+  if (snap.procurementState && typeof snap.procurementState === 'object') {
+    saveStored('bh_procurement_state_v1', snap.procurementState);
+    restored += 1;
+  }
+  if (snap.customSchema && typeof snap.customSchema === 'object') {
+    saveStored('bh_custom_schema_v1', snap.customSchema);
+    restored += 1;
+  }
+  if (snap.approvalDecisions && typeof snap.approvalDecisions === 'object') {
+    saveStored('bh_approval_decisions_v1', snap.approvalDecisions);
+    restored += 1;
+  }
+  if (Array.isArray(snap.customReportTemplates)) {
+    saveStored('bh_custom_report_templates_v1', snap.customReportTemplates);
+    restored += 1;
+  }
+  if (Array.isArray(snap.cashAccounts)) {
+    saveStored(STORAGE_KEYS.cashAccounts, snap.cashAccounts);
+    restored += 1;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bh-cash-accounts-changed'));
+    }
+  }
+  if (restored > 0 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
+  }
+  return restored;
 }
 
 export const LAST_ENCRYPTED_BACKUP_KEY = 'bh_last_encrypted_backup_v1';

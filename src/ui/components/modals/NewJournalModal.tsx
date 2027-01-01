@@ -8,6 +8,7 @@ import { loadAiBusinessRules, suggestAccountForDescription } from "../../../core
 import { AccountNode, JournalEntry, PartyRecord, VoucherType } from "../../../core/domain/types";
 import { AmountInput } from "../UiPrimitives";
 import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
+import { ModalPortal } from "../ModalPortal";
 
 interface DraftJournalLine {
   id: string;
@@ -355,6 +356,7 @@ export const NewJournalModal: React.FC<{
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -737,6 +739,23 @@ export const NewJournalModal: React.FC<{
                     className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    list="journal-cost-centers-list"
+                    value={line.costCenter}
+                    onChange={(e) => updateLine(idx, { costCenter: e.target.value })}
+                    placeholder={costCenter || 'مرکز هزینه سطر'}
+                    className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+                  />
+                  <input
+                    type="text"
+                    value={line.projectCode}
+                    onChange={(e) => updateLine(idx, { projectCode: e.target.value })}
+                    placeholder="پروژه / کد قرارداد"
+                    className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+                  />
+                </div>
               </div>
             ))}
             <div className="p-2.5 rounded-xl bg-light-surface-container/70 dark:bg-dark-surface-container/70 flex items-center justify-between text-[11.5px] font-bold">
@@ -746,6 +765,27 @@ export const NewJournalModal: React.FC<{
               </span>
             </div>
           </div>
+
+          <datalist id="journal-parties-list">
+            {parties.map((p) => (
+              <option key={p.id} value={p.name}>
+                {p.code}
+              </option>
+            ))}
+          </datalist>
+          <datalist id="journal-cost-centers-list">
+            {Array.from(
+              new Set([
+                'فروش تهران',
+                'انبار مرکزی FIFO',
+                'دفتر مرکزی',
+                'تولید و کارگاه',
+                ...existingJournals.map((j) => j.costCenter).filter(Boolean),
+              ])
+            ).map((cc) => (
+              <option key={cc} value={cc} />
+            ))}
+          </datalist>
 
           <div className="hidden md:block overflow-x-auto max-h-64">
             <table className="w-full min-w-[900px] text-start border-collapse text-[11px]">
@@ -811,6 +851,7 @@ export const NewJournalModal: React.FC<{
                     <td className="py-1.5 px-1.5">
                       <input
                         type="text"
+                        list="journal-cost-centers-list"
                         value={line.costCenter}
                         onChange={(e) => updateLine(idx, { costCenter: e.target.value })}
                         placeholder={costCenter || 'مرکز هزینه'}
@@ -890,13 +931,6 @@ export const NewJournalModal: React.FC<{
                 </tr>
               </tfoot>
             </table>
-            <datalist id="journal-parties-list">
-              {parties.map((p) => (
-                <option key={p.id} value={p.name}>
-                  {p.code}
-                </option>
-              ))}
-            </datalist>
           </div>
         </div>
 
@@ -947,6 +981,7 @@ export const NewJournalModal: React.FC<{
         </div>
       </motion.form>
     </motion.div>
+    </ModalPortal>
   );
 };
 

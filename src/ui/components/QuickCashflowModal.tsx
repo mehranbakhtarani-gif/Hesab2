@@ -15,6 +15,7 @@ import {
   toPersianDigits,
 } from '../../core/domain/accountingData';
 import type {
+  CashAccountRecord,
   CurrencyUnit,
   InvoiceRecord,
   PartyRecord,
@@ -25,6 +26,8 @@ import type {
 import { Icon } from './Icon';
 import { AmountInput, BottomSheetGrabHandle, handleFormEnterKeyDown } from './UiPrimitives';
 import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from './MotionPrimitives';
+import { ModalPortal } from './ModalPortal';
+import { loadStoredCashAccounts } from './HolooCorporatePanels';
 
 interface QuickCashflowModalProps {
   open: boolean;
@@ -62,9 +65,39 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
   const [chequeDueDate, setChequeDueDate] = useState(defaultDueDate);
   const [autoSettle, setAutoSettle] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [cashAccounts, setCashAccounts] = useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
+  const [selectedCashAccountId, setSelectedCashAccountId] = useState('');
+
+  useEffect(() => {
+    const syncAccounts = () => setCashAccounts(loadStoredCashAccounts());
+    window.addEventListener('bh-cash-accounts-changed', syncAccounts);
+    return () => window.removeEventListener('bh-cash-accounts-changed', syncAccounts);
+  }, []);
+
+  const filteredChannelAccounts = useMemo(() => {
+    const active = cashAccounts.filter((a) => a.active !== false);
+    if (channel === 'cash') {
+      return active.filter((a) => a.kind === 'cashbox' || a.kind === 'petty_cash');
+    }
+    if (channel === 'bank') {
+      return active.filter((a) => a.kind === 'bank' || a.kind === 'pos');
+    }
+    return [];
+  }, [cashAccounts, channel]);
+
+  useEffect(() => {
+    if (filteredChannelAccounts.length === 0) {
+      setSelectedCashAccountId('');
+      return;
+    }
+    if (!filteredChannelAccounts.some((a) => a.id === selectedCashAccountId)) {
+      setSelectedCashAccountId(filteredChannelAccounts[0].id);
+    }
+  }, [filteredChannelAccounts, selectedCashAccountId]);
 
   useEffect(() => {
     if (!open) return;
+    setCashAccounts(loadStoredCashAccounts());
     setKind(initialKind);
     setChannel(initialKind === 'shop_expense' ? 'cash' : 'bank');
     setDate(getTodayShamsi());
@@ -137,6 +170,10 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       }
     }
     const expCat = SHOP_EXPENSE_CATEGORIES.find((c) => c.code === expenseCode);
+    const chosenAccount =
+      effectiveChannel === 'cash' || effectiveChannel === 'bank'
+        ? filteredChannelAccounts.find((a) => a.id === selectedCashAccountId) ?? filteredChannelAccounts[0]
+        : undefined;
     onSubmit({
       kind,
       channel: effectiveChannel,
@@ -146,6 +183,9 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
       expenseCategoryCode: kind === 'shop_expense' ? expenseCode : undefined,
       expenseCategoryTitle: kind === 'shop_expense' ? expCat?.title : undefined,
       note: note.trim() || undefined,
+      bankTitle: effectiveChannel === 'bank' ? chosenAccount?.title : undefined,
+      cashAccountCode: chosenAccount?.code,
+      cashAccountTitle: chosenAccount?.title,
       chequeNumber: effectiveChannel === 'cheque' ? chequeNumber.trim() || undefined : undefined,
       chequeSayadiId: effectiveChannel === 'cheque' ? normalizedSayadi : undefined,
       chequeBank: effectiveChannel === 'cheque' ? chequeBank.trim() || undefined : undefined,
@@ -186,6 +226,7 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -380,6 +421,24 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
               );
             })}
           </div>
+          {channel !== 'cheque' && filteredChannelAccounts.length > 0 && (
+            <label className="flex flex-col gap-1 pt-0.5">
+              <span className="text-[11px] font-semibold text-light-on-surface-variant">
+                {channel === 'cash' ? 'انتخاب صندوق یا تنخواه‌گردان' : 'انتخاب حساب بانکی یا کارتخوان (POS)'}
+              </span>
+              <select
+                value={selectedCashAccountId}
+                onChange={(e) => setSelectedCashAccountId(e.target.value)}
+                className="min-h-[40px] md:min-h-[34px] px-2.5 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px]"
+              >
+                {filteredChannelAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.title} ({toPersianDigits(acc.code)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         {/* Amount & Date */}
@@ -526,5 +585,6 @@ export const QuickCashflowModal: React.FC<QuickCashflowModalProps> = ({
         </div>
       </motion.form>
     </motion.div>
+    </ModalPortal>
   );
 };

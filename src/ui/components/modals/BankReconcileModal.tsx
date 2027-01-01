@@ -11,6 +11,7 @@ import { parseHolooBankTxRows } from "../../../core/services/holooExcelImport";
 import { BankTransaction, ChequeItem, CurrencyUnit, JournalEntry } from "../../../core/domain/types";
 import { AmountInput, handleFormEnterKeyDown } from "../UiPrimitives";
 import { BH_SPRING, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
+import { ModalPortal } from "../ModalPortal";
 
 /* 4. Bank Reconciliation Modal */
 export const BankReconcileModal: React.FC<{
@@ -29,6 +30,8 @@ export const BankReconcileModal: React.FC<{
   onBatchReconcile?: (pairs: { id: string; matchedDocNumber: string }[]) => void;
   onAddBankTx?: (tx: BankTransaction) => void;
   onImportBankTxs?: (txs: BankTransaction[]) => void;
+  onUnreconcile?: (id: string) => void;
+  onDeleteTx?: (id: string) => void;
   onClose: () => void;
 }> = ({
   open,
@@ -41,6 +44,8 @@ export const BankReconcileModal: React.FC<{
   onBatchReconcile,
   onAddBankTx,
   onImportBankTxs,
+  onUnreconcile,
+  onDeleteTx,
   onClose,
 }) => {
   const [txBank, setTxBank] = useState('بانک ملت');
@@ -178,6 +183,7 @@ export const BankReconcileModal: React.FC<{
   const unmatchedCount = transactions.filter((t) => !t.reconciled).length;
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -196,124 +202,132 @@ export const BankReconcileModal: React.FC<{
         className="w-full max-w-4xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
-          <div>
-            <h2 className="font-title text-[15px] font-bold">تطبیق هوشمند صورتحساب بانکی و خزانه</h2>
-            <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-              {toPersianDigits(unmatchedCount)} تراکنش باز از {toPersianDigits(transactions.length)} مورد ·{' '}
-              {toPersianDigits(highConfidenceMatches.length)} تطبیق با اطمینان بالا آماده ثبت
+        <div className="flex flex-col gap-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-title text-[15px] font-bold">تطبیق هوشمند صورتحساب بانکی و خزانه</h2>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                {toPersianDigits(unmatchedCount)} تراکنش باز از {toPersianDigits(transactions.length)} مورد ·{' '}
+                {toPersianDigits(highConfidenceMatches.length)} تطبیق با اطمینان بالا آماده ثبت
+              </div>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-              <label className="inline-flex items-center gap-1">
-                <span className="text-light-on-surface-variant">حساب بانک (GL):</span>
-                <input
-                  value={bankAccountCode}
-                  onChange={(e) => setBankAccountCode(e.target.value)}
-                  className="w-20 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
-                  aria-label="کد حساب بانک"
-                />
-              </label>
-              <label className="inline-flex items-center gap-1">
-                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده صورتحساب:</span>
-                <input
-                  value={statementBalanceInput}
-                  onChange={(e) => setStatementBalanceInput(e.target.value)}
-                  placeholder="ریال"
-                  className="w-28 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
-                  aria-label="مانده پایان دوره صورتحساب"
-                />
-                {currencyUnit === 'IRT' && (Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0) !== 0 && (
-                  <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                    ({formatMoney(Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0, 'IRT')})
-                  </span>
-                )}
-              </label>
-              <label className="inline-flex items-center gap-1">
-                <span className="text-light-on-surface-variant">تلرانس مبلغ (٪):</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={25}
-                  step={0.5}
-                  value={amountTolerancePct}
-                  onChange={(e) => updateTolerancePct(Number(e.target.value) || 0)}
-                  className="w-16 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
-                  aria-label="درصد تلرانس مبلغ تطبیق بانکی"
-                />
-              </label>
+            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              {onImportBankTxs && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void exportBulkImportTemplateXlsx('bank_txs')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Icon name="download" className="w-[15px] h-[15px]" aria-hidden="true" />
+                    نمونه اکسل (.xlsx)
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".xlsx,.csv,.tsv,.txt"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold hover:border-light-primary cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
+                    بارگذاری Excel/CSV
+                  </button>
+                </>
+              )}
+              {highConfidenceMatches.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onBatchReconcile) {
+                      onBatchReconcile(highConfidenceMatches);
+                    } else {
+                      for (const pair of highConfidenceMatches) {
+                        onReconcile(pair.id, pair.matchedDocNumber);
+                      }
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer hover:opacity-95 whitespace-nowrap shrink-0"
+                >
+                  <Icon name="done_all" className="w-[15px] h-[15px]" aria-hidden="true" />
+                  تطبیق هوشمند گروهی ({toPersianDigits(highConfidenceMatches.length)})
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => updateTolerancePct(0)}
-                className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
-                  amountTolerancePct === 0
-                    ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                    : 'border-light-outline-variant text-light-on-surface-variant'
-                }`}
+                onClick={onClose}
+                aria-label="بستن پنجره تطبیق"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer shrink-0"
               >
-                تطبیق دقیق (۰٪)
+                <Icon name="close" className="w-[18px] h-[18px]" />
               </button>
-              <span className="text-[11px] text-light-on-surface-variant">
-                دامنه فعلی: {amountTolerancePct === 0 ? 'دقیق (۰٪)' : `±${toPersianDigits(amountTolerancePct)}٪`}
-              </span>
-              <span className="sensitive-money">مانده دفاتر: <strong>{formatMoney(reconSummary.bookEndingBalanceIrr, currencyUnit)}</strong></span>
-              <span className="sensitive-money">چک‌های در جریان: <strong>{formatMoney(reconSummary.outstandingChequesIrr, currencyUnit)}</strong></span>
-              <span className="sensitive-money">واریز در راه: <strong>{formatMoney(reconSummary.depositsInTransitIrr, currencyUnit)}</strong></span>
-              {statementBalanceInput.trim() && (
-                <span className={reconSummary.isMatched ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-amber-700 dark:text-amber-400 font-bold'}>
-                  {reconSummary.isMatched ? 'منطبق' : `اختلاف: ${formatMoney(reconSummary.differenceIrr, currencyUnit)}`}
-                </span>
-              )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {onImportBankTxs && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void exportBulkImportTemplateXlsx('bank_txs')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Icon name="download" className="w-[15px] h-[15px]" aria-hidden="true" />
-                  نمونه اکسل (.xlsx)
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xlsx,.csv,.tsv,.txt"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold hover:border-light-primary cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Icon name="upload_file" className="w-[15px] h-[15px]" aria-hidden="true" />
-                  بارگذاری Excel/CSV
-                </button>
-              </>
-            )}
-            {highConfidenceMatches.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (onBatchReconcile) {
-                    onBatchReconcile(highConfidenceMatches);
-                  } else {
-                    for (const pair of highConfidenceMatches) {
-                      onReconcile(pair.id, pair.matchedDocNumber);
-                    }
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer hover:opacity-95 whitespace-nowrap shrink-0"
-              >
-                <Icon name="done_all" className="w-[15px] h-[15px]" aria-hidden="true" />
-                تطبیق هوشمند گروهی ({toPersianDigits(highConfidenceMatches.length)})
-              </button>
-            )}
-            <button type="button" onClick={onClose} aria-label="بستن پنجره تطبیق" className="cursor-pointer shrink-0">
-              <Icon name="close" className="w-[18px] h-[18px]" />
+
+          <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant/60 text-[11px]">
+            <label className="inline-flex items-center gap-1">
+              <span className="text-light-on-surface-variant">حساب بانک (GL):</span>
+              <input
+                value={bankAccountCode}
+                onChange={(e) => setBankAccountCode(e.target.value)}
+                className="w-20 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
+                aria-label="کد حساب بانک"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده صورتحساب:</span>
+              <input
+                value={statementBalanceInput}
+                onChange={(e) => setStatementBalanceInput(e.target.value)}
+                placeholder="ریال"
+                className="w-28 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
+                aria-label="مانده پایان دوره صورتحساب"
+              />
+              {currencyUnit === 'IRT' && (Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0) !== 0 && (
+                <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  ({formatMoney(Number(statementBalanceInput.replace(/[^\d.-]/g, '')) || 0, 'IRT')})
+                </span>
+              )}
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <span className="text-light-on-surface-variant">تلرانس مبلغ (٪):</span>
+              <input
+                type="number"
+                min={0}
+                max={25}
+                step={0.5}
+                value={amountTolerancePct}
+                onChange={(e) => updateTolerancePct(Number(e.target.value) || 0)}
+                className="w-16 px-2 py-1 rounded border border-light-outline-variant bg-transparent tabular-nums text-[11px]"
+                aria-label="درصد تلرانس مبلغ تطبیق بانکی"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => updateTolerancePct(0)}
+              className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
+                amountTolerancePct === 0
+                  ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                  : 'border-light-outline-variant text-light-on-surface-variant'
+              }`}
+            >
+              تطبیق دقیق (۰٪)
             </button>
+            <span className="text-[11px] text-light-on-surface-variant">
+              دامنه فعلی: {amountTolerancePct === 0 ? 'دقیق (۰٪)' : `±${toPersianDigits(amountTolerancePct)}٪`}
+            </span>
+            <span className="sensitive-money">مانده دفاتر: <strong>{formatMoney(reconSummary.bookEndingBalanceIrr, currencyUnit)}</strong></span>
+            <span className="sensitive-money">چک‌های در جریان: <strong>{formatMoney(reconSummary.outstandingChequesIrr, currencyUnit)}</strong></span>
+            <span className="sensitive-money">واریز در راه: <strong>{formatMoney(reconSummary.depositsInTransitIrr, currencyUnit)}</strong></span>
+            {statementBalanceInput.trim() && (
+              <span className={reconSummary.isMatched ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-amber-700 dark:text-amber-400 font-bold'}>
+                {reconSummary.isMatched ? 'منطبق' : `اختلاف: ${formatMoney(reconSummary.differenceIrr, currencyUnit)}`}
+              </span>
+            )}
           </div>
         </div>
 
@@ -457,12 +471,23 @@ export const BankReconcileModal: React.FC<{
                         : ''}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
                     <span className="font-bold tabular-nums sensitive-money">{formatMoney(bt.amount, currencyUnit)}</span>
                     {bt.reconciled && (
-                      <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold whitespace-nowrap">
-                        تطبیق‌شده ({bt.matchedDocNumber || 'ثبت‌شده'})
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold whitespace-nowrap">
+                          تطبیق‌شده ({bt.matchedDocNumber || 'ثبت‌شده'})
+                        </span>
+                        {onUnreconcile && (
+                          <button
+                            type="button"
+                            onClick={() => onUnreconcile(bt.id)}
+                            className="px-2 py-1 rounded border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold hover:bg-rose-600 hover:text-white cursor-pointer whitespace-nowrap"
+                          >
+                            لغو تطبیق
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -514,6 +539,17 @@ export const BankReconcileModal: React.FC<{
                     >
                       سند تسویه مغایرت
                     </button>
+                    {onDeleteTx && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTx(bt.id)}
+                        title="حذف ردیف تطبیق‌نشده"
+                        aria-label={`حذف تراکنش ${bt.description}`}
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold hover:bg-rose-600 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        حذف
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -523,6 +559,7 @@ export const BankReconcileModal: React.FC<{
         </div>
       </motion.div>
     </motion.div>
+    </ModalPortal>
   );
 };
 

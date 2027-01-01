@@ -34,7 +34,7 @@ export const MobileTableStatusBar: React.FC<MobileTableStatusBarProps> = ({
   if (!visible) return null;
 
   return (
-    <div className="md:hidden fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-30 flex justify-center pointer-events-none no-print">
+    <div className="md:hidden fixed end-3 bottom-[calc(4.85rem+env(safe-area-inset-bottom,0px))] z-30 flex justify-end pointer-events-none no-print">
       <div className="pointer-events-auto inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/95 text-white dark:text-slate-900 shadow-lg backdrop-blur-md text-[11px] font-semibold">
         <span className="tabular-nums">
           {toPersianDigits(count)} {label}

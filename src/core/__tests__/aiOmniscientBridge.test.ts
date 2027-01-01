@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import {
   buildOmniscientErpContext,
   computeProactiveErpNudges,
+  isSensitiveAiCommand,
   tryAnswerOmniscientLocalQuery,
   type OmniscientErpInput,
 } from '../services/aiOmniscientBridge';
+import { buildErpExportSheets } from '../services/aiExcelExporter';
+import {
+  createFullBackupSnapshot,
+  restoreErpExtensionModules,
+} from '../storage/localStorage';
 import { DEFAULT_FIELD_POLICIES } from '../services/portalSchemaBiEngine';
 
 function makeFixture(): OmniscientErpInput {
@@ -315,4 +321,140 @@ test('tryAnswerOmniscientLocalQuery handles full brief, module queries, RBAC blo
   });
   assert.ok(blockedCredit?.matched);
   assert.ok(blockedCredit?.reply.includes('اجازه مشاهده'));
+});
+
+test('Excel export intents, sensitive command guard, and RBAC-aware sheet builder work accurately', () => {
+  const fx = makeFixture();
+
+  const fullExport = tryAnswerOmniscientLocalQuery('خروجی اکسل گزارش جامع', fx);
+  assert.ok(fullExport?.matched);
+  assert.equal(fullExport?.commands?.[0].type, 'export_report');
+  if (fullExport?.commands?.[0].type === 'export_report') {
+    assert.equal(fullExport.commands[0].reportKind, 'full_erp');
+    assert.equal(isSensitiveAiCommand(fullExport.commands[0]), false);
+  }
+
+  const crmExport = tryAnswerOmniscientLocalQuery('دانلود اکسل سرنخ‌های CRM', fx);
+  assert.equal(crmExport?.commands?.[0].type, 'export_report');
+  if (crmExport?.commands?.[0].type === 'export_report') {
+    assert.equal(crmExport.commands[0].reportKind, 'crm');
+  }
+
+  const invExport = tryAnswerOmniscientLocalQuery('فایل اکسل موجودی انبار', fx);
+  if (invExport?.commands?.[0].type === 'export_report') {
+    assert.equal(invExport.commands[0].reportKind, 'inventory');
+  }
+
+  assert.equal(isSensitiveAiCommand({ type: 'create_crm_lead', leadName: 'تست', label: 'تست' }), true);
+  assert.equal(isSensitiveAiCommand({ type: 'create_support_ticket', ticketPartyName: 'آلفا', ticketSubject: 'تست', label: 'تست' }), true);
+  assert.equal(isSensitiveAiCommand({ type: 'create_reorder_pr', label: 'PR' }), true);
+  assert.equal(isSensitiveAiCommand({ type: 'add_custom_field', fieldEntity: 'inventory', fieldLabel: 'برند', label: 'فیلد' }), true);
+  assert.equal(isSensitiveAiCommand({ type: 'finalize_drafts', label: 'قطعی' }), true);
+  assert.equal(isSensitiveAiCommand({ type: 'navigate', tab: 'parties', label: 'اشخاص' }), false);
+
+  const company = {
+    companyName: 'شرکت تست',
+    economicCode: '',
+    nationalId: '',
+    registrationNumber: '',
+    fiscalYear: '1404',
+    address: '',
+    phone: '',
+    taxRate: 10,
+    invoicePrefix: 'INV-',
+    moadianMemoryId: '',
+    bankInfo: '',
+  };
+
+  const cfoSheets = buildErpExportSheets('full_erp', {
+    company,
+    parties: fx.parties,
+    invoices: fx.invoices,
+    inventory: fx.inventory,
+    cheques: fx.cheques,
+    currentRole: 'cfo',
+  });
+  assert.ok(cfoSheets.length >= 8);
+  const cfoPartySheet = cfoSheets.find((s) => s.name === 'اشخاص و اعتبارسنجی');
+  assert.ok(cfoPartySheet?.headers.includes('سقف اعتبار (ریال)'));
+
+  const warehousePartySheets = buildErpExportSheets('parties', {
+    company,
+    parties: fx.parties,
+    invoices: fx.invoices,
+    inventory: fx.inventory,
+    cheques: fx.cheques,
+    currentRole: 'warehouse',
+  });
+  assert.equal(warehousePartySheets[0].headers.includes('سقف اعتبار (ریال)'), false);
+  assert.equal(warehousePartySheets[0].headers.includes('تلفن'), false);
+});
+
+test('FullBackupSnapshot v6 includes ERP extension stores and restoreErpExtensionModules restores them', async () => {
+  const { resetStorageRuntimeCacheForTests } = await import('../storage/localStorage');
+  const store = new Map<string, string>();
+  const events: string[] = [];
+  const prevStorage = globalThis.localStorage;
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const fakeLs = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    get length() { return store.size; },
+  };
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: fakeLs });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: fakeLs,
+      dispatchEvent: (ev: { type: string }) => {
+        events.push(ev.type);
+        return true;
+      },
+    },
+  });
+
+  try {
+    resetStorageRuntimeCacheForTests();
+    const fx = makeFixture();
+    const restoredCount = restoreErpExtensionModules({
+      crmLeads: fx.overrides!.crmLeads,
+      supportTickets: fx.overrides!.supportTickets,
+      procurementState: fx.overrides!.procurement as unknown as Record<string, unknown>,
+      customSchema: fx.overrides!.schema as unknown as Record<string, unknown>,
+      approvalDecisions: { 'doc-1': { decision: 'approved', note: 'تایید', decidedAt: '1404/10/01', role: 'cfo' } },
+      customReportTemplates: [{ id: 'tpl-1', name: 'گزارش نمونه' }],
+    });
+    assert.equal(restoredCount, 6);
+    assert.ok(events.includes('bh-erp-modules-changed'));
+
+    // Wait for saveStored's async persistence chain to flush to localStorage
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.ok(Array.from(store.values()).some((v) => v.includes('حسین رضایی')));
+    assert.ok(Array.from(store.values()).some((v) => v.includes('TK-1001')));
+    assert.ok(Array.from(store.values()).some((v) => v.includes('PR-1')));
+    assert.ok(Array.from(store.values()).some((v) => v.includes('منطقه فروش')));
+    assert.ok(Array.from(store.values()).some((v) => v.includes('doc-1')));
+    assert.ok(Array.from(store.values()).some((v) => v.includes('tpl-1')));
+
+    const snap = createFullBackupSnapshot();
+    assert.equal(snap.version, 6);
+    assert.equal(snap.crmLeads?.length, 1);
+    assert.equal(snap.supportTickets?.length, 1);
+    assert.ok(snap.procurementState && Array.isArray((snap.procurementState as { requisitions?: unknown[] }).requisitions));
+    assert.ok(snap.customSchema && Array.isArray((snap.customSchema as { fields?: unknown[] }).fields));
+    assert.ok(snap.approvalDecisions && 'doc-1' in snap.approvalDecisions);
+    assert.equal(snap.customReportTemplates?.length, 1);
+  } finally {
+    resetStorageRuntimeCacheForTests();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prevStorage });
+    if (prevWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+    }
+  }
 });

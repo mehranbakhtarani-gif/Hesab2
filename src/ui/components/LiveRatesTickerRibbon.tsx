@@ -277,32 +277,59 @@ export const LiveRatesTickerRibbon: React.FC<LiveRatesTickerRibbonProps> = ({ on
     if (collapsed || items.length === 0) return;
     let rafId = 0;
     let lastTs = performance.now();
+    let cachedLoopWidth = 0;
+    let cachedDurationMs = 34000;
+
+    const readMetrics = () => {
+      const groupA = marqueeGroupARef.current;
+      if (groupA) {
+        cachedLoopWidth = groupA.offsetWidth;
+      }
+      const rawDur = getComputedStyle(document.documentElement)
+        .getPropertyValue('--bh-ticker-duration')
+        .trim();
+      const sec = parseFloat(rawDur);
+      cachedDurationMs = Number.isFinite(sec) && sec > 2 ? sec * 1000 : 34000;
+    };
+
+    readMetrics();
+    const ro =
+      typeof ResizeObserver !== 'undefined' && marqueeGroupARef.current
+        ? new ResizeObserver(() => {
+            if (marqueeGroupARef.current) {
+              cachedLoopWidth = marqueeGroupARef.current.offsetWidth;
+            }
+          })
+        : null;
+    if (ro && marqueeGroupARef.current) {
+      ro.observe(marqueeGroupARef.current);
+    }
+    window.addEventListener(UI_LAYOUT_CHANGED_EVENT, readMetrics);
 
     const step = (now: number) => {
       const dt = Math.min(80, Math.max(0, now - lastTs));
       lastTs = now;
+      if (typeof document !== 'undefined' && document.hidden) {
+        rafId = window.requestAnimationFrame(step);
+        return;
+      }
       const track = marqueeTrackRef.current;
-      const groupA = marqueeGroupARef.current;
-      if (track && groupA && !marqueePaused && !marqueeHovered) {
-        const loopWidth = groupA.offsetWidth;
-        if (loopWidth > 10) {
-          const rawDur = getComputedStyle(document.documentElement)
-            .getPropertyValue('--bh-ticker-duration')
-            .trim();
-          const sec = parseFloat(rawDur);
-          const durationMs = Number.isFinite(sec) && sec > 2 ? sec * 1000 : 34000;
-          const pxPerMs = loopWidth / durationMs;
-          // Minimum comfortable speed even when there are only a few rates
-          const speed = Math.max(pxPerMs, 0.032);
-          marqueeOffsetRef.current = (marqueeOffsetRef.current + dt * speed) % loopWidth;
-          track.style.transform = `translate3d(-${marqueeOffsetRef.current.toFixed(2)}px, 0, 0)`;
-        }
+      if (track && cachedLoopWidth > 10 && !marqueePaused && !marqueeHovered) {
+        const pxPerMs = cachedLoopWidth / cachedDurationMs;
+        // Minimum comfortable speed even when there are only a few rates
+        const speed = Math.max(pxPerMs, 0.032);
+        marqueeOffsetRef.current = (marqueeOffsetRef.current + dt * speed) % cachedLoopWidth;
+        track.style.transform = `translate3d(-${marqueeOffsetRef.current.toFixed(2)}px, 0, 0)`;
       }
       rafId = window.requestAnimationFrame(step);
     };
 
     rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener(UI_LAYOUT_CHANGED_EVENT, readMetrics);
+    };
   }, [collapsed, items.length, marqueePaused, marqueeHovered]);
 
   const applyRateSource = (targetUrl: string) => {

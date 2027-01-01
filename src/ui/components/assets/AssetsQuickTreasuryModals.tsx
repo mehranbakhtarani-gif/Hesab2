@@ -3,7 +3,8 @@ import { AmountInput, handleFormEnterKeyDown, setSmartDefault } from '../UiPrimi
 import { MobileBottomSheet, triggerHaptic } from '../MotionPrimitives';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../../core/domain/accountingData';
 import { parseBankSmsText } from '../../../core/services/enterpriseEngines';
-import { BankTransaction, CurrencyUnit } from '../../../core/domain/types';
+import { BankTransaction, CashAccountRecord, CurrencyUnit } from '../../../core/domain/types';
+import { loadStoredCashAccounts } from '../HolooCorporatePanels';
 
 interface AssetsQuickTreasuryModalsProps {
   currencyUnit: CurrencyUnit;
@@ -55,6 +56,20 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
   cashboxBookBalanceIrr = 22_500_000,
 }) => {
   const [transferErr, setTransferErr] = React.useState('');
+  const [cashAccounts, setCashAccounts] = React.useState<CashAccountRecord[]>(() => loadStoredCashAccounts());
+
+  React.useEffect(() => {
+    const syncAccounts = () => setCashAccounts(loadStoredCashAccounts());
+    window.addEventListener('bh-cash-accounts-changed', syncAccounts);
+    return () => window.removeEventListener('bh-cash-accounts-changed', syncAccounts);
+  }, [transferOpen]);
+
+  const activeAccountLabels = React.useMemo(() => {
+    const labels = cashAccounts
+      .filter((a) => a.active !== false)
+      .map((a) => `${a.title} (${a.code})`);
+    return Array.from(new Set(labels));
+  }, [cashAccounts]);
 
   return (
   <>
@@ -149,13 +164,20 @@ export const AssetsQuickTreasuryModals: React.FC<AssetsQuickTreasuryModalsProps>
           </div>
         )}
         <select value={txFrom} onChange={(e) => { setTransferErr(''); setTxFrom(e.target.value); }} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-          <option value="صندوق مرکزی (۱۰۱۰۱)">از: صندوق مرکزی (۱۰۱۰۱)</option>
-          <option value="بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)">از: بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)</option>
+          {!activeAccountLabels.includes(txFrom) && txFrom && (
+            <option value={txFrom}>از: {txFrom}</option>
+          )}
+          {activeAccountLabels.map((label) => (
+            <option key={`from-${label}`} value={label}>از: {label}</option>
+          ))}
         </select>
         <select value={txTo} onChange={(e) => { setTransferErr(''); setTxTo(e.target.value); }} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-          <option value="بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)">به: بانک ملت — جاری ۲۴۸۹ (۱۰۲۰۱)</option>
-          <option value="صندوق مرکزی (۱۰۱۰۱)">به: صندوق مرکزی (۱۰۱۰۱)</option>
-          <option value="تنخواه‌گردان دفتر تهران (۱۰۱۰۲)">به: تنخواه‌گردان دفتر تهران (۱۰۱۰۲)</option>
+          {!activeAccountLabels.includes(txTo) && txTo && (
+            <option value={txTo}>به: {txTo}</option>
+          )}
+          {activeAccountLabels.map((label) => (
+            <option key={`to-${label}`} value={label}>به: {label}</option>
+          ))}
         </select>
         <AmountInput ariaLabel="مبلغ انتقال (ریال)" showWords value={txAmt} onValueChange={(v) => { setTransferErr(''); setTxAmt(v); }} className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
         <input type="text" value={txNote} onChange={(e) => setTxNote(e.target.value)} placeholder="شرح انتقال" className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />

@@ -1884,6 +1884,7 @@ export function prepareInvoiceIssueWithSettlement(params: {
     ...invoice,
     paidAmount: paidTotal,
     creditAmount,
+    paymentAccountId: initialSettlement.paymentAccountId || invoice.paymentAccountId,
     status: creditAmount === 0 ? 'تسویه شده' : 'تایید شده',
     paymentTerms:
       paymentParts.length > 0 ? paymentParts.join(' + ') : invoice.paymentTerms,
@@ -1905,6 +1906,10 @@ export function prepareInvoiceIssueWithSettlement(params: {
     bankIrr: paidBankIrr,
     chequeIrr: paidChequeIrr,
     docNumber: settlementJournalDocNumber,
+    cashAccountCode: initialSettlement.cashAccountCode,
+    cashAccountTitle: initialSettlement.cashAccountTitle,
+    bankAccountCode: initialSettlement.bankAccountCode,
+    bankAccountTitle: initialSettlement.bankAccountTitle,
     accountMapping,
     lockedPeriodUntilShamsi,
   });
@@ -4791,8 +4796,14 @@ export function buildFundTransferJournal(params: {
   const accPetty = resolveAccountCode('pettyCash', accountMapping);
   const accBank = resolveAccountCode('bank', accountMapping);
   const accPos = resolveAccountCode('pos', accountMapping);
+  const parseCodeSuffix = (label: string): string | undefined => {
+    const ascii = normalizeDigitsToAscii(label).trim();
+    const match = ascii.match(/\((\d{4,12})\)\s*$/);
+    return match?.[1];
+  };
   const fromCode =
     params.fromAccountCode?.trim() ||
+    parseCodeSuffix(fromAccountName) ||
     (fromAccountName.includes('صندوق')
       ? accCash
       : fromAccountName.includes('تنخواه')
@@ -4800,6 +4811,7 @@ export function buildFundTransferJournal(params: {
       : accBank);
   const toCode =
     params.toAccountCode?.trim() ||
+    parseCodeSuffix(toAccountName) ||
     (toAccountName.includes('صندوق')
       ? accCash
       : toAccountName.includes('تنخواه')
@@ -5807,23 +5819,24 @@ export function buildSimpleCashflowEntry(params: {
 
   const cleanNote = (input.note || '').trim();
   const partyName = (input.partyName || '').trim();
-  const bankTitle = (input.bankTitle || 'بانک ملت — جاری').trim();
+  const bankTitle = (input.bankTitle || input.cashAccountTitle || 'بانک ملت — جاری').trim();
+  const cashTitle = (input.cashAccountTitle || 'صندوق مرکزی').trim();
 
   const effectiveChannel =
     input.kind === 'shop_expense' && input.channel === 'cheque' ? 'bank' : input.channel;
 
   const treasuryAccountCode =
     effectiveChannel === 'cash'
-      ? resolveAccountCode('cash', accountMapping)
+      ? (input.cashAccountCode || '').trim() || resolveAccountCode('cash', accountMapping)
       : effectiveChannel === 'bank'
-      ? resolveAccountCode('bank', accountMapping)
+      ? (input.cashAccountCode || '').trim() || resolveAccountCode('bank', accountMapping)
       : input.kind === 'receipt_from_party'
       ? resolveAccountCode('chequeReceivable', accountMapping)
       : resolveAccountCode('chequePayable', accountMapping);
 
   const treasuryAccountName =
     effectiveChannel === 'cash'
-      ? 'صندوق مرکزی'
+      ? cashTitle
       : effectiveChannel === 'bank'
       ? bankTitle
       : input.kind === 'receipt_from_party'

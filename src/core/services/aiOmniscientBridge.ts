@@ -100,6 +100,32 @@ export interface OmniscientLocalResult {
   }[];
 }
 
+export const SENSITIVE_AI_COMMAND_TYPES = new Set<AiAppCommand['type']>([
+  'create_crm_lead',
+  'create_support_ticket',
+  'create_reorder_pr',
+  'add_custom_field',
+  'finalize_drafts',
+]);
+
+export function isSensitiveAiCommand(cmd: AiAppCommand): boolean {
+  return SENSITIVE_AI_COMMAND_TYPES.has(cmd.type);
+}
+
+const EXPORT_KIND_LABELS: Record<
+  'full_erp' | 'parties' | 'invoices' | 'inventory' | 'crm' | 'support' | 'procurement' | 'predictive_bi',
+  string
+> = {
+  full_erp: 'گزارش جامع کل سامانه (ERP)',
+  parties: 'اشخاص و اعتبارسنجی',
+  invoices: 'فاکتورها و مطالبات',
+  inventory: 'موجودی انبار و FIFO',
+  crm: 'سرنخ‌های CRM',
+  support: 'تیکت‌های خدمات پس از فروش',
+  procurement: 'خرید، سفارش‌ها و تامین‌کنندگان',
+  predictive_bi: 'هوش تجاری و پیش‌بینی (BI)',
+};
+
 function normQuery(raw: string): string {
   return normalizeDigitsToAscii(String(raw ?? ''))
     .replace(/ي/g, 'ی')
@@ -756,6 +782,47 @@ export function tryAnswerOmniscientLocalQuery(
       engineLabel: 'کنترل مستقیم تنظیمات',
       reply: 'تب «فیلدها و دسترسی (No-Code)» در تنظیمات باز شد.',
       commands: [{ type: 'open_settings_tab', settingsTab: 'schema', label: 'باز کردن فیلدها و دسترسی' }],
+    };
+  }
+
+  // ---- ACTION 6: Direct RTL Excel (.xlsx) Report Export ----
+  if (/(اکسل|excel|xlsx|خروجی.*گزارش|دانلود.*گزارش|فایل.*اکسل)/.test(q)) {
+    const reportKind:
+      | 'full_erp'
+      | 'parties'
+      | 'invoices'
+      | 'inventory'
+      | 'crm'
+      | 'support'
+      | 'procurement'
+      | 'predictive_bi' = /(crm|سرنخ|فرصت)/.test(q)
+      ? 'crm'
+      : /(تیکت|پشتیبانی|خدمات پس از فروش|گارانتی)/.test(q)
+      ? 'support'
+      : /(خرید|تدارکات|سفارش|تامین|rfq|\bpr\b|\bpo\b)/.test(q)
+      ? 'procurement'
+      : /(bi|پیش.?بینی|هوش تجاری|اتمام موجودی)/.test(q)
+      ? 'predictive_bi'
+      : /(انبار|موجودی|کالا|fifo)/.test(q)
+      ? 'inventory'
+      : /(فاکتور|فروش|مطالبات)/.test(q)
+      ? 'invoices'
+      : /(اشخاص|مشتری|طرف.?حساب|اعتبارسنجی)/.test(q)
+      ? 'parties'
+      : 'full_erp';
+
+    const title = EXPORT_KIND_LABELS[reportKind];
+    return {
+      matched: true,
+      engineLabel: 'خروجی مستقیم اکسل (RTL)',
+      reply: `فایل اکسل راست‌به‌چپ «${title}» آماده و دانلود شد.`,
+      commands: [
+        {
+          type: 'export_report',
+          reportKind,
+          label: `دانلود اکسل: ${title}`,
+        },
+      ],
     };
   }
 

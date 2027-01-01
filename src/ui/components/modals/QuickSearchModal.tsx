@@ -1,4 +1,5 @@
 import { Icon } from "../Icon";
+import { ModalPortal } from "../ModalPortal";
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { formatMoney, matchesSearchQuery, toPersianDigits } from "../../../core/domain/accountingData";
@@ -118,6 +119,7 @@ export const QuickSearchModal: React.FC<{
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -338,6 +340,7 @@ export const QuickSearchModal: React.FC<{
         </div>
       </motion.div>
     </motion.div>
+    </ModalPortal>
   );
 };
 

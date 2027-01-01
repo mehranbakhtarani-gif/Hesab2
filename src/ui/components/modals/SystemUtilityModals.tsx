@@ -8,6 +8,7 @@ import type { SyncDeviceId } from "../../../core/sync/types";
 import { AuditLogEntry, CurrencyUnit, JournalEntry, RbacOperatorRecord } from "../../../core/domain/types";
 import { evaluateCalculatorExpression } from "../../../core/utils/safeCalculator";
 import { BH_SPRING, BH_SPRING_SOFT, BH_TRANSITION_FAST, useMotionAllowed } from "../MotionPrimitives";
+import { ModalPortal } from "../ModalPortal";
 
 /* 2. Account Ledger Drawer */
 export const AccountDrawer: React.FC<{
@@ -24,6 +25,7 @@ export const AccountDrawer: React.FC<{
       (j.lineItems ?? []).some((l) => l.accountCode.includes(account.code.slice(0, 3)))
   );
   return (
+    <ModalPortal>
     <motion.div
       dir="rtl"
       role="dialog"
@@ -75,6 +77,7 @@ export const AccountDrawer: React.FC<{
         </div>
       </motion.aside>
     </motion.div>
+    </ModalPortal>
   );
 };
 
@@ -88,6 +91,7 @@ export const AuditLogModal: React.FC<{
   const motionAllowed = useMotionAllowed();
   if (!open) return null;
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -142,6 +146,7 @@ export const AuditLogModal: React.FC<{
         </div>
       </motion.div>
     </motion.div>
+    </ModalPortal>
   );
 };
 
@@ -239,6 +244,7 @@ export const CalculatorModal: React.FC<{
   ];
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0, y: 16, scale: 0.94 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -349,6 +355,7 @@ export const CalculatorModal: React.FC<{
         )}
       </div>
     </motion.div>
+    </ModalPortal>
   );
 };
 
@@ -380,6 +387,7 @@ export const PinVerifyModal: React.FC<{
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -463,6 +471,7 @@ export const PinVerifyModal: React.FC<{
         </div>
       </motion.form>
     </motion.div>
+    </ModalPortal>
   );
 };
 
@@ -566,6 +575,7 @@ export const SessionLockModal: React.FC<{
   };
 
   return (
+    <ModalPortal>
     <motion.div
       initial={motionAllowed ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -631,6 +641,7 @@ export const SessionLockModal: React.FC<{
         </motion.button>
       </motion.form>
     </motion.div>
+    </ModalPortal>
   );
 };
 

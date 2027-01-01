@@ -254,6 +254,8 @@ const PARTY_FIELD_LABELS: Record<string, string> = {
   partyType: 'نوع طرف‌حساب',
   nationalId: 'کد / شناسه ملی',
   economicCode: 'کد اقتصادی',
+  registrationNumber: 'شماره ثبت',
+  postalCode: 'کد پستی',
   phone: 'تلفن / موبایل',
   email: 'ایمیل',
   city: 'شهر',
@@ -306,6 +308,8 @@ export function parseHolooPartyRows(rows: string[][]): ExcelImportParseResult<Pa
         partyType: findHeaderColumnIndex(firstRow, ['نوع', 'گروه طرف حساب', 'نقش', 'type'], ['نوع', 'گروه']),
         nationalId: findHeaderColumnIndex(firstRow, ['شناسه ملي', 'کد ملي', 'nationalid'], ['ملي']),
         economicCode: findHeaderColumnIndex(firstRow, ['کد اقتصادي', 'شماره اقتصادي', 'economiccode'], ['اقتصادي']),
+        registrationNumber: findHeaderColumnIndex(firstRow, ['شماره ثبت', 'کد ثبت', 'registration'], ['ثبت']),
+        postalCode: findHeaderColumnIndex(firstRow, ['کد پستي', 'پستي', 'postalcode', 'zip'], ['پستي']),
         phone: findHeaderColumnIndex(firstRow, ['موبايل', 'تلفن همراه', 'تلفن', 'شماره تماس', 'mobile', 'phone'], ['موبايل', 'تلفن', 'همراه']),
         email: findHeaderColumnIndex(firstRow, ['ايميل', 'پست الکترونيک', 'email'], ['ايميل', 'email']),
         city: findHeaderColumnIndex(firstRow, ['شهر', 'شهرستان', 'city'], ['شهر']),
@@ -320,6 +324,8 @@ export function parseHolooPartyRows(rows: string[][]): ExcelImportParseResult<Pa
         partyType: 2,
         nationalId: 3,
         economicCode: 4,
+        registrationNumber: -1,
+        postalCode: -1,
         phone: 5,
         email: -1,
         city: 6,
@@ -367,6 +373,8 @@ export function parseHolooPartyRows(rows: string[][]): ExcelImportParseResult<Pa
 
     const nationalId = normalizeDigitsToAscii(readCol(colMap.nationalId)).replace(/\s+/g, '');
     const economicCode = normalizeDigitsToAscii(readCol(colMap.economicCode)).replace(/\s+/g, '');
+    const registrationNumber = normalizeDigitsToAscii(readCol(colMap.registrationNumber)).replace(/\s+/g, '');
+    const postalCode = normalizeDigitsToAscii(readCol(colMap.postalCode)).replace(/\s+/g, '');
     const phone = normalizeDigitsToAscii(readCol(colMap.phone)).replace(/\s+/g, '');
     const email = readCol(colMap.email);
     const city = readCol(colMap.city) || 'تهران';
@@ -382,6 +390,8 @@ export function parseHolooPartyRows(rows: string[][]): ExcelImportParseResult<Pa
       partyType,
       nationalId,
       economicCode,
+      ...(registrationNumber ? { registrationNumber } : {}),
+      ...(postalCode ? { postalCode } : {}),
       phone,
       email,
       city,

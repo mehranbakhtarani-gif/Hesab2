@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HoldToConfirmButton } from './MotionPrimitives';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
 import { isValidShamsiDate } from '../../core/domain/accountingPrimitives';
@@ -208,7 +209,26 @@ export const CatalogDepthPanel: React.FC<SharedProps> = ({
                     {cat.name}
                   </span>
                 </div>
-                <span className="text-[11px] text-light-on-surface-variant">سطح {toPersianDigits(cat.level)}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-light-on-surface-variant">سطح {toPersianDigits(cat.level)}</span>
+                  <HoldToConfirmButton
+                    label="حذف"
+                    holdLabel="حذف..."
+                    onConfirm={() => {
+                      const hasChildren = state.categories.some((c) => c.parentId === cat.id);
+                      if (hasChildren) {
+                        onNotify('ابتدا زیرگروه‌های این دسته‌بندی را حذف کنید.');
+                        return;
+                      }
+                      onUpdate((prev) => ({
+                        ...prev,
+                        categories: prev.categories.filter((c) => c.id !== cat.id),
+                      }));
+                      onNotify(`دسته‌بندی «${cat.name}» حذف شد.`);
+                    }}
+                    className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                  />
+                </div>
               </div>
             ))}
         </div>
@@ -249,9 +269,23 @@ export const CatalogDepthPanel: React.FC<SharedProps> = ({
             <div key={pl.id} className="p-3 rounded-xl bg-light-surface-container-low/40 dark:bg-dark-surface-container/40 border border-light-outline-variant/60 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-[13px]">{pl.title}</strong>
-                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                  {toPersianDigits(pl.validFrom)} تا {toPersianDigits(pl.validTo)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    {toPersianDigits(pl.validFrom)} تا {toPersianDigits(pl.validTo)}
+                  </span>
+                  <HoldToConfirmButton
+                    label="حذف"
+                    holdLabel="حذف..."
+                    onConfirm={() => {
+                      onUpdate((prev) => ({
+                        ...prev,
+                        priceLists: prev.priceLists.filter((it) => it.id !== pl.id),
+                      }));
+                      onNotify(`لیست قیمت «${pl.title}» حذف شد.`);
+                    }}
+                    className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                  />
+                </div>
               </div>
               {pl.overrides.map((ov, i) => (
                 <div key={i} className="flex items-center justify-between text-[11.5px] pt-1 border-t border-light-outline-variant/40">
@@ -462,9 +496,23 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
                     اضافی: <strong className="text-emerald-700 dark:text-emerald-400 sensitive-money">{formatMoney(v.surplusValueIrr, currencyUnit)}</strong>
                   </span>
                   {stk.status !== 'نهایی شده' && (
-                    <button type="button" onClick={() => finalizeSession(stk.id)} className={btnGhostCls}>
-                      تایید نهایی صورت‌جلسه
-                    </button>
+                    <>
+                      <button type="button" onClick={() => finalizeSession(stk.id)} className={btnGhostCls}>
+                        تایید نهایی صورت‌جلسه
+                      </button>
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => {
+                          onUpdate((prev) => ({
+                            ...prev,
+                            stocktakings: prev.stocktakings.filter((it) => it.id !== stk.id),
+                          }));
+                          onNotify(`صورت‌جلسه انبارگردانی ${stk.sessionCode} حذف شد.`);
+                        }}
+                        className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                      />
+                    </>
                   )}
                 </div>
               </div>
@@ -557,7 +605,23 @@ export const StocktakingAndSerialsPanel: React.FC<SharedProps> = ({
                   <td className="py-2 px-2">{s.productName}</td>
                   <td className="py-2 px-2 font-mono">{s.batchCode ?? '—'}</td>
                   <td className="py-2 px-2 tabular-nums">{s.expiryDate ?? '—'}</td>
-                  <td className="py-2 px-2 text-center">{s.status}</td>
+                  <td className="py-2 px-2 text-center">
+                    <div className="inline-flex items-center gap-1.5">
+                      <span>{s.status}</span>
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => {
+                          onUpdate((prev) => ({
+                            ...prev,
+                            serialLots: prev.serialLots.filter((it) => it.id !== s.id),
+                          }));
+                          onNotify(`سریال/بچ ${s.serialOrImei} حذف شد.`);
+                        }}
+                        className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                      />
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -748,11 +812,25 @@ export const ProductionDepthPanel: React.FC<SharedProps> = ({
                   </td>
                   <td className="py-2.5 px-2 text-center font-semibold">{o.status}</td>
                   <td className="py-2.5 px-2 text-center">
-                    {o.status !== 'برگشت خورده' ? (
-                      <button type="button" onClick={() => reverseOrder(o.id)} className={btnGhostCls}>
-                        برگشت از تولید
-                      </button>
-                    ) : '—'}
+                    <div className="inline-flex items-center gap-1">
+                      {o.status !== 'برگشت خورده' ? (
+                        <button type="button" onClick={() => reverseOrder(o.id)} className={btnGhostCls}>
+                          برگشت از تولید
+                        </button>
+                      ) : '—'}
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => {
+                          onUpdate((prev) => ({
+                            ...prev,
+                            productionOrders: prev.productionOrders.filter((it) => it.id !== o.id),
+                          }));
+                          onNotify(`سفارش تولید ${o.orderNumber} حذف شد.`);
+                        }}
+                        className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                      />
+                    </div>
                   </td>
                 </tr>
               );
@@ -869,11 +947,28 @@ export const MultiLevelCentersPanel: React.FC<SharedProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-4 tabular-nums sensitive-money text-[11.5px]">
+              <div className="flex items-center gap-3 tabular-nums sensitive-money text-[11.5px]">
                 <span className="text-light-on-surface-variant">بودجه: {formatMoney(n.budgetIrr, currencyUnit, false)}</span>
                 <strong className={kind === 'income' ? 'text-emerald-700 dark:text-emerald-400' : ''}>
                   جمع تجمیعی: {formatMoney(rollup.totalIrr, currencyUnit)}
                 </strong>
+                <HoldToConfirmButton
+                  label="حذف"
+                  holdLabel="حذف..."
+                  onConfirm={() => {
+                    const hasKids = state.centers.some((c) => c.parentId === n.id);
+                    if (hasKids) {
+                      onNotify('ابتدا زیرمجموعه‌های این مرکز را حذف کنید.');
+                      return;
+                    }
+                    onUpdate((prev) => ({
+                      ...prev,
+                      centers: prev.centers.filter((c) => c.id !== n.id),
+                    }));
+                    onNotify(`مرکز «${n.name}» حذف شد.`);
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                />
               </div>
             </div>
           );
@@ -1017,9 +1112,23 @@ export const AssetLifecyclePanel: React.FC<SharedProps> = ({
                 <strong>{ev.assetName}</strong>
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant ms-2 tabular-nums">· {ev.kind} · {toPersianDigits(ev.date)}</span>
               </div>
-              <div className="tabular-nums sensitive-money">
-                {ev.custodian ? `تحویل: ${ev.custodian}` : ''}
-                {ev.amountDeltaIrr ? ` · اثر: ${formatMoney(ev.amountDeltaIrr, currencyUnit)}` : ''}
+              <div className="flex items-center gap-2 tabular-nums sensitive-money">
+                <span>
+                  {ev.custodian ? `تحویل: ${ev.custodian}` : ''}
+                  {ev.amountDeltaIrr ? ` · اثر: ${formatMoney(ev.amountDeltaIrr, currencyUnit)}` : ''}
+                </span>
+                <HoldToConfirmButton
+                  label="حذف"
+                  holdLabel="حذف..."
+                  onConfirm={() => {
+                    onUpdate((prev) => ({
+                      ...prev,
+                      assetEvents: prev.assetEvents.filter((it) => it.id !== ev.id),
+                    }));
+                    onNotify(`رویداد دارایی ${ev.assetCode} حذف شد.`);
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                />
               </div>
             </div>
           ))

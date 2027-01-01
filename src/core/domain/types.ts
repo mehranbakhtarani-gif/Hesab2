@@ -194,6 +194,8 @@ export interface InvoiceRecord {
   dueDate: string;
   subtotal: number;
   discountAmount: number;
+  overallDiscountIrr?: number;
+  extraChargeIrr?: number;
   vatAmount: number;
   amount: number; // grandTotal in IRR
   paidAmount: number;
@@ -250,6 +252,8 @@ export interface PartyRecord {
   partyType: 'customer' | 'vendor' | 'both' | 'broker';
   nationalId: string;
   economicCode: string;
+  registrationNumber?: string;
+  postalCode?: string;
   phone: string;
   email: string;
   city: string;
@@ -932,6 +936,11 @@ export interface InvoiceInitialSettlement {
   cashIrr: number;
   bankIrr: number;
   chequeIrr: number;
+  paymentAccountId?: string;
+  cashAccountCode?: string;
+  cashAccountTitle?: string;
+  bankAccountCode?: string;
+  bankAccountTitle?: string;
   chequeNumber?: string;
   chequeSayadiId?: string;
   chequeBank?: string;
@@ -969,6 +978,8 @@ export interface SimpleCashflowEntryInput {
   expenseCategoryTitle?: string;
   note?: string;
   bankTitle?: string;
+  cashAccountCode?: string;
+  cashAccountTitle?: string;
   chequeNumber?: string;
   chequeSayadiId?: string;
   chequeBank?: string;

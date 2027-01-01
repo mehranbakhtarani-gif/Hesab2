@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HoldToConfirmButton } from './MotionPrimitives';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
 import type {
@@ -270,7 +271,24 @@ export const ContractingPanel: React.FC<SharedProps> = ({
                   <td className="py-2.5 px-2 text-center text-[11px] tabular-nums text-light-on-surface-variant">
                     {toPersianDigits(c.retentionPct)}٪ / {toPersianDigits(c.insurancePct)}٪
                   </td>
-                  <td className="py-2.5 px-2 text-center text-[11.5px] font-semibold">{c.status}</td>
+                  <td className="py-2.5 px-2 text-center text-[11.5px] font-semibold">
+                    <div className="inline-flex items-center gap-1.5">
+                      <span>{c.status}</span>
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => {
+                          onUpdate((prev) => ({
+                            ...prev,
+                            contracts: prev.contracts.filter((it) => it.id !== c.id),
+                            statements: prev.statements.filter((s) => s.contractId !== c.id),
+                          }));
+                          onNotify(`قرارداد ${c.contractNumber} حذف شد.`);
+                        }}
+                        className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                      />
+                    </div>
+                  </td>
                 </tr>
               );
             })}
@@ -332,20 +350,34 @@ export const ContractingPanel: React.FC<SharedProps> = ({
                       <td className="py-2 px-2 text-end tabular-nums text-amber-700 dark:text-amber-400 sensitive-money">{formatMoney(s.insuranceWithheldIrr, currencyUnit, false)}</td>
                       <td className="py-2 px-2 text-end tabular-nums font-bold text-emerald-700 dark:text-emerald-400 sensitive-money">{formatMoney(s.netPayableIrr, currencyUnit, false)}</td>
                       <td className="py-2 px-2 text-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextStatus = s.status === 'در انتظار تایید' ? 'تایید شده' : s.status === 'تایید شده' ? 'تسویه شده' : s.status;
-                            onUpdate((prev) => ({
-                              ...prev,
-                              statements: prev.statements.map((it) => (it.id === s.id ? { ...it, status: nextStatus } : it)),
-                            }));
-                            onNotify(`وضعیت ${s.statementNumber} به «${nextStatus}» تغییر یافت.`);
-                          }}
-                          className={btnGhostCls}
-                        >
-                          {s.status}
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextStatus = s.status === 'در انتظار تایید' ? 'تایید شده' : s.status === 'تایید شده' ? 'تسویه شده' : s.status;
+                              onUpdate((prev) => ({
+                                ...prev,
+                                statements: prev.statements.map((it) => (it.id === s.id ? { ...it, status: nextStatus } : it)),
+                              }));
+                              onNotify(`وضعیت ${s.statementNumber} به «${nextStatus}» تغییر یافت.`);
+                            }}
+                            className={btnGhostCls}
+                          >
+                            {s.status}
+                          </button>
+                          <HoldToConfirmButton
+                            label="حذف"
+                            holdLabel="حذف..."
+                            onConfirm={() => {
+                              onUpdate((prev) => ({
+                                ...prev,
+                                statements: prev.statements.filter((it) => it.id !== s.id),
+                              }));
+                              onNotify(`صورت وضعیت ${s.statementNumber} حذف شد.`);
+                            }}
+                            className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                          />
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -524,13 +556,29 @@ export const SalesOrdersAndCartablePanel: React.FC<SharedProps> = ({
                   <td className="py-2.5 px-2 text-center text-[11.5px] font-semibold">{o.approvalStatus}</td>
                   <td className="py-2.5 px-2 text-center text-[11.5px]">{o.stage}</td>
                   <td className="py-2.5 px-2 text-center">
-                    {o.stage !== 'تبدیل به فاکتور' && o.stage !== 'رد شده' ? (
-                      <button type="button" onClick={() => advanceOrder(o)} className={btnGhostCls}>
-                        مرحله بعد
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-light-on-surface-variant">—</span>
-                    )}
+                    <div className="inline-flex items-center gap-1">
+                      {o.stage !== 'تبدیل به فاکتور' && o.stage !== 'رد شده' ? (
+                        <button type="button" onClick={() => advanceOrder(o)} className={btnGhostCls}>
+                          مرحله بعد
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-light-on-surface-variant">—</span>
+                      )}
+                      {o.stage !== 'تبدیل به فاکتور' && (
+                        <HoldToConfirmButton
+                          label="حذف"
+                          holdLabel="حذف..."
+                          onConfirm={() => {
+                            onUpdate((prev) => ({
+                              ...prev,
+                              salesOrders: prev.salesOrders.filter((it) => it.id !== o.id),
+                            }));
+                            onNotify(`سفارش فروش ${o.orderNumber} حذف شد.`);
+                          }}
+                          className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                        />
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -772,9 +820,21 @@ export const ConsignmentPanel: React.FC<SharedProps> = ({
                     {formatMoney(s.netSettleIrr, currencyUnit, false)}
                   </td>
                   <td className="py-2.5 px-2 text-center">
-                    <div className="inline-flex gap-1">
+                    <div className="inline-flex items-center gap-1">
                       <button type="button" onClick={() => adjustConsignment(c.id, 'soldQty', 10)} className={btnGhostCls}>+۱۰ فروش</button>
                       <button type="button" onClick={() => adjustConsignment(c.id, 'returnedQty', 10)} className={btnGhostCls}>+۱۰ برگشت</button>
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => {
+                          onUpdate((prev) => ({
+                            ...prev,
+                            consignments: prev.consignments.filter((it) => it.id !== c.id),
+                          }));
+                          onNotify(`برگه امانی ${c.docNumber} حذف شد.`);
+                        }}
+                        className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                      />
                     </div>
                   </td>
                 </tr>

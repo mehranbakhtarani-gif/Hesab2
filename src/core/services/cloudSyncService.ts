@@ -87,6 +87,7 @@ export const CLOUD_COLLECTION_LABELS: Record<string, string> = {
   warehouseSlips: 'رسید و حواله انبار',
   recurringVouchers: 'اسناد دوره‌ای',
   voucherTemplates: 'الگوهای سند',
+  cashAccounts: 'حساب‌های بانکی، صندوق و کارت‌خوان',
   enterprisePlus: 'تنظیمات سازمانی',
   invoiceSettings: 'تنظیمات چاپ فاکتور',
 };
@@ -171,6 +172,7 @@ export const CLOUD_SYNC_COLLECTION_KEYS: Array<keyof FullBackupSnapshot> = [
   'warehouseSlips',
   'recurringVouchers',
   'voucherTemplates',
+  'cashAccounts',
   'enterprisePlus',
   'invoiceSettings',
 ];

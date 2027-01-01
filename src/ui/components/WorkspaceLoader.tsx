@@ -1,4 +1,5 @@
 import React from 'react';
+import { SkeletonBlock } from './MotionPrimitives';
 
 export const WorkspaceLoader: React.FC<{ label?: string }> = ({
   label = 'در حال بارگذاری ماژول...',
@@ -11,22 +12,22 @@ export const WorkspaceLoader: React.FC<{ label?: string }> = ({
   >
     <div className="flex items-center justify-between gap-3">
       <div className="space-y-2 flex-1 max-w-xs">
-        <div className="h-5 w-48 rounded-lg bh-shimmer" />
-        <div className="h-3 w-32 rounded-md bh-shimmer" />
+        <SkeletonBlock className="h-5 w-48 rounded-lg" />
+        <SkeletonBlock className="h-3 w-32 rounded-md" />
       </div>
-      <div className="h-9 w-28 rounded-full bh-shimmer shrink-0" />
+      <SkeletonBlock className="h-9 w-28 rounded-full shrink-0" />
     </div>
     <div className="bh-kpi-rail">
-      <div className="h-20 rounded-xl bh-shimmer" />
-      <div className="h-20 rounded-xl bh-shimmer" />
-      <div className="h-20 rounded-xl bh-shimmer" />
-      <div className="h-20 rounded-xl bh-shimmer" />
+      <SkeletonBlock className="h-20 rounded-xl" />
+      <SkeletonBlock className="h-20 rounded-xl" />
+      <SkeletonBlock className="h-20 rounded-xl" />
+      <SkeletonBlock className="h-20 rounded-xl" />
     </div>
     <div className="space-y-2">
-      <div className="h-10 rounded-xl bh-shimmer" />
-      <div className="h-12 rounded-xl bh-shimmer opacity-90" />
-      <div className="h-12 rounded-xl bh-shimmer opacity-75" />
-      <div className="h-12 rounded-xl bh-shimmer opacity-60" />
+      <SkeletonBlock className="h-10 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl opacity-90" />
+      <SkeletonBlock className="h-12 rounded-xl opacity-75" />
+      <SkeletonBlock className="h-12 rounded-xl opacity-60" />
     </div>
     <span className="sr-only">{label}</span>
   </div>

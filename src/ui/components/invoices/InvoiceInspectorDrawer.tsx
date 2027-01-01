@@ -10,8 +10,11 @@ import type {
   InvoiceRecord,
   InvoiceStatus,
   RbacPermissions,
+  UserRole,
 } from '../../../core/domain/types';
 import { Icon } from '../Icon';
+import { HoldToConfirmButton } from '../MotionPrimitives';
+import { CustomFieldsEditorCard } from '../settings/CustomFieldsEditorCard';
 
 interface InvoiceNoteEntry {
   id: string;
@@ -44,12 +47,18 @@ interface InvoiceInspectorDrawerProps {
   invoice: InvoiceRecord;
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
+  currentRole?: UserRole;
+  embedded?: boolean;
   onClose: () => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
   onPrintThermalInvoice?: (invoice: InvoiceRecord, size: 'thermal_80mm' | 'thermal_58mm') => void;
   onSendToCustomer: (invoice: InvoiceRecord) => void;
   onOpenSummaryCard?: (invoice: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (invoice: InvoiceRecord) => void;
+  onCreateReturnInvoice?: (invoice: InvoiceRecord) => void;
+  onConvertProformaToSale?: (invoice: InvoiceRecord) => void;
+  onEditInvoice?: (invoice: InvoiceRecord) => void;
+  onDeleteDraftInvoice?: (invoice: InvoiceRecord) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
 }
 
@@ -57,12 +66,18 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
   invoice,
   currencyUnit,
   permissions,
+  currentRole = 'cfo',
+  embedded = false,
   onClose,
   onPrintInvoice,
   onPrintThermalInvoice,
   onSendToCustomer,
   onOpenSummaryCard,
   onCreateCorrectiveInvoice,
+  onCreateReturnInvoice,
+  onConvertProformaToSale,
+  onEditInvoice,
+  onDeleteDraftInvoice,
   onUpdateInvoiceStatus,
 }) => {
   const [notes, setNotes] = useState<InvoiceNoteEntry[]>(() => loadInvoiceNotes(invoice.id));
@@ -95,13 +110,36 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
     saveInvoiceNotes(invoice.id, next);
   };
 
+  const canDeleteDraft =
+    (invoice.status === 'پیش‌نویس' || invoice.invoiceType === 'proforma') &&
+    invoice.status !== 'ابطال‌شده' &&
+    permissions.canIssueInvoice;
+
+  const statusToneClass =
+    invoice.status === 'تسویه شده' || invoice.status === 'تایید شده'
+      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+      : invoice.status === 'ابطال‌شده' || invoice.status === 'نیازمند اقدام'
+        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
+        : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35';
+
   return (
-    <aside className="bh-drawer-in self-start bg-light-surface-container-lowest/78 dark:bg-dark-surface-container-low/86 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
-      <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
-        <div>
-          <h2 className="font-title text-[14px] font-bold">
-            جزئیات فاکتور {invoice.invoiceNumber}
-          </h2>
+    <aside
+      className={
+        embedded
+          ? 'flex flex-col gap-3'
+          : 'bh-drawer-in self-start bg-light-surface-container-lowest/78 dark:bg-dark-surface-container-low/86 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3'
+      }
+    >
+      <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 className="font-title text-[14px] font-bold">
+              جزئیات فاکتور <span className="font-mono" dir="ltr">{invoice.invoiceNumber}</span>
+            </h2>
+            <span className={`px-2 py-0.5 rounded-full border text-[10.5px] font-bold whitespace-nowrap ${statusToneClass}`}>
+              {invoice.status}
+            </span>
+          </div>
           <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
             {invoice.partyName}
           </span>
@@ -110,20 +148,55 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
           type="button"
           onClick={onClose}
           aria-label="بستن جزئیات فاکتور"
-          className="p-1.5 rounded-full hover:bg-light-surface-container cursor-pointer"
+          className="p-1.5 rounded-full hover:bg-light-surface-container cursor-pointer shrink-0"
         >
           <Icon name="close" className="w-[18px] h-[18px]" />
         </button>
       </div>
 
+      {invoice.status === 'ابطال‌شده' && (
+        <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-800 dark:text-rose-200 text-[11px] leading-relaxed flex items-start gap-2">
+          <Icon name="warning" className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            این فاکتور <strong>ابطال شده است</strong>. سند معکوس حسابداری صادر، موجودی و لایه‌های FIFO برگشت داده شده و چک‌های مرتبط ابطال شده‌اند.
+          </span>
+        </div>
+      )}
+
+      {invoice.isCorrective && (
+        <div className="p-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-amber-800 dark:text-amber-200 text-[11px] leading-relaxed">
+          فاکتور اصلاحی {invoice.referenceTaxId ? `عطف به فاکتور ${invoice.referenceTaxId}` : ''} · وضعیت فعلی: <strong>{invoice.status}</strong>
+        </div>
+      )}
+
       <div className="text-[12px] space-y-1.5">
         <div className="flex justify-between">
           <span className="text-light-on-surface-variant">شماره فاکتور:</span>
-          <span className="font-mono">{invoice.invoiceNumber}</span>
+          <span className="font-mono" dir="ltr">{invoice.invoiceNumber}</span>
         </div>
+        {invoice.referenceInvoiceNumber && (
+          <div className="flex justify-between">
+            <span className="text-light-on-surface-variant">عطف به فاکتور مرجع:</span>
+            <span className="font-mono font-semibold text-amber-700 dark:text-amber-300" dir="ltr">
+              {invoice.referenceInvoiceNumber}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="text-light-on-surface-variant">شرایط پرداخت:</span>
           <span>{invoice.paymentTerms}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-light-on-surface-variant">مبلغ کل:</span>
+          <span className="font-bold tabular-nums sensitive-money">
+            {formatMoney(invoice.amount, currencyUnit)}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-light-on-surface-variant">مانده باز:</span>
+          <span className="font-bold tabular-nums sensitive-money">
+            {formatMoney(invoice.creditAmount, currencyUnit)}
+          </span>
         </div>
         <div className="flex justify-between">
           <span className="text-light-on-surface-variant">مالیات و تخفیف:</span>
@@ -206,6 +279,29 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
             </button>
           </>
         )}
+        {invoice.invoiceType === 'proforma' && invoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && onConvertProformaToSale && (
+          <button
+            type="button"
+            onClick={() => onConvertProformaToSale(invoice)}
+            className="col-span-2 min-h-[38px] py-1.5 rounded-xl bg-indigo-600 text-white text-[11.5px] font-bold cursor-pointer"
+          >
+            تبدیل پیش‌فاکتور به فاکتور فروش رسمی
+          </button>
+        )}
+        {invoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && onEditInvoice && (
+          <button
+            type="button"
+            onClick={() => onEditInvoice(invoice)}
+            className="col-span-2 min-h-[38px] py-1.5 px-2 rounded-xl bg-sky-500/12 border border-sky-500/35 text-sky-800 dark:text-sky-200 text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-sky-600 hover:text-white transition-colors"
+          >
+            <Icon name="edit" className="w-[15px] h-[15px]" aria-hidden="true" />
+            <span>
+              {invoice.status === 'پیش‌نویس' || invoice.invoiceType === 'proforma'
+                ? 'ویرایش پیش‌نویس / پیش‌فاکتور'
+                : 'ویرایش و بازصدور فاکتور'}
+            </span>
+          </button>
+        )}
         {invoice.invoiceType === 'sale' && invoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && (
           <button
             type="button"
@@ -215,9 +311,26 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
             صدور فاکتور اصلاحی
           </button>
         )}
+        {(invoice.invoiceType === 'sale' || invoice.invoiceType === 'purchase') &&
+          invoice.status !== 'ابطال‌شده' &&
+          invoice.status !== 'پیش‌نویس' &&
+          permissions.canIssueInvoice &&
+          onCreateReturnInvoice && (
+            <button
+              type="button"
+              onClick={() => onCreateReturnInvoice(invoice)}
+              className="col-span-2 min-h-[38px] py-1.5 px-2 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-rose-600 hover:text-white transition-colors"
+            >
+              <Icon name="assignment_return" className="w-[15px] h-[15px]" aria-hidden="true" />
+              <span>
+                {invoice.invoiceType === 'purchase' ? 'ثبت برگشت از خرید' : 'ثبت برگشت از فروش'}
+              </span>
+            </button>
+          )}
         {invoice.status !== 'تسویه شده' &&
           invoice.status !== 'ابطال‌شده' &&
           invoice.invoiceType !== 'proforma' &&
+          invoice.status !== 'پیش‌نویس' &&
           permissions.canIssueInvoice && (
           <button
             type="button"
@@ -227,7 +340,34 @@ export const InvoiceInspectorDrawer: React.FC<InvoiceInspectorDrawerProps> = ({
             تسویه یکجا نقدی
           </button>
         )}
+        {canDeleteDraft && onDeleteDraftInvoice ? (
+          <HoldToConfirmButton
+            label={invoice.invoiceType === 'proforma' ? 'حذف پیش‌فاکتور' : 'حذف فاکتور پیش‌نویس'}
+            holdLabel="در حال حذف..."
+            tone="danger"
+            icon="delete"
+            className="col-span-2 min-h-[38px]"
+            onConfirm={() => {
+              onDeleteDraftInvoice(invoice);
+              onClose();
+            }}
+          />
+        ) : (
+          invoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && (
+            <HoldToConfirmButton
+              label="ابطال اتمی فاکتور (برگشت سند و انبار)"
+              holdLabel="در حال ابطال..."
+              tone="danger"
+              icon="warning"
+              title="ابطال کامل فاکتور، صدور سند معکوس، برگشت موجودی/FIFO و ابطال چک‌های مرتبط"
+              className="col-span-2 min-h-[38px]"
+              onConfirm={() => onUpdateInvoiceStatus(invoice.id, 'ابطال‌شده')}
+            />
+          )
+        )}
       </div>
+
+      <CustomFieldsEditorCard entity="invoices" recordId={invoice.id} currentRole={currentRole} />
 
       {/* Persistent Follow-Up Notes & Timeline */}
       <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-3 space-y-2">

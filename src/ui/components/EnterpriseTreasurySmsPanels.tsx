@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { HoldToConfirmButton } from './MotionPrimitives';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../../core/domain/accountingData';
 import { normalizeFiscalYearCode } from '../../core/domain/accountingCore';
 import { isValidShamsiDate } from '../../core/domain/accountingPrimitives';
@@ -242,42 +243,56 @@ export const PromissoryAndChequeTemplatesPanel: React.FC<SharedProps> = ({
                   <td className="py-2 px-2 text-end tabular-nums font-semibold sensitive-money">{formatMoney(n.faceValueIrr, currencyUnit, false)}</td>
                   <td className="py-2 px-2 tabular-nums">{n.dueDate}</td>
                   <td className="py-2 px-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const releasing = n.status !== 'آزاد شده';
-                        let entry: JournalEntry | null = null;
-                        if (onPostJournal && getNextDocNumber && n.faceValueIrr > 0) {
-                          try {
-                            entry = buildPromissoryNoteJournal({
-                              note: n,
-                              docNumber: getNextDocNumber(),
-                              isRelease: releasing,
-                              date: getTodayShamsi(),
-                              lockedPeriodUntilShamsi,
-                            });
-                          } catch (err) {
-                            onNotify(err instanceof Error ? err.message : 'ثبت سند انتظامی آزادسازی در دوره قفل مجاز نیست.');
-                            return;
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const releasing = n.status !== 'آزاد شده';
+                          let entry: JournalEntry | null = null;
+                          if (onPostJournal && getNextDocNumber && n.faceValueIrr > 0) {
+                            try {
+                              entry = buildPromissoryNoteJournal({
+                                note: n,
+                                docNumber: getNextDocNumber(),
+                                isRelease: releasing,
+                                date: getTodayShamsi(),
+                                lockedPeriodUntilShamsi,
+                              });
+                            } catch (err) {
+                              onNotify(err instanceof Error ? err.message : 'ثبت سند انتظامی آزادسازی در دوره قفل مجاز نیست.');
+                              return;
+                            }
                           }
-                        }
-                        onUpdate((prev) => ({
-                          ...prev,
-                          promissoryNotes: prev.promissoryNotes.map((x) =>
-                            x.id === n.id ? { ...x, status: releasing ? 'آزاد شده' : 'فعال نزد طرف' } : x
-                          ),
-                        }));
-                        if (entry && onPostJournal) {
-                          onPostJournal(entry);
-                          onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی و سند انتظامی ${entry.docNumber} ثبت شد.`);
-                        } else {
-                          onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی شد.`);
-                        }
-                      }}
-                      className={btnGhostCls}
-                    >
-                      {n.status}
-                    </button>
+                          onUpdate((prev) => ({
+                            ...prev,
+                            promissoryNotes: prev.promissoryNotes.map((x) =>
+                              x.id === n.id ? { ...x, status: releasing ? 'آزاد شده' : 'فعال نزد طرف' } : x
+                            ),
+                          }));
+                          if (entry && onPostJournal) {
+                            onPostJournal(entry);
+                            onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی و سند انتظامی ${entry.docNumber} ثبت شد.`);
+                          } else {
+                            onNotify(`وضعیت ${n.serialNumber} به‌روزرسانی شد.`);
+                          }
+                        }}
+                        className={btnGhostCls}
+                      >
+                        {n.status}
+                      </button>
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => {
+                          onUpdate((prev) => ({
+                            ...prev,
+                            promissoryNotes: prev.promissoryNotes.filter((x) => x.id !== n.id),
+                          }));
+                          onNotify(`سفته/ضمانت‌نامه ${n.serialNumber} حذف شد.`);
+                        }}
+                        className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                      />
+                    </div>
                   </td>
                 </tr>
               ))}

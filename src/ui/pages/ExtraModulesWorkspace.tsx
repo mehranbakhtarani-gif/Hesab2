@@ -1,4 +1,6 @@
 import { Icon } from '../components/Icon';
+import { DirectionalTabSlide, HoldToConfirmButton, TapPillGlide } from '../components/MotionPrimitives';
+import { resolveTabSlideDirection } from '../../core/services/uiFeedback';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_PAYROLL_STATUTORY_1404,
@@ -29,6 +31,7 @@ import {
   PartyRecord,
   SubcontractJob,
 } from '../../core/domain/types';
+import { downloadCsvFile } from '../../core/services/exportUtils';
 import {
   parseHolooAccountRows,
   parseHolooCostCenterRows,
@@ -38,6 +41,7 @@ import {
 import { BulkExcelImportModal } from '../components/BulkExcelImportModal';
 import { PayrollStatutoryExportModal } from '../components/PayrollStatutoryExportModal';
 import { AmountInput, BottomSheetGrabHandle, handleFormEnterKeyDown } from '../components/UiPrimitives';
+import { ModalPortal } from '../components/ModalPortal';
 import {
   loadProcurementState,
   saveProcurementState,
@@ -50,6 +54,8 @@ interface ExtraModulesWorkspaceProps {
   mode: 'accounts' | 'audit' | 'commercial' | 'corporate';
   accounts: AccountNode[];
   onAddAccount: (node: AccountNode) => void;
+  onUpdateAccount?: (oldCode: string, next: AccountNode) => void;
+  onDeleteAccount?: (code: string) => void;
   onBulkImportAccounts?: (nodes: AccountNode[]) => void;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
@@ -60,6 +66,8 @@ interface ExtraModulesWorkspaceProps {
   parties: PartyRecord[];
   employees: EmployeeRecord[];
   onAddEmployee: (emp: EmployeeRecord) => void;
+  onUpdateEmployee?: (emp: EmployeeRecord) => void;
+  onDeleteEmployee?: (id: string) => void;
   onBulkImportEmployees?: (emps: EmployeeRecord[]) => void;
   onPostPayrollRun?: () => void;
   costCenters: CostCenterRecord[];
@@ -69,6 +77,7 @@ interface ExtraModulesWorkspaceProps {
   onDeleteCostCenter?: (id: string) => void;
   importDossiers: ImportDossier[];
   onAddImportDossier: (dossier: ImportDossier) => void;
+  onDeleteImportDossier?: (id: string) => void;
   onBulkImportDossiers?: (dossiers: ImportDossier[]) => void;
   onClearImportDossier?: (payload: {
     dossierId: string;
@@ -92,6 +101,7 @@ interface ExtraModulesWorkspaceProps {
   subcontractJobs: SubcontractJob[];
   onAddSubcontractJob?: (job: SubcontractJob) => void;
   onUpdateSubcontractStatus?: (id: string, status: SubcontractJob['status']) => void;
+  onDeleteSubcontractJob?: (id: string) => void;
   onPostSubcontractFee?: (id: string) => void;
   currencyUnit: CurrencyUnit;
   onRenumberJournals: () => void;
@@ -107,6 +117,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   mode,
   accounts,
   onAddAccount,
+  onUpdateAccount,
+  onDeleteAccount,
   onBulkImportAccounts,
   journals,
   invoices,
@@ -117,6 +129,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   parties,
   employees,
   onAddEmployee,
+  onUpdateEmployee,
+  onDeleteEmployee,
   onBulkImportEmployees,
   onPostPayrollRun,
   costCenters,
@@ -126,6 +140,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   onDeleteCostCenter,
   importDossiers,
   onAddImportDossier,
+  onDeleteImportDossier,
   onBulkImportDossiers,
   onClearImportDossier,
   defaultFxRate = 685_000,
@@ -137,6 +152,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   subcontractJobs,
   onAddSubcontractJob,
   onUpdateSubcontractStatus,
+  onDeleteSubcontractJob,
   onPostSubcontractFee,
   currencyUnit,
   onRenumberJournals,
@@ -167,18 +183,30 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   // Chart of accounts filters
   const [accSearch, setAccSearch] = useState('');
   const [accLevel, setAccLevel] = useState<'all' | 'group' | 'kol' | 'moein' | 'tafsili'>('all');
+  const [accGroupFilter, setAccGroupFilter] = useState<'all' | AccountNode['group']>('all');
+  const [accViewMode, setAccViewMode] = useState<'table' | 'tree'>('table');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [newAccCode, setNewAccCode] = useState('');
   const [newAccTitle, setNewAccTitle] = useState('');
   const [newAccGroup, setNewAccGroup] = useState<AccountNode['group']>('دارایی');
+  const [newAccLevel, setNewAccLevel] = useState<'auto' | AccountNode['level']>('auto');
+  const [newAccNormalSide, setNewAccNormalSide] = useState<'auto' | 'بد' | 'بس'>('auto');
+  const [editingAccCode, setEditingAccCode] = useState<string | null>(null);
 
   // Commercial modal/form state
   const [commercialTab, setCommercialTab] = useState<'customs' | 'rfq' | 'po_suppliers'>('customs');
   const [procurementState, setProcurementState] = useState<ProcurementStoreState>(() =>
     loadProcurementState()
   );
+  React.useEffect(() => {
+    const onChanged = () => setProcurementState(loadProcurementState());
+    window.addEventListener('bh-erp-modules-changed', onChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onChanged);
+  }, []);
   const updateProcurementState = (next: ProcurementStoreState) => {
     setProcurementState(next);
     saveProcurementState(next);
+    window.dispatchEvent(new CustomEvent('bh-erp-modules-changed'));
   };
   const [cotageNumber, setCotageNumber] = useState('');
   const [supplierName, setSupplierName] = useState('');
@@ -198,7 +226,52 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [corpTab, setCorpTab] = useState<'payroll' | 'cost_centers'>('payroll');
   const [empName, setEmpName] = useState('');
   const [empSalary, setEmpSalary] = useState('240000000');
+  const [empCode, setEmpCode] = useState('');
+  const [empNationalId, setEmpNationalId] = useState('');
+  const [empDepartment, setEmpDepartment] = useState('عملیات مالی و انبار');
+  const [empRoleTitle, setEmpRoleTitle] = useState('کارشناس مالی');
+  const [empHousing, setEmpHousing] = useState('22000000');
+  const [empGrocery, setEmpGrocery] = useState('18000000');
+  const [empChildren, setEmpChildren] = useState('0');
+  const [empOvertime, setEmpOvertime] = useState('0');
+  const [empLoanDed, setEmpLoanDed] = useState('0');
+  const [empActive, setEmpActive] = useState(true);
+  const [empDetailsOpen, setEmpDetailsOpen] = useState(false);
+  const [editingEmpId, setEditingEmpId] = useState<string | null>(null);
   const [payslipEmp, setPayslipEmp] = useState<EmployeeRecord | null>(null);
+
+  const resetEmployeeForm = () => {
+    setEditingEmpId(null);
+    setEmpName('');
+    setEmpSalary('240000000');
+    setEmpCode('');
+    setEmpNationalId('');
+    setEmpDepartment('عملیات مالی و انبار');
+    setEmpRoleTitle('کارشناس مالی');
+    setEmpHousing('22000000');
+    setEmpGrocery('18000000');
+    setEmpChildren('0');
+    setEmpOvertime('0');
+    setEmpLoanDed('0');
+    setEmpActive(true);
+  };
+
+  const startEditEmployee = (emp: EmployeeRecord) => {
+    setEditingEmpId(emp.id);
+    setEmpName(emp.fullName);
+    setEmpSalary(String(emp.baseMonthlySalaryIrr));
+    setEmpCode(emp.personnelCode);
+    setEmpNationalId(emp.nationalId);
+    setEmpDepartment(emp.department);
+    setEmpRoleTitle(emp.roleTitle);
+    setEmpHousing(String(emp.housingAllowanceIrr));
+    setEmpGrocery(String(emp.groceryBonusIrr));
+    setEmpChildren(String(emp.childrenCount));
+    setEmpOvertime(String(emp.overtimeHours ?? 0));
+    setEmpLoanDed(String(emp.loanInstallmentDeductionIrr ?? 0));
+    setEmpActive(emp.active);
+    setEmpDetailsOpen(true);
+  };
   const [guideOpen, setGuideOpen] = useState<Record<string, boolean>>({});
   const [accountsExcelOpen, setAccountsExcelOpen] = useState(false);
   const [dossiersExcelOpen, setDossiersExcelOpen] = useState(false);
@@ -244,12 +317,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     () =>
       accounts.filter((a) => {
         if (accLevel !== 'all' && a.level !== accLevel) return false;
+        if (accGroupFilter !== 'all' && a.group !== accGroupFilter) return false;
         if (accSearch.trim() && !matchesSearchQuery(`${a.code} ${a.title} ${a.group}`, accSearch)) {
           return false;
         }
         return true;
       }),
-    [accounts, accLevel, accSearch]
+    [accounts, accLevel, accGroupFilter, accSearch]
   );
 
   if (mode === 'accounts') {
@@ -264,6 +338,36 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex rounded-full p-0.5 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setAccViewMode('table')}
+                  className={`px-2.5 py-1 rounded-full cursor-pointer ${accViewMode === 'table' ? 'bg-light-primary text-white' : ''}`}
+                >
+                  جدول کدینگ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAccViewMode('tree')}
+                  className={`px-2.5 py-1 rounded-full cursor-pointer ${accViewMode === 'tree' ? 'bg-light-primary text-white' : ''}`}
+                >
+                  شجره درختی
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadCsvFile(
+                    'chart-of-accounts.csv',
+                    ['کد حساب', 'سطح', 'عنوان سرفصل', 'گروه حساب', 'ماهیت'],
+                    filteredAccounts.map((a) => [a.code, a.level, a.title, a.group, a.normalSide === 'بد' ? 'بدهکار' : 'بستانکار'])
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Icon name="download" className="w-[14px] h-[14px]" />
+                خروجی CSV
+              </button>
               {onBulkImportAccounts && (
                 <button
                   type="button"
@@ -289,6 +393,24 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-light-on-surface-variant font-semibold">فیلتر گروه:</span>
+            {(['all', 'دارایی', 'بدهی', 'سرمایه', 'درآمد', 'هزینه'] as const).map((grp) => (
+              <button
+                key={grp}
+                type="button"
+                onClick={() => setAccGroupFilter(grp)}
+                className={`px-2.5 py-1 rounded-full border font-semibold cursor-pointer ${
+                  accGroupFilter === grp
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
+                }`}
+              >
+                {grp === 'all' ? 'همه گروه‌ها' : grp}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-[12px]">
             <input
               type="text"
@@ -302,54 +424,223 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               dir="ltr"
               value={newAccCode}
               onChange={(e) => setNewAccCode(e.target.value)}
-              placeholder="کد معین جدید (مثلاً 10409)"
-              className="lg:col-span-2 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              placeholder="کد حساب (مثلاً 10409)"
+              className="lg:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono"
             />
             <input
               type="text"
               value={newAccTitle}
               onChange={(e) => setNewAccTitle(e.target.value)}
               placeholder="عنوان حساب جدید..."
-              className="lg:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              className="lg:col-span-5 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
             <select
+              aria-label="گروه حساب"
               value={newAccGroup}
               onChange={(e) => setNewAccGroup(e.target.value as AccountNode['group'])}
-              className="lg:col-span-2 px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              className="lg:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             >
               {(['دارایی', 'بدهی', 'سرمایه', 'درآمد', 'هزینه'] as const).map((g) => (
                 <option key={g} value={g}>{g}</option>
               ))}
             </select>
+            <select
+              aria-label="سطح حساب"
+              value={newAccLevel}
+              onChange={(e) => setNewAccLevel(e.target.value as 'auto' | AccountNode['level'])}
+              className="lg:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+            >
+              <option value="auto">سطح خودکار</option>
+              <option value="group">گروه</option>
+              <option value="kol">کل</option>
+              <option value="moein">معین</option>
+              <option value="tafsili">تفصیلی</option>
+            </select>
+            <select
+              aria-label="ماهیت حساب"
+              value={newAccNormalSide}
+              onChange={(e) => setNewAccNormalSide(e.target.value as 'auto' | 'بد' | 'بس')}
+              className="lg:col-span-4 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+            >
+              <option value="auto">ماهیت خودکار گروه</option>
+              <option value="بد">بدهکار (بد)</option>
+              <option value="بس">بستانکار (بس / کاهنده)</option>
+            </select>
             <button
               type="button"
               onClick={() => {
                 if (!newAccCode.trim() || !newAccTitle.trim()) return;
-                onAddAccount({
-                  code: newAccCode.trim(),
+                const cleanCode = newAccCode.trim();
+                const resolvedLevel: AccountNode['level'] =
+                  newAccLevel !== 'auto'
+                    ? newAccLevel
+                    : cleanCode.length <= 1
+                    ? 'group'
+                    : cleanCode.length <= 3
+                    ? 'kol'
+                    : cleanCode.length <= 5
+                    ? 'moein'
+                    : 'tafsili';
+                const resolvedSide: 'بد' | 'بس' =
+                  newAccNormalSide !== 'auto'
+                    ? newAccNormalSide
+                    : newAccGroup === 'دارایی' || newAccGroup === 'هزینه'
+                    ? 'بد'
+                    : 'بس';
+                const node: AccountNode = {
+                  code: cleanCode,
                   title: newAccTitle.trim(),
-                  level:
-                    newAccCode.trim().length <= 1
-                      ? 'group'
-                      : newAccCode.trim().length <= 3
-                      ? 'kol'
-                      : newAccCode.trim().length <= 5
-                      ? 'moein'
-                      : 'tafsili',
+                  level: resolvedLevel,
                   group: newAccGroup,
-                  normalSide: newAccGroup === 'دارایی' || newAccGroup === 'هزینه' ? 'بد' : 'بس',
-                });
+                  normalSide: resolvedSide,
+                };
+                if (editingAccCode && onUpdateAccount) {
+                  onUpdateAccount(editingAccCode, node);
+                  setEditingAccCode(null);
+                } else {
+                  onAddAccount(node);
+                }
                 setNewAccCode('');
                 setNewAccTitle('');
+                setNewAccLevel('auto');
+                setNewAccNormalSide('auto');
               }}
-              className="lg:col-span-1 px-2.5 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+              className="sm:col-span-2 lg:col-span-2 px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
             >
-              افزودن
+              {editingAccCode ? 'ذخیره سرفصل' : 'افزودن سرفصل'}
             </button>
           </div>
+          {editingAccCode && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-[11.5px]">
+              <span>در حال ویرایش سرفصل <strong className="font-mono">{editingAccCode}</strong></span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAccCode(null);
+                  setNewAccCode('');
+                  setNewAccTitle('');
+                  setNewAccLevel('auto');
+                  setNewAccNormalSide('auto');
+                }}
+                className="text-indigo-700 dark:text-indigo-300 font-bold cursor-pointer"
+              >
+                انصراف
+              </button>
+            </div>
+          )}
         </article>
 
         <article className="bg-light-surface-container-lowest/34 dark:bg-dark-surface-container-lowest/34 border border-light-outline-variant rounded-2xl p-4 glass-bento">
+          {accViewMode === 'tree' ? (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <span className="text-[11.5px] font-semibold text-light-on-surface-variant">
+                  نمایش درختی بر اساس گروه‌های استاندارد حسابداری ({toPersianDigits(filteredAccounts.length)} سرفصل)
+                </span>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups({})}
+                    className="px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-semibold cursor-pointer"
+                  >
+                    باز کردن همه
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedGroups({
+                        دارایی: true,
+                        بدهی: true,
+                        سرمایه: true,
+                        درآمد: true,
+                        هزینه: true,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-semibold cursor-pointer"
+                  >
+                    بستن همه
+                  </button>
+                </div>
+              </div>
+              {filteredAccounts.length === 0 ? (
+                <div className="py-8 text-center rounded-xl border border-dashed border-light-outline-variant text-[12px] text-light-on-surface-variant">
+                  هیچ سرفصل حسابی مطابق با فیلتر جستجو یافت نشد.
+                </div>
+              ) : (
+                (['دارایی', 'بدهی', 'سرمایه', 'درآمد', 'هزینه'] as const).map((grp) => {
+                  const grpItems = filteredAccounts
+                    .filter((a) => a.group === grp)
+                    .slice()
+                    .sort((a, b) => a.code.localeCompare(b.code, 'en'));
+                  if (grpItems.length === 0) return null;
+                  const isCollapsed = Boolean(collapsedGroups[grp]);
+                  return (
+                    <div key={grp} className="rounded-xl border border-light-outline-variant/80 bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setCollapsedGroups((prev) => ({ ...prev, [grp]: !prev[grp] }))}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px] font-bold hover:bg-light-surface-container-low/60 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Icon name={isCollapsed ? 'chevron_left' : 'expand_more'} className="w-[16px] h-[16px]" />
+                          <span>گروه حساب‌های {grp}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-light-primary/12 text-light-primary text-[10.5px] tabular-nums">
+                            {toPersianDigits(grpItems.length)} سرفصل
+                          </span>
+                        </span>
+                      </button>
+                      {!isCollapsed && (
+                        <div className="divide-y divide-light-outline-variant/50 px-2 pb-2">
+                          {grpItems.map((acc) => (
+                            <div
+                              key={acc.code}
+                              className={`flex flex-wrap items-center justify-between gap-2 py-1.5 px-2 rounded-lg hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-low/70 text-[12px] ${
+                                acc.level === 'tafsili' ? 'ps-10' : acc.level === 'moein' ? 'ps-7' : acc.level === 'kol' ? 'ps-4' : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-mono font-bold text-light-tertiary dark:text-dark-tertiary shrink-0">{acc.code}</span>
+                                <span className="font-semibold truncate">{acc.title}</span>
+                                <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant shrink-0">
+                                  {acc.level === 'group' ? 'گروه' : acc.level === 'kol' ? 'کل' : acc.level === 'moein' ? 'معین' : 'تفصیلی'} · {acc.normalSide}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {onUpdateAccount && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingAccCode(acc.code);
+                                      setNewAccCode(acc.code);
+                                      setNewAccTitle(acc.title);
+                                      setNewAccGroup(acc.group);
+                                      setNewAccLevel(acc.level);
+                                      setNewAccNormalSide(acc.normalSide);
+                                    }}
+                                    className="px-2 py-1 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    ویرایش
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectAccount(acc.code, acc.title)}
+                                  className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
+                                >
+                                  گردش حساب
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+          <>
           {/* Mobile Card View (<md) */}
           <div className="md:hidden space-y-2">
             {filteredAccounts.map((acc) => (
@@ -358,14 +649,38 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   <div className="min-w-0">
                     <div className="font-bold text-[13px] truncate">{acc.title}</div>
                     <div className="text-[11px] text-light-on-surface-variant">
-                      <span className="font-mono font-semibold">{acc.code}</span> · {acc.level === 'group' ? 'گروه' : acc.level === 'kol' ? 'کل' : 'معین'} · {acc.group}
+                      <span className="font-mono font-semibold">{acc.code}</span> · {acc.level === 'group' ? 'گروه' : acc.level === 'kol' ? 'کل' : acc.level === 'moein' ? 'معین' : 'تفصیلی'} · {acc.group}
                     </div>
                   </div>
                   <span className="text-[11px] font-semibold text-light-on-surface-variant shrink-0">
                     {acc.normalSide === 'بد' ? 'بدهکار' : 'بستانکار'}
                   </span>
                 </div>
-                <div className="flex justify-end pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                <div className="flex flex-wrap justify-end gap-1.5 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                  {onUpdateAccount && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAccCode(acc.code);
+                        setNewAccCode(acc.code);
+                        setNewAccTitle(acc.title);
+                        setNewAccGroup(acc.group);
+                        setNewAccLevel(acc.level);
+                        setNewAccNormalSide(acc.normalSide);
+                      }}
+                      className="px-2.5 h-9 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      ویرایش
+                    </button>
+                  )}
+                  {onDeleteAccount && (
+                    <HoldToConfirmButton
+                      label="حذف"
+                      holdLabel="حذف..."
+                      onConfirm={() => onDeleteAccount(acc.code)}
+                      className="px-2.5 h-9 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold cursor-pointer"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => onSelectAccount(acc.code, acc.title)}
@@ -403,19 +718,47 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   <td className="py-2 px-2">{acc.group}</td>
                   <td className="py-2 px-2 text-center">{acc.normalSide === 'بد' ? 'بدهکار' : 'بستانکار'}</td>
                   <td className="py-2 px-2 text-end">
-                    <button
-                      type="button"
-                      onClick={() => onSelectAccount(acc.code, acc.title)}
-                      className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
-                    >
-                      مشاهده گردش
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      {onUpdateAccount && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAccCode(acc.code);
+                            setNewAccCode(acc.code);
+                            setNewAccTitle(acc.title);
+                            setNewAccGroup(acc.group);
+                            setNewAccLevel(acc.level);
+                            setNewAccNormalSide(acc.normalSide);
+                          }}
+                          className="px-2 py-1 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                        >
+                          ویرایش
+                        </button>
+                      )}
+                      {onDeleteAccount && (
+                        <HoldToConfirmButton
+                          label="حذف"
+                          holdLabel="حذف..."
+                          onConfirm={() => onDeleteAccount(acc.code)}
+                          className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelectAccount(acc.code, acc.title)}
+                        className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
+                      >
+                        مشاهده گردش
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           </div>
+          </>
+          )}
         </article>
         {onBulkImportAccounts && (
           <BulkExcelImportModal<AccountNode>
@@ -586,63 +929,65 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               مدیریت کوتاژ گمرکی، درخواست و استعلام خرید (RFQ)، سفارش خرید (PO) و ارزیابی تامین‌کنندگان
             </p>
           </div>
-          <div className="inline-flex items-center rounded-full p-0.5 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setCommercialTab('customs')}
-              className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                commercialTab === 'customs'
-                  ? 'bg-light-primary text-white shadow-sm'
-                  : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-              }`}
-            >
-              کوتاژ و کارمزدی
-            </button>
-            <button
-              type="button"
-              onClick={() => setCommercialTab('rfq')}
-              className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                commercialTab === 'rfq'
-                  ? 'bg-light-primary text-white shadow-sm'
-                  : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-              }`}
-            >
-              درخواست و استعلام خرید (PR / RFQ)
-            </button>
-            <button
-              type="button"
-              onClick={() => setCommercialTab('po_suppliers')}
-              className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap ${
-                commercialTab === 'po_suppliers'
-                  ? 'bg-light-primary text-white shadow-sm'
-                  : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-              }`}
-            >
-              سفارش خرید و ارزیابی تامین‌کنندگان
-            </button>
+          <div
+            role="tablist"
+            aria-label="بخش‌های بازرگانی و خرید"
+            className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl p-1 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 text-[11px] font-semibold"
+          >
+            {[
+              { id: 'customs' as const, label: 'کوتاژ و کارمزدی' },
+              { id: 'rfq' as const, label: 'استعلام خرید (PR/RFQ)' },
+              { id: 'po_suppliers' as const, label: 'سفارش خرید و تامین‌کنندگان' },
+            ].map((tb) => (
+              <button
+                key={tb.id}
+                type="button"
+                role="tab"
+                aria-selected={commercialTab === tb.id}
+                onClick={() => setCommercialTab(tb.id)}
+                className={`relative px-3 py-1.5 rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  commercialTab === tb.id
+                    ? 'text-white'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-lowest/60 dark:hover:bg-dark-surface-container-low/60'
+                }`}
+              >
+                {commercialTab === tb.id && <TapPillGlide layoutId="commercial-subtab-pill" />}
+                <span className="relative z-10">{tb.label}</span>
+              </button>
+            ))}
           </div>
         </article>
 
-        {commercialTab === 'rfq' && (
-          <ProcurementRfqPanel
-            state={procurementState}
-            onUpdateState={updateProcurementState}
-            inventory={inventory}
-            parties={parties}
-            currencyUnit={currencyUnit}
-            onNotify={(msg) => onNotify?.(msg)}
-            onAwardedPo={() => setCommercialTab('po_suppliers')}
-          />
-        )}
+        {commercialTab !== 'customs' && (
+          <DirectionalTabSlide
+            activeKey={commercialTab}
+            direction={resolveTabSlideDirection(
+              commercialTab === 'rfq' ? 0 : 1,
+              commercialTab === 'po_suppliers' ? 2 : 1
+            )}
+          >
+            {commercialTab === 'rfq' && (
+              <ProcurementRfqPanel
+                state={procurementState}
+                onUpdateState={updateProcurementState}
+                inventory={inventory}
+                parties={parties}
+                currencyUnit={currencyUnit}
+                onNotify={(msg) => onNotify?.(msg)}
+                onAwardedPo={() => setCommercialTab('po_suppliers')}
+              />
+            )}
 
-        {commercialTab === 'po_suppliers' && (
-          <PurchaseOrdersAndSuppliersPanel
-            state={procurementState}
-            onUpdateState={updateProcurementState}
-            invoices={invoices}
-            currencyUnit={currencyUnit}
-            onNotify={(msg) => onNotify?.(msg)}
-          />
+            {commercialTab === 'po_suppliers' && (
+              <PurchaseOrdersAndSuppliersPanel
+                state={procurementState}
+                onUpdateState={updateProcurementState}
+                invoices={invoices}
+                currencyUnit={currencyUnit}
+                onNotify={(msg) => onNotify?.(msg)}
+              />
+            )}
+          </DirectionalTabSlide>
         )}
 
         {commercialTab === 'customs' && (
@@ -780,21 +1125,31 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <span className="font-mono" dir="ltr">{d.foreignTotal.toLocaleString()} {d.currencyCode}</span>
                       <span>گمرک: {formatMoney(d.customsDutyIrr, currencyUnit, false)}</span>
                     </div>
-                    {onClearImportDossier && !cleared && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setClearanceTarget(d);
-                          setClFxRate(String(defaultFxRate));
-                          setClFreight('35000000');
-                          setClSku(inventory[0]?.sku ?? `IMP-${d.cotageNumber}`);
-                          setClQty('1000');
-                        }}
-                        className="w-full h-9 rounded-lg bg-light-primary text-white text-[11.5px] font-bold cursor-pointer"
-                      >
-                        ترخیص و ورود به FIFO
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {onClearImportDossier && !cleared && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClearanceTarget(d);
+                            setClFxRate(String(defaultFxRate));
+                            setClFreight('35000000');
+                            setClSku(inventory[0]?.sku ?? `IMP-${d.cotageNumber}`);
+                            setClQty('1000');
+                          }}
+                          className="flex-1 h-9 rounded-lg bg-light-primary text-white text-[11.5px] font-bold cursor-pointer"
+                        >
+                          ترخیص و ورود به FIFO
+                        </button>
+                      )}
+                      {onDeleteImportDossier && !cleared && (
+                        <HoldToConfirmButton
+                          label="حذف"
+                          holdLabel="حذف..."
+                          onConfirm={() => onDeleteImportDossier(d.id)}
+                          className="px-3 h-9 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold cursor-pointer"
+                        />
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -841,27 +1196,37 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                         {d.status}
                       </span>
                     </td>
-                    {onClearImportDossier && (
+                    {(onClearImportDossier || onDeleteImportDossier) && (
                       <td className="py-2 px-2 text-center">
-                        {d.status !== 'ترخیص شده' ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClearanceTarget(d);
-                              setClFxRate(String(defaultFxRate));
-                              setClFreight('35000000');
-                              setClSku(inventory[0]?.sku ?? `IMP-${d.cotageNumber}`);
-                              setClQty('1000');
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                          >
-                            ترخیص و ورود FIFO
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-light-on-surface-variant font-mono">
-                            {d.clearedDate ?? 'ثبت‌شده'}
-                          </span>
-                        )}
+                        <div className="inline-flex items-center gap-1">
+                          {onClearImportDossier && d.status !== 'ترخیص شده' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClearanceTarget(d);
+                                setClFxRate(String(defaultFxRate));
+                                setClFreight('35000000');
+                                setClSku(inventory[0]?.sku ?? `IMP-${d.cotageNumber}`);
+                                setClQty('1000');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              ترخیص و ورود FIFO
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-light-on-surface-variant font-mono">
+                              {d.clearedDate ?? 'ثبت‌شده'}
+                            </span>
+                          )}
+                          {onDeleteImportDossier && d.status !== 'ترخیص شده' && (
+                            <HoldToConfirmButton
+                              label="حذف"
+                              holdLabel="حذف..."
+                              onConfirm={() => onDeleteImportDossier(d.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                            />
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -878,6 +1243,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               const totalLanded = cifIrr + Math.max(0, clearanceTarget.customsDutyIrr) + freight;
               const unitCost = Math.round(totalLanded / qty);
               return (
+                <ModalPortal>
                 <div
                   className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
                   role="dialog"
@@ -971,6 +1337,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     </div>
                   </form>
                 </div>
+                </ModalPortal>
               );
             })()}
           </article>
@@ -1096,15 +1463,25 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <span>{toPersianDigits(j.inputWeightKg)} / {toPersianDigits(j.outputWeightKg)} ک‌گ</span>
                       <span className="font-bold">{formatMoney(j.outputWeightKg * j.wagePerKgIrr, currencyUnit, false)}</span>
                     </div>
-                    {onPostSubcontractFee && !posted && (
-                      <button
-                        type="button"
-                        onClick={() => onPostSubcontractFee(j.id)}
-                        className="w-full h-9 rounded-lg bg-indigo-600 text-white text-[11.5px] font-bold cursor-pointer"
-                      >
-                        صدور سند کارمزد
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {onPostSubcontractFee && !posted && (
+                        <button
+                          type="button"
+                          onClick={() => onPostSubcontractFee(j.id)}
+                          className="flex-1 h-9 rounded-lg bg-indigo-600 text-white text-[11.5px] font-bold cursor-pointer"
+                        >
+                          صدور سند کارمزد
+                        </button>
+                      )}
+                      {onDeleteSubcontractJob && !posted && (
+                        <HoldToConfirmButton
+                          label="حذف"
+                          holdLabel="حذف..."
+                          onConfirm={() => onDeleteSubcontractJob(j.id)}
+                          className="px-3 h-9 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold cursor-pointer"
+                        />
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -1158,21 +1535,35 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                         </span>
                       )}
                     </td>
-                    {onPostSubcontractFee && (
+                    {(onPostSubcontractFee || onDeleteSubcontractJob) && (
                       <td className="py-2 px-2 text-center">
-                        {j.journalDocNumber ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold whitespace-nowrap">
-                            سند {j.journalDocNumber}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onPostSubcontractFee(j.id)}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap min-h-[32px]"
-                          >
-                            صدور سند کارمزد
-                          </button>
-                        )}
+                        <div className="inline-flex items-center gap-1">
+                          {j.journalDocNumber ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold whitespace-nowrap">
+                              سند {j.journalDocNumber}
+                            </span>
+                          ) : (
+                            <>
+                              {onPostSubcontractFee && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPostSubcontractFee(j.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap min-h-[32px]"
+                                >
+                                  صدور سند کارمزد
+                                </button>
+                              )}
+                              {onDeleteSubcontractJob && (
+                                <HoldToConfirmButton
+                                  label="حذف"
+                                  holdLabel="حذف..."
+                                  onConfirm={() => onDeleteSubcontractJob(j.id)}
+                                  className="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap min-h-[32px]"
+                                />
+                              )}
+                            </>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1302,9 +1693,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                     <option value={1405}>۱۴۰۵ (قابل ویرایش)</option>
                     <option value={1406}>۱۴۰۶ (قابل ویرایش)</option>
                   </select>
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <HoldToConfirmButton
+                    label="بازنشانی پایه"
+                    holdLabel="نگه دارید..."
+                    tone="warning"
+                    icon="refresh"
+                    className="px-2.5 py-1 text-[11px]"
+                    onConfirm={() => {
                       const nextOverrides = { ...(payrollStatutoryOverrides ?? {}) };
                       delete nextOverrides[String(selectedStatutoryYear)];
                       onUpdatePayrollStatutory?.({
@@ -1313,10 +1708,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       });
                       onNotify?.(`جدول حقوق سال ${toPersianDigits(selectedStatutoryYear)} به مقادیر پایه ۱۴۰۴ بازنشانی شد.`);
                     }}
-                    className="px-2 py-1 rounded-lg border border-light-outline-variant text-[11px] cursor-pointer"
-                  >
-                    بازنشانی پایه
-                  </button>
+                  />
                 </div>
               </div>
               <div className="text-[11px] text-amber-800 dark:text-amber-300">
@@ -1420,56 +1812,135 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               <p><strong className="text-light-on-surface dark:text-dark-on-surface">مالیات حقوق:</strong> پس از کسر حق بیمه سهم کارمند، مازاد بر معافیت پایه سال {toPersianDigits(selectedStatutoryYear)} به صورت پلکانی محاسبه می‌شود.</p>
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[12px]">
-            <input
-              type="text"
-              value={empName}
-              onChange={(e) => setEmpName(e.target.value)}
-              placeholder="نام و نام خانوادگی پرسنل جدید..."
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
-            />
-            <AmountInput
-              value={empSalary}
-              onValueChange={setEmpSalary}
-              placeholder="حقوق پایه ماهانه (ریال)"
-              ariaLabel="حقوق پایه ماهانه پرسنل به ریال"
-              className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const sal = Number(empSalary);
-                if (!empName.trim() || !Number.isFinite(sal) || sal <= 0) {
-                  onNotify?.('نام پرسنل و حقوق پایه معتبر الزامی است.');
-                  return;
-                }
-                onAddEmployee({
-                  id: `emp-${Date.now()}`,
-                  personnelCode: `P-${101 + employees.length}`,
-                  fullName: empName.trim(),
-                  nationalId: `008100${1000 + employees.length}`,
-                  department: 'عملیات مالی و انبار',
-                  roleTitle: 'کارشناس مالی',
-                  baseMonthlySalaryIrr: Math.round(sal),
-                  housingAllowanceIrr: 22_000_000,
-                  groceryBonusIrr: 18_000_000,
-                  childrenCount: 0,
-                  active: true,
-                });
-                setEmpName('');
-              }}
-              className="px-3.5 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer min-h-[36px]"
-            >
-              + افزودن پرسنل
-            </button>
-            {onPostPayrollRun && (
-              <button
-                type="button"
-                onClick={onPostPayrollRun}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer min-h-[36px]"
-              >
-                صدور سند اتوماتیک لیست حقوق
-              </button>
+          <div className="p-3 rounded-xl bg-light-surface-container-low/30 dark:bg-dark-surface-container/30 border border-light-outline-variant/80 space-y-2.5 text-[12px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 items-center">
+              <input
+                type="text"
+                value={empName}
+                onChange={(e) => setEmpName(e.target.value)}
+                placeholder="نام و نام خانوادگی پرسنل..."
+                className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              />
+              <AmountInput
+                value={empSalary}
+                onValueChange={setEmpSalary}
+                placeholder="حقوق پایه ماهانه (ریال)"
+                ariaLabel="حقوق پایه ماهانه پرسنل به ریال"
+                className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEmpDetailsOpen((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer min-h-[36px]"
+                >
+                  {empDetailsOpen ? 'بستن مزایا و کسورات' : 'جزئیات مزایا و کسورات'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sal = Number(empSalary);
+                    if (!empName.trim() || !Number.isFinite(sal) || sal <= 0) {
+                      onNotify?.('نام پرسنل و حقوق پایه معتبر الزامی است.');
+                      return;
+                    }
+                    const payloadFields = {
+                      personnelCode: empCode.trim() || `P-${101 + employees.length}`,
+                      fullName: empName.trim(),
+                      nationalId: empNationalId.trim() || `008100${1000 + employees.length}`,
+                      department: empDepartment.trim() || 'عملیات مالی و انبار',
+                      roleTitle: empRoleTitle.trim() || 'کارشناس مالی',
+                      baseMonthlySalaryIrr: Math.round(sal),
+                      housingAllowanceIrr: Math.max(0, Math.round(Number(empHousing) || 0)),
+                      groceryBonusIrr: Math.max(0, Math.round(Number(empGrocery) || 0)),
+                      childrenCount: Math.max(0, Math.round(Number(empChildren) || 0)),
+                      overtimeHours: Math.max(0, Number(empOvertime) || 0),
+                      loanInstallmentDeductionIrr: Math.max(0, Math.round(Number(empLoanDed) || 0)),
+                      active: empActive,
+                    };
+                    if (editingEmpId && onUpdateEmployee) {
+                      const existing = employees.find((e) => e.id === editingEmpId);
+                      if (existing) {
+                        onUpdateEmployee({
+                          ...existing,
+                          ...payloadFields,
+                        });
+                      }
+                    } else {
+                      onAddEmployee({
+                        id: `emp-${Date.now()}`,
+                        ...payloadFields,
+                      });
+                    }
+                    resetEmployeeForm();
+                  }}
+                  className="flex-1 px-3.5 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer min-h-[36px] whitespace-nowrap"
+                >
+                  {editingEmpId ? 'ذخیره ویرایش' : '+ افزودن پرسنل'}
+                </button>
+                {editingEmpId && (
+                  <button
+                    type="button"
+                    onClick={resetEmployeeForm}
+                    className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container text-[11.5px] font-semibold cursor-pointer min-h-[36px]"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
+              {onPostPayrollRun && (
+                <button
+                  type="button"
+                  onClick={onPostPayrollRun}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer min-h-[36px] whitespace-nowrap"
+                >
+                  صدور سند اتوماتیک لیست حقوق
+                </button>
+              )}
+            </div>
+            {empDetailsOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-2 border-t border-light-outline-variant/60 text-[11.5px]">
+                <label className="flex flex-col gap-1">
+                  <span>کد پرسنلی</span>
+                  <input type="text" dir="ltr" value={empCode} onChange={(e) => setEmpCode(e.target.value)} placeholder={`P-${101 + employees.length}`} className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>کد ملی</span>
+                  <input type="text" dir="ltr" inputMode="numeric" value={empNationalId} onChange={(e) => setEmpNationalId(e.target.value)} placeholder="۱۰ رقمی" className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>واحد سازمانی</span>
+                  <input type="text" value={empDepartment} onChange={(e) => setEmpDepartment(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>سمت شغلی</span>
+                  <input type="text" value={empRoleTitle} onChange={(e) => setEmpRoleTitle(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>تعداد فرزند مشمول</span>
+                  <input type="number" min={0} value={empChildren} onChange={(e) => setEmpChildren(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>حق مسکن (ریال)</span>
+                  <AmountInput ariaLabel="حق مسکن به ریال" value={empHousing} onValueChange={setEmpHousing} className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>بن کارگری (ریال)</span>
+                  <AmountInput ariaLabel="بن کارگری به ریال" value={empGrocery} onValueChange={setEmpGrocery} className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>ساعت اضافه‌کاری</span>
+                  <input type="number" min={0} step="0.5" value={empOvertime} onChange={(e) => setEmpOvertime(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>کسر قسط وام / مساعده (ریال)</span>
+                  <AmountInput ariaLabel="کسر قسط وام به ریال" value={empLoanDed} onValueChange={setEmpLoanDed} className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+                </label>
+                <label className="flex items-center gap-2 pt-4 cursor-pointer select-none">
+                  <input type="checkbox" checked={empActive} onChange={(e) => setEmpActive(e.target.checked)} className="w-4 h-4 accent-emerald-600" />
+                  <span className="font-semibold">پرسنل فعال در لیست</span>
+                </label>
+              </div>
             )}
           </div>
 
@@ -1508,7 +1979,24 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       <span className="font-bold text-success">{formatMoney(calc.netPayIrr, currencyUnit, false)}</span>
                     </div>
                   </div>
-                  <div className="flex justify-end pt-1">
+                  <div className="flex flex-wrap justify-end gap-1.5 pt-1">
+                    {onUpdateEmployee && (
+                      <button
+                        type="button"
+                        onClick={() => startEditEmployee(emp)}
+                        className="px-2.5 h-9 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11.5px] font-semibold cursor-pointer"
+                      >
+                        ویرایش
+                      </button>
+                    )}
+                    {onDeleteEmployee && (
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => onDeleteEmployee(emp.id)}
+                        className="px-2.5 h-9 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold cursor-pointer"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() => setPayslipEmp(emp)}
@@ -1566,14 +2054,33 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                       {formatMoney(calc.netPayIrr, currencyUnit)}
                     </td>
                     <td className="py-2.5 px-2 text-center bh-sticky-col-end">
-                      <button
-                        type="button"
-                        onClick={() => setPayslipEmp(emp)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold cursor-pointer whitespace-nowrap min-h-[32px]"
-                      >
-                        <Icon name="print" className="w-[14px] h-[14px]" aria-hidden="true" />
-                        چاپ فیش
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        {onUpdateEmployee && (
+                          <button
+                            type="button"
+                            onClick={() => startEditEmployee(emp)}
+                            className="px-2 py-1 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer min-h-[32px]"
+                          >
+                            ویرایش
+                          </button>
+                        )}
+                        {onDeleteEmployee && (
+                          <HoldToConfirmButton
+                            label="حذف"
+                            holdLabel="حذف..."
+                            onConfirm={() => onDeleteEmployee(emp.id)}
+                            className="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer min-h-[32px]"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPayslipEmp(emp)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold cursor-pointer whitespace-nowrap min-h-[32px]"
+                        >
+                          <Icon name="print" className="w-[14px] h-[14px]" aria-hidden="true" />
+                          چاپ فیش
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -1589,6 +2096,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             });
             const totalDeductions = calc.employeeInsuranceIrr + calc.incomeTaxIrr;
             return (
+              <ModalPortal>
               <div
                 className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
                 role="dialog"
@@ -1671,6 +2179,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
+              </ModalPortal>
             );
           })()}
           {onBulkImportEmployees && (
@@ -1928,13 +2437,14 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                         </>
                       )}
                       {onDeleteCostCenter && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteCostCenter(cc.id)}
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
-                        >
-                          حذف
-                        </button>
+                        <HoldToConfirmButton
+                          label="حذف"
+                          holdLabel="نگه دارید..."
+                          icon="delete"
+                          tone="danger"
+                          onConfirm={() => onDeleteCostCenter(cc.id)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold"
+                        />
                       )}
                     </div>
                   )}

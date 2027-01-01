@@ -862,7 +862,7 @@ export const LuminousOverviewHero: React.FC<LuminousOverviewHeroProps> = ({
             onClick={handleCycleDeckCard}
             onMouseEnter={() => setIsDeckHovered(true)}
             onMouseLeave={() => setIsDeckHovered(false)}
-            className="relative flex-1 flex items-center justify-center my-4 min-h-[196px] sm:min-h-[232px] payer-card-stage select-none cursor-pointer"
+            className="relative flex-1 flex items-center justify-center my-4 sm:my-5 min-h-[218px] sm:min-h-[252px] payer-card-stage select-none cursor-pointer"
           >
             {treasuryDeckCards.map((card, idx) => {
               const offset = (idx - activeCardIdx + treasuryDeckCards.length) % treasuryDeckCards.length;
@@ -1780,7 +1780,6 @@ export const LuminousOverviewHero: React.FC<LuminousOverviewHeroProps> = ({
               <motion.article
                 key={item.id}
                 {...heroTiltProps}
-                whileHover={allowed ? { y: -3 } : undefined}
                 whileTap={allowed ? { scale: 0.99 } : undefined}
                 transition={allowed ? { type: 'spring', stiffness: 360, damping: 28 } : { duration: 0 }}
                 onClick={() => onNavigateTab('inventory')}

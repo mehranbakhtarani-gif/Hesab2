@@ -139,6 +139,9 @@ interface AssetsFixedAssetsTabProps {
   permissions: RbacPermissions;
   onRunMonthlyDepreciation: () => void;
   onOpenAssetExcel?: () => void;
+  onOpenAddAsset?: () => void;
+  onEditAsset?: (asset: FixedAsset) => void;
+  onDeleteAsset?: (asset: FixedAsset) => void;
   onPrintLabel: (asset: FixedAsset) => void;
   onOpenDispose?: (asset: FixedAsset, bookValue: number) => void;
 }
@@ -151,6 +154,9 @@ export const AssetsFixedAssetsTab: React.FC<AssetsFixedAssetsTabProps> = ({
   permissions,
   onRunMonthlyDepreciation,
   onOpenAssetExcel,
+  onOpenAddAsset,
+  onEditAsset,
+  onDeleteAsset,
   onPrintLabel,
   onOpenDispose,
 }) => {
@@ -212,6 +218,16 @@ export const AssetsFixedAssetsTab: React.FC<AssetsFixedAssetsTabProps> = ({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenAddAsset && permissions.canCreateVoucher && (
+            <button
+              type="button"
+              onClick={onOpenAddAsset}
+              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold cursor-pointer"
+            >
+              <Icon name="add" className="w-[15px] h-[15px]" />
+              ثبت دارایی جدید
+            </button>
+          )}
           {onOpenAssetExcel && (
             <button
               type="button"
@@ -280,6 +296,15 @@ export const AssetsFixedAssetsTab: React.FC<AssetsFixedAssetsTabProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {onEditAsset && permissions.canCreateVoucher && (
+                      <button
+                        type="button"
+                        onClick={() => onEditAsset(a)}
+                        className="min-h-[38px] py-2 px-2.5 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        ویرایش
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onPrintLabel(a)}
@@ -294,6 +319,16 @@ export const AssetsFixedAssetsTab: React.FC<AssetsFixedAssetsTabProps> = ({
                         className="flex-1 min-h-[38px] py-2 px-2 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         فروش / اسقاط
+                      </button>
+                    )}
+                    {onDeleteAsset && permissions.canDeleteRecords && !retired && a.accumulatedDepreciation === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAsset(a)}
+                        className="min-h-[38px] py-2 px-2.5 rounded-lg bg-rose-600/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        title="حذف دارایی بدون سابقه استهلاک"
+                      >
+                        حذف
                       </button>
                     )}
                   </div>
@@ -350,6 +385,15 @@ export const AssetsFixedAssetsTab: React.FC<AssetsFixedAssetsTabProps> = ({
                       </td>
                       <td className="py-2.5 px-2 text-end">
                         <div className="inline-flex items-center gap-1">
+                          {onEditAsset && permissions.canCreateVoucher && (
+                            <button
+                              type="button"
+                              onClick={() => onEditAsset(a)}
+                              className="px-2 py-1 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              ویرایش
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onPrintLabel(a)}
@@ -364,6 +408,16 @@ export const AssetsFixedAssetsTab: React.FC<AssetsFixedAssetsTabProps> = ({
                               className="px-2 py-1 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                             >
                               فروش / اسقاط
+                            </button>
+                          )}
+                          {onDeleteAsset && permissions.canDeleteRecords && !retired && a.accumulatedDepreciation === 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteAsset(a)}
+                              className="px-2 py-1 rounded bg-rose-600/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                              title="حذف دارایی بدون سابقه استهلاک"
+                            >
+                              حذف
                             </button>
                           )}
                         </div>

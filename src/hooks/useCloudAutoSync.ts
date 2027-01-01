@@ -173,13 +173,25 @@ export function useCloudAutoSync({
     }
     const checkForChanges = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof document !== 'undefined' && document.documentElement.dataset.bhScrolling === '1') return;
       if (Date.now() < nextRetryAtRef.current) return;
-      const currentFp = computeSnapshotFingerprint(createFullBackupSnapshot());
-      if (currentFp !== lastFingerprintRef.current) {
-        void runSync(false);
+      const runHash = () => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        const currentFp = computeSnapshotFingerprint(createFullBackupSnapshot());
+        if (currentFp !== lastFingerprintRef.current) {
+          void runSync(false);
+        }
+      };
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        win.requestIdleCallback(runHash, { timeout: 2500 });
+      } else {
+        window.setTimeout(runHash, 120);
       }
     };
-    const timer = window.setInterval(checkForChanges, 12000);
+    const timer = window.setInterval(checkForChanges, 45000);
     const onVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
         checkForChanges();

@@ -1838,6 +1838,19 @@ export type AiAppCommand =
       type: 'open_settings_tab';
       settingsTab: 'profile' | 'company' | 'invoice' | 'schema' | 'backup' | 'p2p' | 'diagnostics';
       label: string;
+    }
+  | {
+      type: 'export_report';
+      reportKind:
+        | 'full_erp'
+        | 'parties'
+        | 'invoices'
+        | 'inventory'
+        | 'crm'
+        | 'support'
+        | 'procurement'
+        | 'predictive_bi';
+      label: string;
     };
 
 export function parseOfflineAiAppCommands(

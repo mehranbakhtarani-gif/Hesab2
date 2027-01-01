@@ -49,7 +49,7 @@ export const ActionReceiptCard: React.FC<ActionReceiptCardProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={allowed ? { opacity: 0, y: 14, scale: 0.95 } : undefined}
           transition={allowed ? BH_SPRING : { duration: 0 }}
-          className="no-print fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-[98] w-[calc(100vw-1.5rem)] max-w-[400px]"
+          className="no-print fixed bottom-[calc(8.6rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-[98] w-[calc(100vw-1.5rem)] max-w-[400px]"
         >
           <div className="rounded-2xl border border-emerald-500/40 bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl shadow-2xl p-3.5 flex items-start gap-3">
             {/* Animated Checkmark + Soft Dot Burst */}

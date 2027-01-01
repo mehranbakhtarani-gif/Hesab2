@@ -6,6 +6,15 @@ import {
   mergeRecordsByKey,
   type UndoPayload,
 } from '../core/services/appHelpers';
+import {
+  TOAST_DEFAULT_MS,
+  TOAST_UNDO_MS,
+  inferToastTone,
+  pushToastQueue,
+  removeToastById,
+  type ToastQueueItem,
+  type ToastTone,
+} from '../core/services/uiFeedback';
 import { getActiveDeviceShortCode, type SyncDeviceId } from '../core/sync/types';
 import { isDateInLockedPeriod } from '../core/services/holooCorporateEngine';
 import {
@@ -34,6 +43,7 @@ import {
   buildFreshStoreOpeningData,
   buildReversalJournalEntry,
   buildSimpleCashflowEntry,
+  executeInvoiceVoidAtomically,
   normalizeFiscalYearCode,
   prepareInvoiceIssueWithSettlement,
   seedInitialFifoLayers,
@@ -96,6 +106,7 @@ import {
 } from '../core/services/enterpriseEngines';
 import {
   createFullBackupSnapshot,
+  restoreErpExtensionModules,
   flushPendingStorageWrites,
   FullBackupSnapshot,
   getActiveCompanyId,
@@ -386,53 +397,102 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() =>
     loadStored(STORAGE_KEYS.offlineQueue, [])
   );
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastQueueItem<UndoPayload>[]>([]);
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(Boolean(options?.hydrationReport));
-  const undoTimerRef = useRef<number | null>(null);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+  const toastSeqRef = useRef(0);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const relaySyncingRef = useRef(false);
   const relayFailCountRef = useRef(0);
   const lastPersistedValuesRef = useRef<Map<string, unknown>>(new Map());
 
+  const toastMsg = toasts.length > 0 ? toasts[toasts.length - 1].message : null;
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
-  const showToast = useCallback((msg: string, withUndo?: UndoPayload) => {
-    setToastMsg(msg);
-    if (withUndo) {
-      setLastUndo(withUndo);
-    } else {
-      setLastUndo(null);
-    }
-    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-    undoTimerRef.current = window.setTimeout(() => {
-      setToastMsg((prev) => (prev === msg ? null : prev));
-      setLastUndo(null);
-    }, withUndo ? 5500 : 3400);
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((tid) => window.clearTimeout(tid));
+      timers.clear();
+    };
   }, []);
 
-  const dismissToast = useCallback(() => {
-    if (undoTimerRef.current) {
-      window.clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = null;
+  const dismissToast = useCallback((id?: string) => {
+    if (!id) {
+      toastTimersRef.current.forEach((tid) => window.clearTimeout(tid));
+      toastTimersRef.current.clear();
+      setToasts([]);
+      setLastUndo(null);
+      return;
     }
-    setToastMsg(null);
-    setLastUndo(null);
+    const tid = toastTimersRef.current.get(id);
+    if (tid !== undefined) {
+      window.clearTimeout(tid);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => {
+      const next = removeToastById(prev, id);
+      const latestUndo = [...next].reverse().find((t) => t.undo)?.undo ?? null;
+      setLastUndo(latestUndo);
+      return next;
+    });
   }, []);
 
-  const handlePerformUndo = useCallback(() => {
-    if (!lastUndo) return;
-    setJournals(lastUndo.journals);
-    setInvoices(lastUndo.invoices);
-    setCheques(lastUndo.cheques);
-    if (lastUndo.inventory) setInventory(lastUndo.inventory);
-    if (lastUndo.movements) setMovements(lastUndo.movements);
-    if (lastUndo.fifoLayers) setFifoLayers(lastUndo.fifoLayers);
-    const lbl = lastUndo.label;
-    setLastUndo(null);
-    playAudioCue('click', audioEnabled);
-    showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`);
-  }, [lastUndo, audioEnabled, showToast]);
+  const showToast = useCallback(
+    (msg: string, withUndo?: UndoPayload, explicitTone?: ToastTone) => {
+      toastSeqRef.current += 1;
+      const id = `toast-${Date.now()}-${toastSeqRef.current}`;
+      const durationMs = withUndo ? TOAST_UNDO_MS : TOAST_DEFAULT_MS;
+      const item: ToastQueueItem<UndoPayload> = {
+        id,
+        message: msg,
+        tone: explicitTone || inferToastTone(msg),
+        createdAt: Date.now(),
+        durationMs,
+        undo: withUndo ?? null,
+      };
+      setToasts((prev) => pushToastQueue(prev, item));
+      if (withUndo) {
+        setLastUndo(withUndo);
+      }
+      const tid = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => {
+          const next = removeToastById(prev, id);
+          if (withUndo) {
+            const remainingUndo = [...next].reverse().find((t) => t.undo)?.undo ?? null;
+            setLastUndo(remainingUndo);
+          }
+          return next;
+        });
+      }, durationMs);
+      toastTimersRef.current.set(id, tid);
+    },
+    []
+  );
+
+  const handlePerformUndo = useCallback(
+    (undoOverride?: UndoPayload | null, toastId?: string) => {
+      const target = undoOverride ?? lastUndo;
+      if (!target) return;
+      setJournals(target.journals);
+      setInvoices(target.invoices);
+      setCheques(target.cheques);
+      if (target.inventory) setInventory(target.inventory);
+      if (target.movements) setMovements(target.movements);
+      if (target.fifoLayers) setFifoLayers(target.fifoLayers);
+      const lbl = target.label;
+      if (toastId) {
+        dismissToast(toastId);
+      } else {
+        setLastUndo(null);
+      }
+      playAudioCue('click', audioEnabled);
+      showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`, undefined, 'success');
+    },
+    [lastUndo, audioEnabled, showToast, dismissToast]
+  );
 
   const appendAudit = (
     action: string,
@@ -1117,13 +1177,17 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
   // Idle auto-lock timer
   useEffect(() => {
     if (!userPrefs.idleLockMinutes || sessionLocked) return;
+    let lastBumpAt = Date.now();
     let timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
     const bump = () => {
+      const now = Date.now();
+      if (now - lastBumpAt < 2000) return;
+      lastBumpAt = now;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
     };
-    window.addEventListener('mousemove', bump);
-    window.addEventListener('keydown', bump);
+    window.addEventListener('mousemove', bump, { passive: true });
+    window.addEventListener('keydown', bump, { passive: true });
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('mousemove', bump);
@@ -1563,7 +1627,10 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     void clearIndexedDbVault();
     markRealStoreStarted();
     setWorkspaceMode('real');
-    saveStored('bh_cash_accounts_v1', res.cashAccounts);
+    saveStored(STORAGE_KEYS.cashAccounts, res.cashAccounts);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bh-cash-accounts-changed'));
+    }
 
     const nextCompany: CompanySettings = {
       ...company,
@@ -1775,6 +1842,226 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     return true;
   };
 
+  const updateInvoiceWithAccounting = (
+    originalId: string,
+    updatedDraft: InvoiceRecord,
+    initialSettlement?: InvoiceInitialSettlement
+  ): boolean => {
+    if (!assertCanMutate('issue_invoice')) {
+      return false;
+    }
+    const original = invoices.find((inv) => inv.id === originalId);
+    if (!original) {
+      showToast('فاکتور مورد نظر برای ویرایش پیدا نشد.');
+      return false;
+    }
+    if (original.status === 'ابطال‌شده') {
+      playAudioCue('warning', audioEnabled);
+      showToast(`فاکتور ${original.invoiceNumber} ابطال شده و قابل ویرایش نیست.`);
+      return false;
+    }
+
+    const wasDraftOrProforma =
+      original.status === 'پیش‌نویس' ||
+      Boolean(original.isReserved) ||
+      original.invoiceType === 'proforma';
+    const staysDraftOrProforma =
+      updatedDraft.status === 'پیش‌نویس' ||
+      Boolean(updatedDraft.isReserved) ||
+      updatedDraft.invoiceType === 'proforma';
+
+    if (
+      !staysDraftOrProforma &&
+      isDateInLockedPeriod(updatedDraft.date, company.lockedPeriodUntilShamsi)
+    ) {
+      showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است.`);
+      return false;
+    }
+    if (
+      !wasDraftOrProforma &&
+      isDateInLockedPeriod(original.date, company.lockedPeriodUntilShamsi)
+    ) {
+      showToast(`دوره مالی تا تاریخ ${company.lockedPeriodUntilShamsi} قفل است و امکان اصلاح فاکتور قطعی در این تاریخ وجود ندارد.`);
+      return false;
+    }
+
+    // 1. Draft / Proforma staying Draft / Proforma: update in-place without GL/FIFO impact
+    if (wasDraftOrProforma && staysDraftOrProforma) {
+      const merged: InvoiceRecord = {
+        ...updatedDraft,
+        id: original.id,
+        invoiceNumber: original.invoiceNumber,
+      };
+      const nextInvoices = invoices.map((inv) => (inv.id === original.id ? merged : inv));
+      setInvoices(nextInvoices);
+      appendAudit(
+        'ویرایش پیش‌نویس/پیش‌فاکتور',
+        'فاکتورها',
+        `فاکتور ${merged.invoiceNumber} (${merged.partyName}) ویرایش شد.`,
+        { entityRef: merged.invoiceNumber }
+      );
+      recordOfflineMutationAndBroadcast(
+        'invoices',
+        `ویرایش فاکتور ${merged.invoiceNumber}`,
+        merged.partyName,
+        STORAGE_KEYS.invoices,
+        nextInvoices
+      );
+      playAudioCue('success', audioEnabled);
+      showToast(`تغییرات ${merged.invoiceNumber} ذخیره شد.`);
+      return true;
+    }
+
+    const deviceShortCode = getActiveDeviceShortCode();
+    let curInventory = inventory;
+    let curFifoLayers = fifoLayers;
+    let curCheques = cheques;
+    let curMovements = movements;
+    let curJournals = journals;
+    let curInvoices = invoices;
+    let seqOffset = 0;
+
+    // 2. If original was already posted, atomically reverse its GL, FIFO, inventory, and cheques first
+    if (!wasDraftOrProforma) {
+      const revDocNum = generateNextDocNumber(curJournals, seqOffset, deviceShortCode);
+      try {
+        const voidRes = executeInvoiceVoidAtomically({
+          invoice: original,
+          journals: curJournals,
+          inventory: curInventory,
+          fifoLayers: curFifoLayers,
+          cheques: curCheques,
+          docNumber: revDocNum,
+          effectiveDate: original.date,
+          lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+          accountMapping: company.autoAccountMapping,
+        });
+        curInventory = voidRes.nextInventory;
+        curFifoLayers = voidRes.nextFifoLayers;
+        curCheques = voidRes.nextCheques;
+        if (voidRes.newMovements.length > 0) {
+          curMovements = [...voidRes.newMovements, ...curMovements];
+        }
+        if (voidRes.reversalJournal) {
+          curJournals = [voidRes.reversalJournal, ...curJournals];
+          seqOffset += 1;
+        }
+        curInvoices = curInvoices.map((inv) =>
+          inv.id === original.id ? voidRes.voidedInvoice : inv
+        );
+      } catch (err) {
+        playAudioCue('warning', audioEnabled);
+        showToast(err instanceof Error ? err.message : 'خطا در برگشت اتمی فاکتور قبلی.');
+        return false;
+      }
+    } else {
+      // Finalizing a draft/proforma: remove old draft slot and keep its invoice number if not proforma->sale
+      curInvoices = curInvoices.filter((inv) => inv.id !== original.id);
+    }
+
+    const editedRecord: InvoiceRecord = wasDraftOrProforma
+      ? {
+          ...updatedDraft,
+          id: original.id,
+          invoiceNumber:
+            original.invoiceType === 'proforma' && updatedDraft.invoiceType !== 'proforma'
+              ? updatedDraft.invoiceNumber
+              : original.invoiceNumber,
+        }
+      : {
+          ...updatedDraft,
+          id: `inv-ed-${Date.now()}`,
+          referenceInvoiceNumber: original.invoiceNumber,
+          notes: updatedDraft.notes
+            ? `${updatedDraft.notes} · اصلاح فاکتور ${original.invoiceNumber}`
+            : `اصلاح و جایگزینی فاکتور ${original.invoiceNumber}`,
+        };
+
+    const autoDocNum = generateNextDocNumber(curJournals, seqOffset, deviceShortCode);
+    const stlDocNum = generateNextDocNumber(curJournals, seqOffset + 1, deviceShortCode);
+    let fifoRes: ReturnType<typeof applyInvoiceInventoryAndFifo>;
+    let prepared: ReturnType<typeof prepareInvoiceIssueWithSettlement>;
+    try {
+      fifoRes = applyInvoiceInventoryAndFifo({
+        invoice: editedRecord,
+        inventory: curInventory,
+        fifoLayers: curFifoLayers,
+        costingMethod: company.inventoryCostingMethod ?? 'fifo',
+        allowNegativeInventory: Boolean(company.allowNegativeInventory),
+      });
+      prepared = prepareInvoiceIssueWithSettlement({
+        invoice: editedRecord,
+        initialSettlement,
+        autoJournalDocNumber: autoDocNum,
+        settlementJournalDocNumber: stlDocNum,
+        totalCogsIrr: fifoRes.totalCogsIrr,
+        accountMapping: company.autoAccountMapping,
+        lockedPeriodUntilShamsi: company.lockedPeriodUntilShamsi,
+      });
+    } catch (err) {
+      playAudioCue('warning', audioEnabled);
+      showToast(err instanceof Error ? err.message : 'خطا در بازصدور فاکتور ویرایش‌شده.');
+      return false;
+    }
+
+    const finalInv = prepared.finalInvoice;
+    const nextInvoices = [finalInv, ...curInvoices];
+    const nextMovements =
+      fifoRes.newMovements.length > 0 ? [...fifoRes.newMovements, ...curMovements] : curMovements;
+    const createdJournals: JournalEntry[] = [
+      ...(prepared.settlementJournal ? [prepared.settlementJournal] : []),
+      ...(prepared.autoJournal ? [prepared.autoJournal] : []),
+    ];
+    const nextJournals =
+      createdJournals.length > 0 ? [...createdJournals, ...curJournals] : curJournals;
+    const nextCheques = prepared.newCheque ? [prepared.newCheque, ...curCheques] : curCheques;
+
+    setInvoices(nextInvoices);
+    setInventory(fifoRes.nextInventory);
+    setFifoLayers(fifoRes.nextFifoLayers);
+    if (nextMovements !== movements) {
+      setMovements(nextMovements);
+    }
+    if (nextJournals !== journals) {
+      setJournals(nextJournals);
+    }
+    if (nextCheques !== cheques) {
+      setCheques(nextCheques);
+    }
+    if (!wasDraftOrProforma) {
+      setInvoiceSettings((prev) => ({
+        ...prev,
+        nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+      }));
+    }
+
+    appendAudit(
+      wasDraftOrProforma ? 'قطعی‌سازی پس از ویرایش فاکتور' : 'اصلاح و بازصدور اتمی فاکتور',
+      'فاکتورها',
+      `فاکتور ${finalInv.invoiceNumber} (${finalInv.partyName}) ویرایش و ثبت شد.`,
+      { entityRef: finalInv.invoiceNumber }
+    );
+    recordOfflineMutationAndBroadcast(
+      'invoices',
+      `ویرایش فاکتور ${finalInv.invoiceNumber}`,
+      `${finalInv.partyName} — ${finalInv.amount.toLocaleString('en-US')} ریال`,
+      STORAGE_KEYS.invoices,
+      nextInvoices
+    );
+    broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory);
+    broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers);
+    if (nextMovements !== movements) broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements);
+    if (nextJournals !== journals) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+    if (nextCheques !== cheques) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+    playAudioCue('success', audioEnabled);
+    showToast(
+      wasDraftOrProforma
+        ? `فاکتور ${finalInv.invoiceNumber} ویرایش و صادر شد.`
+        : `فاکتور ${original.invoiceNumber} ابطال اتمی و نسخه اصلاح‌شده ${finalInv.invoiceNumber} صادر شد.`
+    );
+    return true;
+  };
+
   const bulkImportInvoicesWithAccounting = (importedInvoices: InvoiceRecord[]) => {
     if (!assertCanMutate('issue_invoice')) {
       return;
@@ -1943,7 +2230,8 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
           ...(snap.enterprisePlus as Partial<EnterprisePlusState>),
         }));
       }
-      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO و امکانات سازمانی از فایل پشتیبان بازیابی شد.');
+      restoreErpExtensionModules(snap);
+      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO، ماژول‌های CRM/خرید/پشتیبانی/No-Code و امکانات سازمانی بازیابی شد.');
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     } catch {
@@ -2049,6 +2337,9 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     setThemeMode('light');
     setSettingsModalOpen(false);
     setSessionLocked(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bh-cash-accounts-changed'));
+    }
     playAudioCue('success', audioEnabled);
     showToast('تمام داده‌های برنامه و رمزهای دستگاه‌ها پاکسازی و به حالت آغازین بازنشانی شد.');
     options?.onRequestAppLock?.();
@@ -2148,6 +2439,9 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
       company: nextCompanySettings,
     });
     setCompanies(meta.companies);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bh-cash-accounts-changed'));
+    }
     setActiveTab('overview');
     playAudioCue('success', audioEnabled);
     showToast(
@@ -2380,6 +2674,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     invoices,
     isOnline,
     issueInvoiceWithAccounting,
+    updateInvoiceWithAccounting,
     bulkImportInvoicesWithAccounting,
     journalPrefill,
     journals,
@@ -2500,6 +2795,7 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     themeMode,
     timeMachineOpen,
     toastMsg,
+    toasts,
     dismissToast,
     toggleFullWidthMode,
     toggleNavLayoutMode,
@@ -2514,3 +2810,6 @@ export function useAccountingApp(options?: UseAccountingAppOptions) {
     workspaceSetupRequired: workspaceMode === 'uninitialized',
   };
 }
+
+export type AccountingAppState = ReturnType<typeof useAccountingApp>;
+

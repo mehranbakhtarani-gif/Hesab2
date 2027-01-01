@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import {
   buildCustomerPortalSnapshot,
@@ -50,6 +50,14 @@ export const CustomerSupplierPortalPanel: React.FC<CustomerSupplierPortalPanelPr
 
   const [tickets, setTickets] = useState<SupportTicketRecord[]>(() => loadSupportTickets());
   const [procurement, setProcurement] = useState<ProcurementStoreState>(() => loadProcurementState());
+  useEffect(() => {
+    const onChanged = () => {
+      setTickets(loadSupportTickets());
+      setProcurement(loadProcurementState());
+    };
+    window.addEventListener('bh-erp-modules-changed', onChanged);
+    return () => window.removeEventListener('bh-erp-modules-changed', onChanged);
+  }, []);
 
   // Customer self-service ticket form
   const [tktSubject, setTktSubject] = useState('');

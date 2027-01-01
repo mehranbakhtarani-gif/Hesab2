@@ -29,6 +29,8 @@ import {
   WarehouseSlipRecord,
 } from '../../core/domain/types';
 import { AmountInput, handleFormEnterKeyDown, KbdHint } from '../components/UiPrimitives';
+import { HoldToConfirmButton } from '../components/MotionPrimitives';
+import { ModalPortal } from '../components/ModalPortal';
 
 interface OperationsWorkspacesProps {
   mode: 'finance-ops' | 'warehouse-crm' | 'studio';
@@ -39,24 +41,36 @@ interface OperationsWorkspacesProps {
   onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
   pettyCash: PettyCashFund[];
   onAddPettyCash: (fund: PettyCashFund) => void;
+  onUpdatePettyCash?: (fund: PettyCashFund) => void;
+  onDeletePettyCash?: (id: string) => void;
   onReplenishOrSpendPettyCash: (id: string, deltaIrr: number, reason: string) => void;
   recurringVouchers: RecurringVoucherRule[];
   onAddRecurringVoucher: (rule: RecurringVoucherRule) => void;
+  onUpdateRecurringVoucher?: (rule: RecurringVoucherRule) => void;
+  onDeleteRecurringVoucher?: (id: string) => void;
   onToggleRecurringActive: (id: string) => void;
   onExecuteRecurringVoucher: (rule: RecurringVoucherRule) => void;
   bankLoans: BankLoanRecord[];
   onAddBankLoan: (loan: BankLoanRecord) => void;
+  onUpdateBankLoan?: (loan: BankLoanRecord) => void;
+  onDeleteBankLoan?: (id: string) => void;
   onPayLoanInstallment: (id: string) => void;
   onCloseFiscalYear: (nextFiscalYear: string) => void;
   dyeLots: DyeLotRecord[];
   onAddDyeLot: (lot: DyeLotRecord) => void;
+  onUpdateDyeLot?: (lot: DyeLotRecord) => void;
+  onDeleteDyeLot?: (id: string) => void;
   onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => void;
   onPostDyeLotRework?: (id: string, reworkCostIrr: number) => void;
   warehouseSlips: WarehouseSlipRecord[];
   onAddWarehouseSlip: (slip: WarehouseSlipRecord) => void;
+  onUpdateWarehouseSlip?: (slip: WarehouseSlipRecord) => void;
+  onDeleteWarehouseSlip?: (id: string) => void;
   onToggleSlipStatus: (id: string) => void;
   bomFormulas: BomFormulaRecord[];
   onAddBomFormula: (bom: BomFormulaRecord) => void;
+  onUpdateBomFormula?: (bom: BomFormulaRecord) => void;
+  onDeleteBomFormula?: (id: string) => void;
   inventory?: InventoryItem[];
   onExecuteBomProduction?: (payload: {
     formula: BomFormulaRecord;
@@ -65,6 +79,8 @@ interface OperationsWorkspacesProps {
   }) => void;
   installments: InstallmentPlanRecord[];
   onAddInstallmentPlan: (plan: InstallmentPlanRecord) => void;
+  onUpdateInstallmentPlan?: (plan: InstallmentPlanRecord) => void;
+  onDeleteInstallmentPlan?: (id: string) => void;
   onCollectInstallment: (id: string) => void;
   onPrintSampleInvoice: () => void;
   onNotify: (msg: string) => void;
@@ -87,28 +103,42 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   onUpdateInvoiceSettings,
   pettyCash,
   onAddPettyCash,
+  onUpdatePettyCash,
+  onDeletePettyCash,
   onReplenishOrSpendPettyCash,
   recurringVouchers,
   onAddRecurringVoucher,
+  onUpdateRecurringVoucher,
+  onDeleteRecurringVoucher,
   onToggleRecurringActive,
   onExecuteRecurringVoucher,
   bankLoans,
   onAddBankLoan,
+  onUpdateBankLoan,
+  onDeleteBankLoan,
   onPayLoanInstallment,
   onCloseFiscalYear,
   dyeLots,
   onAddDyeLot,
+  onUpdateDyeLot,
+  onDeleteDyeLot,
   onCycleDyeLotStatus,
   onPostDyeLotRework,
   warehouseSlips,
   onAddWarehouseSlip,
+  onUpdateWarehouseSlip,
+  onDeleteWarehouseSlip,
   onToggleSlipStatus,
   bomFormulas,
   onAddBomFormula,
+  onUpdateBomFormula,
+  onDeleteBomFormula,
   inventory = [],
   onExecuteBomProduction,
   installments,
   onAddInstallmentPlan,
+  onUpdateInstallmentPlan,
+  onDeleteInstallmentPlan,
   onCollectInstallment,
   onPrintSampleInvoice,
   onNotify,
@@ -118,6 +148,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [newPcTitle, setNewPcTitle] = useState('');
   const [newPcCustodian, setNewPcCustodian] = useState('');
   const [newPcCeiling, setNewPcCeiling] = useState('50000000');
+  const [editingPcId, setEditingPcId] = useState<string | null>(null);
   const [pcActionId, setPcActionId] = useState(pettyCash[0]?.id ?? '');
   const [pcActionAmt, setPcActionAmt] = useState('5000000');
   const [pcActionNote, setPcActionNote] = useState('هزینه پیک و ایاب‌وذهاب');
@@ -125,12 +156,14 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [recTitle, setRecTitle] = useState('');
   const [recDay, setRecDay] = useState('1');
   const [recAmt, setRecAmt] = useState('25000000');
+  const [editingRecId, setEditingRecId] = useState<string | null>(null);
 
   const [loanBank, setLoanBank] = useState('');
   const [loanContract, setLoanContract] = useState('');
   const [loanPrincipal, setLoanPrincipal] = useState('500000000');
   const [loanRate, setLoanRate] = useState('21');
   const [loanCount, setLoanCount] = useState('24');
+  const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
   const activeFiscalYearCode = normalizeFiscalYearCode(company.fiscalYear);
   const [nextFiscalYear, setNextFiscalYear] = useState(() => getNextFiscalYearCode(company.fiscalYear));
   useEffect(() => {
@@ -146,6 +179,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [lotHex, setLotHex] = useState('#0F766E');
   const [lotProduct, setLotProduct] = useState('نخ پلی‌استر DTY 150/48');
   const [lotWeight, setLotWeight] = useState('450');
+  const [editingLotId, setEditingLotId] = useState<string | null>(null);
   const [dyeReworkCostMap, setDyeReworkCostMap] = useState<Record<string, string>>({});
 
   const [slipParty, setSlipParty] = useState('');
@@ -153,17 +187,22 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [slipWeight, setSlipWeight] = useState('250');
   const [slipDriver, setSlipDriver] = useState('');
   const [slipSku, setSlipSku] = useState('');
+  const [editingSlipId, setEditingSlipId] = useState<string | null>(null);
 
   const [bomName, setBomName] = useState('');
+  const [bomOutSku, setBomOutSku] = useState('');
   const [bomBatchKg, setBomBatchKg] = useState('100');
   const [bomWastePct, setBomWastePct] = useState('3');
-  const [bomCompName, setBomCompName] = useState('نخ خام پلی‌استر');
-  const [bomCompQty, setBomCompQty] = useState('97');
+  const [bomComponents, setBomComponents] = useState<
+    Array<{ sku: string; name: string; qtyPerBatch: string }>
+  >([{ sku: 'RAW-01', name: 'نخ خام پلی‌استر', qtyPerBatch: '97' }]);
+  const [editingBomId, setEditingBomId] = useState<string | null>(null);
 
   const [instCustomer, setInstCustomer] = useState('');
   const [instTotal, setInstTotal] = useState('360000000');
   const [instDown, setInstDown] = useState('120000000');
   const [instMonths, setInstMonths] = useState('6');
+  const [editingInstId, setEditingInstId] = useState<string | null>(null);
   const [printSlip, setPrintSlip] = useState<WarehouseSlipRecord | null>(null);
   const [printInstallment, setPrintInstallment] = useState<InstallmentPlanRecord | null>(null);
 
@@ -229,9 +268,33 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       <div className="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container-low overflow-hidden">
                         <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${pct}%` }} />
                       </div>
-                      <div className="flex flex-wrap justify-between gap-1 text-[11px] tabular-nums sensitive-money">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] tabular-nums sensitive-money">
                         <span>مانده: <strong>{formatMoney(pc.balanceIrr, currencyUnit)}</strong></span>
                         <span>سقف: {formatMoney(pc.ceilingIrr, currencyUnit)}</span>
+                        <div className="inline-flex items-center gap-1">
+                          {onUpdatePettyCash && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPcId(pc.id);
+                                setNewPcTitle(pc.title);
+                                setNewPcCustodian(pc.custodianName);
+                                setNewPcCeiling(String(pc.ceilingIrr));
+                              }}
+                              className="px-2 py-0.5 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              ویرایش
+                            </button>
+                          )}
+                          {onDeletePettyCash && (
+                            <HoldToConfirmButton
+                              label="حذف"
+                              holdLabel="حذف..."
+                              onConfirm={() => onDeletePettyCash(pc.id)}
+                              className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                            />
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -303,21 +366,53 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 e.preventDefault();
                 if (!newPcTitle.trim() || !newPcCustodian.trim()) return;
                 const ceil = Math.max(1_000_000, Number(newPcCeiling) || 50_000_000);
-                onAddPettyCash({
-                  id: `pc-${Date.now()}`,
-                  title: newPcTitle.trim(),
-                  custodianName: newPcCustodian.trim(),
-                  accountCode: `1010${pettyCash.length + 2}`,
-                  ceilingIrr: ceil,
-                  balanceIrr: ceil,
-                  lastReplenished: getTodayShamsi(),
-                });
+                if (editingPcId && onUpdatePettyCash) {
+                  const existing = pettyCash.find((p) => p.id === editingPcId);
+                  if (existing) {
+                    onUpdatePettyCash({
+                      ...existing,
+                      title: newPcTitle.trim(),
+                      custodianName: newPcCustodian.trim(),
+                      ceilingIrr: ceil,
+                      balanceIrr: Math.min(ceil, existing.balanceIrr),
+                    });
+                  }
+                  setEditingPcId(null);
+                } else {
+                  onAddPettyCash({
+                    id: `pc-${Date.now()}`,
+                    title: newPcTitle.trim(),
+                    custodianName: newPcCustodian.trim(),
+                    accountCode: `1010${pettyCash.length + 2}`,
+                    ceilingIrr: ceil,
+                    balanceIrr: ceil,
+                    lastReplenished: getTodayShamsi(),
+                  });
+                }
                 setNewPcTitle('');
                 setNewPcCustodian('');
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ تعریف تنخواه‌گردان جدید</div>
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingPcId ? 'ویرایش صندوق تنخواه' : '+ تعریف تنخواه‌گردان جدید'}
+                </div>
+                {editingPcId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPcId(null);
+                      setNewPcTitle('');
+                      setNewPcCustodian('');
+                      setNewPcCeiling('50000000');
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={newPcTitle}
@@ -341,7 +436,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                ایجاد صندوق تنخواه
+                {editingPcId ? 'ذخیره تغییرات تنخواه' : 'ایجاد صندوق تنخواه'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -381,6 +476,28 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     >
                       اجرای فوری و ثبت سند
                     </button>
+                    {onUpdateRecurringVoucher && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRecId(rv.id);
+                          setRecTitle(rv.title);
+                          setRecDay(String(rv.dayOfMonth));
+                          setRecAmt(String(rv.amountIrr));
+                        }}
+                        className="px-2 py-1 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        ویرایش
+                      </button>
+                    )}
+                    {onDeleteRecurringVoucher && (
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => onDeleteRecurringVoucher(rv.id)}
+                        className="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                      />
+                    )}
                   </div>
                 </div>
               ))}
@@ -391,21 +508,52 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!recTitle.trim()) return;
-                onAddRecurringVoucher({
-                  id: `rec-${Date.now()}`,
-                  title: recTitle.trim(),
-                  dayOfMonth: Math.min(30, Math.max(1, Number(recDay) || 1)),
-                  accountCode: '70201',
-                  accountName: 'هزینه‌های عمومی و اداری',
-                  amountIrr: Math.max(100_000, Number(recAmt) || 10_000_000),
-                  costCenter: 'ستاد مرکزی',
-                  active: true,
-                });
+                if (editingRecId && onUpdateRecurringVoucher) {
+                  const existing = recurringVouchers.find((r) => r.id === editingRecId);
+                  if (existing) {
+                    onUpdateRecurringVoucher({
+                      ...existing,
+                      title: recTitle.trim(),
+                      dayOfMonth: Math.min(30, Math.max(1, Number(recDay) || 1)),
+                      amountIrr: Math.max(100_000, Number(recAmt) || 10_000_000),
+                    });
+                  }
+                  setEditingRecId(null);
+                } else {
+                  onAddRecurringVoucher({
+                    id: `rec-${Date.now()}`,
+                    title: recTitle.trim(),
+                    dayOfMonth: Math.min(30, Math.max(1, Number(recDay) || 1)),
+                    accountCode: '70201',
+                    accountName: 'هزینه‌های عمومی و اداری',
+                    amountIrr: Math.max(100_000, Number(recAmt) || 10_000_000),
+                    costCenter: 'ستاد مرکزی',
+                    active: true,
+                  });
+                }
                 setRecTitle('');
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ تعریف سند دوره‌ای جدید</div>
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingRecId ? 'ویرایش سند دوره‌ای' : '+ تعریف سند دوره‌ای جدید'}
+                </div>
+                {editingRecId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRecId(null);
+                      setRecTitle('');
+                      setRecDay('1');
+                      setRecAmt('25000000');
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={recTitle}
@@ -431,7 +579,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                ذخیره زمان‌بند سند
+                {editingRecId ? 'ذخیره تغییرات سند' : 'ذخیره زمان‌بند سند'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -453,14 +601,40 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                           اصل وام: {formatMoney(ln.principalIrr, currencyUnit)} · سود {toPersianDigits(ln.interestRatePct)}٪ · سررسید بعدی: {ln.nextDueDate}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={ln.paidInstallments >= ln.totalInstallments}
-                        onClick={() => onPayLoanInstallment(ln.id)}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
-                      >
-                        پرداخت قسط ({formatMoney(ln.monthlyInstallmentIrr, currencyUnit)})
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={ln.paidInstallments >= ln.totalInstallments}
+                          onClick={() => onPayLoanInstallment(ln.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
+                        >
+                          پرداخت قسط ({formatMoney(ln.monthlyInstallmentIrr, currencyUnit)})
+                        </button>
+                        {onUpdateBankLoan && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingLoanId(ln.id);
+                              setLoanBank(ln.bankName);
+                              setLoanContract(ln.contractNumber);
+                              setLoanPrincipal(String(ln.principalIrr));
+                              setLoanRate(String(ln.interestRatePct));
+                              setLoanCount(String(ln.totalInstallments));
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                          >
+                            ویرایش
+                          </button>
+                        )}
+                        {onDeleteBankLoan && (
+                          <HoldToConfirmButton
+                            label="حذف"
+                            holdLabel="حذف..."
+                            onConfirm={() => onDeleteBankLoan(ln.id)}
+                            className="px-2 py-1.5 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                          />
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 text-[11px]">
                       <div className="flex-1 h-2 rounded-full bg-light-surface-container overflow-hidden">
@@ -485,23 +659,56 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 const count = Math.max(1, Number(loanCount) || 24);
                 const rate = Math.max(0, Number(loanRate) || 18);
                 const installment = Math.round((principal * (1 + rate / 100)) / count);
-                onAddBankLoan({
-                  id: `loan-${Date.now()}`,
-                  bankName: loanBank.trim(),
-                  contractNumber: loanContract.trim() || `LN-${String(Date.now()).slice(-4)}`,
-                  principalIrr: principal,
-                  interestRatePct: rate,
-                  totalInstallments: count,
-                  paidInstallments: 0,
-                  monthlyInstallmentIrr: installment,
-                  nextDueDate: getTodayShamsi(),
-                });
+                if (editingLoanId && onUpdateBankLoan) {
+                  const existing = bankLoans.find((l) => l.id === editingLoanId);
+                  if (existing) {
+                    onUpdateBankLoan({
+                      ...existing,
+                      bankName: loanBank.trim(),
+                      contractNumber: loanContract.trim() || existing.contractNumber,
+                      principalIrr: principal,
+                      interestRatePct: rate,
+                      totalInstallments: count,
+                      monthlyInstallmentIrr: installment,
+                    });
+                  }
+                  setEditingLoanId(null);
+                } else {
+                  onAddBankLoan({
+                    id: `loan-${Date.now()}`,
+                    bankName: loanBank.trim(),
+                    contractNumber: loanContract.trim() || `LN-${String(Date.now()).slice(-4)}`,
+                    principalIrr: principal,
+                    interestRatePct: rate,
+                    totalInstallments: count,
+                    paidInstallments: 0,
+                    monthlyInstallmentIrr: installment,
+                    nextDueDate: getTodayShamsi(),
+                  });
+                }
                 setLoanBank('');
                 setLoanContract('');
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ ثبت تسهیلات بانکی جدید</div>
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingLoanId ? 'ویرایش تسهیلات بانکی' : '+ ثبت تسهیلات بانکی جدید'}
+                </div>
+                {editingLoanId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLoanId(null);
+                      setLoanBank('');
+                      setLoanContract('');
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
               <input type="text" value={loanBank} onChange={(e) => setLoanBank(e.target.value)} placeholder="نام بانک و شعبه..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={loanContract} onChange={(e) => setLoanContract(e.target.value)} placeholder="شماره قرارداد..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <AmountInput
@@ -517,7 +724,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 <input type="number" value={loanCount} onChange={(e) => setLoanCount(e.target.value)} placeholder="تعداد اقساط" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                ثبت قرارداد وام
+                {editingLoanId ? 'ذخیره تغییرات وام' : 'ثبت قرارداد وام'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -726,6 +933,30 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                         </div>
                       )
                     )}
+                    {onUpdateDyeLot && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLotId(dl.id);
+                          setLotCode(dl.lotCode);
+                          setLotShade(dl.shadeName);
+                          setLotHex(dl.shadeHex);
+                          setLotProduct(dl.productName);
+                          setLotWeight(String(dl.weightKg));
+                        }}
+                        className="px-2 py-1 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        ویرایش
+                      </button>
+                    )}
+                    {onDeleteDyeLot && (
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => onDeleteDyeLot(dl.id)}
+                        className="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                      />
+                    )}
                   </div>
                 </div>
               ))}
@@ -737,23 +968,56 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 e.preventDefault();
                 if (!lotCode.trim() || !lotShade.trim()) return;
                 const w = Math.max(10, Number(lotWeight) || 200);
-                onAddDyeLot({
-                  id: `lot-${Date.now()}`,
-                  lotCode: lotCode.trim(),
-                  shadeName: lotShade.trim(),
-                  shadeHex: lotHex,
-                  productName: lotProduct,
-                  dyeHouse: 'رنگرزی مرکزی',
-                  weightKg: w,
-                  cartonCount: Math.max(1, Math.round(w / 25)),
-                  qualityStatus: 'در انتظار تست شید',
-                });
+                if (editingLotId && onUpdateDyeLot) {
+                  const existing = dyeLots.find((d) => d.id === editingLotId);
+                  if (existing) {
+                    onUpdateDyeLot({
+                      ...existing,
+                      lotCode: lotCode.trim(),
+                      shadeName: lotShade.trim(),
+                      shadeHex: lotHex,
+                      productName: lotProduct,
+                      weightKg: w,
+                      cartonCount: Math.max(1, Math.round(w / 25)),
+                    });
+                  }
+                  setEditingLotId(null);
+                } else {
+                  onAddDyeLot({
+                    id: `lot-${Date.now()}`,
+                    lotCode: lotCode.trim(),
+                    shadeName: lotShade.trim(),
+                    shadeHex: lotHex,
+                    productName: lotProduct,
+                    dyeHouse: 'رنگرزی مرکزی',
+                    weightKg: w,
+                    cartonCount: Math.max(1, Math.round(w / 25)),
+                    qualityStatus: 'در انتظار تست شید',
+                  });
+                }
                 setLotCode('');
                 setLotShade('');
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ ثبت لات رنگرزی جدید</div>
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingLotId ? 'ویرایش لات رنگرزی' : '+ ثبت لات رنگرزی جدید'}
+                </div>
+                {editingLotId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLotId(null);
+                      setLotCode('');
+                      setLotShade('');
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
               <input type="text" value={lotCode} onChange={(e) => setLotCode(e.target.value)} placeholder="کد لات (مثلاً DL-404-925)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <div className="flex gap-2">
                 <input type="text" value={lotShade} onChange={(e) => setLotShade(e.target.value)} placeholder="نام شید رنگی..." className="flex-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
@@ -762,7 +1026,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <input type="text" value={lotProduct} onChange={(e) => setLotProduct(e.target.value)} placeholder="نام نخ / کالا" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="number" value={lotWeight} onChange={(e) => setLotWeight(e.target.value)} placeholder="وزن کل (کیلوگرم)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                ثبت لات و ارسال به QC
+                {editingLotId ? 'ذخیره تغییرات لات' : 'ثبت لات و ارسال به QC'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -807,6 +1071,30 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     >
                       {sl.status}
                     </button>
+                    {onUpdateWarehouseSlip && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSlipId(sl.id);
+                          setSlipType(sl.slipType);
+                          setSlipParty(sl.partyName);
+                          setSlipWeight(String(sl.totalWeightKg));
+                          setSlipDriver(sl.driverName);
+                          setSlipSku(sl.linkedSku ?? '');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        ویرایش
+                      </button>
+                    )}
+                    {onDeleteWarehouseSlip && (
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => onDeleteWarehouseSlip(sl.id)}
+                        className="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                      />
+                    )}
                   </div>
                 </div>
               ))}
@@ -819,33 +1107,65 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 if (!slipParty.trim()) return;
                 const matchedItem = inventory?.find((it) => it.sku === slipSku);
                 const weightVal = Math.max(1, Number(slipWeight) || 100);
-                onAddWarehouseSlip({
-                  id: `slp-${Date.now()}`,
-                  slipNumber: `SLP-${activeFiscalYearCode}-${301 + warehouseSlips.length}`,
-                  date: getTodayShamsi(),
-                  slipType,
-                  partyName: slipParty.trim(),
-                  warehouse: matchedItem?.warehouse ?? 'انبار مرکزی FIFO',
-                  totalWeightKg: weightVal,
-                  driverName: slipDriver.trim() || 'پیک حمل بار شرکت',
-                  status: 'صادر شده',
-                  linkedSku: matchedItem?.sku,
-                  linkedQty: matchedItem ? weightVal : undefined,
-                  unitCostIrr: matchedItem?.fifoUnitCost,
-                });
+                if (editingSlipId && onUpdateWarehouseSlip) {
+                  const existing = warehouseSlips.find((s) => s.id === editingSlipId);
+                  if (existing) {
+                    onUpdateWarehouseSlip({
+                      ...existing,
+                      slipType,
+                      partyName: slipParty.trim(),
+                      totalWeightKg: weightVal,
+                      driverName: slipDriver.trim() || existing.driverName,
+                    });
+                  }
+                  setEditingSlipId(null);
+                } else {
+                  onAddWarehouseSlip({
+                    id: `slp-${Date.now()}`,
+                    slipNumber: `SLP-${activeFiscalYearCode}-${301 + warehouseSlips.length}`,
+                    date: getTodayShamsi(),
+                    slipType,
+                    partyName: slipParty.trim(),
+                    warehouse: matchedItem?.warehouse ?? 'انبار مرکزی FIFO',
+                    totalWeightKg: weightVal,
+                    driverName: slipDriver.trim() || 'پیک حمل بار شرکت',
+                    status: 'صادر شده',
+                    linkedSku: matchedItem?.sku,
+                    linkedQty: matchedItem ? weightVal : undefined,
+                    unitCostIrr: matchedItem?.fifoUnitCost,
+                  });
+                }
                 setSlipParty('');
                 setSlipDriver('');
                 setSlipSku('');
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ صدور حواله / برگه امانی</div>
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingSlipId ? 'ویرایش حواله انبار' : '+ صدور حواله / برگه امانی'}
+                </div>
+                {editingSlipId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSlipId(null);
+                      setSlipParty('');
+                      setSlipDriver('');
+                      setSlipSku('');
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
               <select value={slipType} onChange={(e) => setSlipType(e.target.value as WarehouseSlipRecord['slipType'])} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
                 <option value="حواله خروج">حواله خروج</option>
                 <option value="برگه تحویل امانی">برگه تحویل امانی</option>
                 <option value="برگه مرجوعی">برگه مرجوعی</option>
               </select>
-              {inventory && inventory.length > 0 && (
+              {!editingSlipId && inventory && inventory.length > 0 && (
                 <select
                   value={slipSku}
                   onChange={(e) => setSlipSku(e.target.value)}
@@ -863,7 +1183,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <input type="number" value={slipWeight} onChange={(e) => setSlipWeight(e.target.value)} placeholder="وزن کل (کیلوگرم)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={slipDriver} onChange={(e) => setSlipDriver(e.target.value)} placeholder="نام راننده و پلاک..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                {slipSku ? 'صدور حواله و به‌روزرسانی FIFO' : 'صدور حواله انبار'}
+                {editingSlipId ? 'ذخیره تغییرات حواله' : slipSku ? 'صدور حواله و به‌روزرسانی FIFO' : 'صدور حواله انبار'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -886,12 +1206,46 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 }, 0);
                 return (
                   <div key={bm.id} className="p-3.5 rounded-xl bg-light-surface-container-low/36 dark:bg-dark-surface-container/36 border border-light-outline-variant dark:border-dark-outline-variant space-y-2">
-                    <div className="flex flex-wrap justify-between gap-2 font-bold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
                       <span>
                         <span className="font-mono me-1.5">{bm.outputSku}</span>
                         {bm.outputName}
                       </span>
-                      <span className="text-rose-600 dark:text-rose-400">نرخ ضایعات: {toPersianDigits(bm.wastePct)}٪</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-rose-600 dark:text-rose-400">نرخ ضایعات: {toPersianDigits(bm.wastePct)}٪</span>
+                        {onUpdateBomFormula && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBomId(bm.id);
+                              setBomOutSku(bm.outputSku);
+                              setBomName(bm.outputName);
+                              setBomBatchKg(String(bm.batchSizeKg));
+                              setBomWastePct(String(bm.wastePct));
+                              setBomComponents(
+                                bm.components.length > 0
+                                  ? bm.components.map((c) => ({
+                                      sku: c.sku,
+                                      name: c.name,
+                                      qtyPerBatch: String(c.qtyPerBatch),
+                                    }))
+                                  : [{ sku: 'RAW-01', name: 'نخ خام پلی‌استر', qtyPerBatch: '95' }]
+                              );
+                            }}
+                            className="px-2 py-0.5 rounded bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                          >
+                            ویرایش
+                          </button>
+                        )}
+                        {onDeleteBomFormula && (
+                          <HoldToConfirmButton
+                            label="حذف"
+                            holdLabel="حذف..."
+                            onConfirm={() => onDeleteBomFormula(bm.id)}
+                            className="px-2 py-0.5 rounded bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                          />
+                        )}
+                      </div>
                     </div>
                     <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       بچ استاندارد: {toPersianDigits(bm.batchSizeKg)} کیلوگرم | خروجی خالص برای {toPersianDigits(batchesVal)} بچ: <strong>{toPersianDigits(netYieldKg)} کیلوگرم</strong> | برآورد مصرف مواد FIFO: <strong className="sensitive-money">{formatMoney(estRawCost, currencyUnit)}</strong>
@@ -933,6 +1287,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                         </label>
                         <input
                           type="text"
+                          list="ops-bom-warehouses"
                           value={bomRunWarehouse}
                           onChange={(e) => setBomRunWarehouse(e.target.value)}
                           placeholder="انبار محصول نهایی"
@@ -957,6 +1312,11 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   </div>
                 );
               })}
+              <datalist id="ops-bom-warehouses">
+                {Array.from(new Set(['انبار مرکزی تهران', 'انبار مرکزی FIFO', ...inventory.map((it) => it.warehouse).filter(Boolean)])).map((wh) => (
+                  <option key={wh} value={wh} />
+                ))}
+              </datalist>
             </div>
             <form
               data-enter-nav
@@ -964,28 +1324,194 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!bomName.trim()) return;
-                onAddBomFormula({
-                  id: `bom-${Date.now()}`,
-                  outputSku: `PRD-${100 + bomFormulas.length}`,
-                  outputName: bomName.trim(),
-                  batchSizeKg: Math.max(1, Number(bomBatchKg) || 100),
-                  wastePct: Math.max(0, Number(bomWastePct) || 0),
-                  components: [{ sku: 'RAW-01', name: bomCompName, qtyPerBatch: Number(bomCompQty) || 95 }],
-                });
+                const cleanComponents = bomComponents
+                  .map((c) => ({
+                    sku: c.sku.trim() || 'RAW-01',
+                    name: c.name.trim() || c.sku.trim() || 'ماده اولیه',
+                    qtyPerBatch: Math.max(0.01, Number(c.qtyPerBatch) || 1),
+                  }))
+                  .filter((c) => c.sku && c.name);
+                if (cleanComponents.length === 0) return;
+                const resolvedOutSku = bomOutSku.trim() || `PRD-${100 + bomFormulas.length}`;
+                if (editingBomId && onUpdateBomFormula) {
+                  const existing = bomFormulas.find((b) => b.id === editingBomId);
+                  if (existing) {
+                    onUpdateBomFormula({
+                      ...existing,
+                      outputSku: bomOutSku.trim() || existing.outputSku,
+                      outputName: bomName.trim(),
+                      batchSizeKg: Math.max(1, Number(bomBatchKg) || 100),
+                      wastePct: Math.max(0, Number(bomWastePct) || 0),
+                      components: cleanComponents,
+                    });
+                  }
+                  setEditingBomId(null);
+                } else {
+                  onAddBomFormula({
+                    id: `bom-${Date.now()}`,
+                    outputSku: resolvedOutSku,
+                    outputName: bomName.trim(),
+                    batchSizeKg: Math.max(1, Number(bomBatchKg) || 100),
+                    wastePct: Math.max(0, Number(bomWastePct) || 0),
+                    components: cleanComponents,
+                  });
+                }
                 setBomName('');
+                setBomOutSku('');
+                setBomComponents([{ sku: 'RAW-01', name: 'نخ خام پلی‌استر', qtyPerBatch: '97' }]);
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ تعریف فرمول تولید جدید</div>
-              <input type="text" value={bomName} onChange={(e) => setBomName(e.target.value)} placeholder="نام محصول خروجی..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingBomId ? 'ویرایش فرمول تولید' : '+ تعریف فرمول تولید جدید'}
+                </div>
+                {editingBomId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingBomId(null);
+                      setBomName('');
+                      setBomOutSku('');
+                      setBomComponents([{ sku: 'RAW-01', name: 'نخ خام پلی‌استر', qtyPerBatch: '97' }]);
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
+              {inventory.length > 0 && (
+                <select
+                  aria-label="انتخاب محصول خروجی از کالاهای انبار"
+                  value={inventory.some((i) => i.sku === bomOutSku) ? bomOutSku : ''}
+                  onChange={(e) => {
+                    const matched = inventory.find((i) => i.sku === e.target.value);
+                    if (matched) {
+                      setBomOutSku(matched.sku);
+                      setBomName(matched.name);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  <option value="">انتخاب محصول خروجی از انبار (اختیاری)...</option>
+                  {inventory.map((it) => (
+                    <option key={it.id} value={it.sku}>
+                      {it.sku} — {it.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input type="text" dir="ltr" value={bomOutSku} onChange={(e) => setBomOutSku(e.target.value)} placeholder="کد محصول (PRD-...)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <input type="text" value={bomName} onChange={(e) => setBomName(e.target.value)} placeholder="نام محصول خروجی..." className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input type="number" value={bomBatchKg} onChange={(e) => setBomBatchKg(e.target.value)} placeholder="وزن بچ (kg)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
                 <input type="number" step="0.1" value={bomWastePct} onChange={(e) => setBomWastePct(e.target.value)} placeholder="درصد ضایعات" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
-              <input type="text" value={bomCompName} onChange={(e) => setBomCompName(e.target.value)} placeholder="ماده اولیه اصلی..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-              <input type="number" value={bomCompQty} onChange={(e) => setBomCompQty(e.target.value)} placeholder="مقدار مصرف ماده اولیه" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <div className="space-y-2 pt-1 border-t border-light-outline-variant/60">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11.5px] font-bold">مواد اولیه تشکیل‌دهنده ({toPersianDigits(bomComponents.length)})</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBomComponents((prev) => [...prev, { sku: '', name: '', qtyPerBatch: '10' }])
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Icon name="add" className="w-[14px] h-[14px]" />
+                    افزودن ردیف ماده
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-56 overflow-y-auto pe-0.5">
+                  {bomComponents.map((comp, idx) => (
+                    <div key={idx} className="p-2 rounded-xl bg-light-surface-container-low/55 dark:bg-dark-surface-container/55 border border-light-outline-variant/70 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        {inventory.length > 0 ? (
+                          <select
+                            aria-label={`انتخاب ماده اولیه ردیف ${idx + 1} از انبار`}
+                            value={inventory.some((i) => i.sku === comp.sku) ? comp.sku : ''}
+                            onChange={(e) => {
+                              const matched = inventory.find((i) => i.sku === e.target.value);
+                              if (matched) {
+                                setBomComponents((prev) =>
+                                  prev.map((row, rIdx) =>
+                                    rIdx === idx ? { ...row, sku: matched.sku, name: matched.name } : row
+                                  )
+                                );
+                              }
+                            }}
+                            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                          >
+                            <option value="">انتخاب ماده اولیه از موجودی انبار...</option>
+                            {inventory.map((it) => (
+                              <option key={it.id} value={it.sku}>
+                                {it.sku} — {it.name} (موجودی: {toPersianDigits(it.qtyOnHand)})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-[11px] font-semibold">ردیف {toPersianDigits(idx + 1)}</span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={bomComponents.length <= 1}
+                          onClick={() =>
+                            setBomComponents((prev) => prev.filter((_, rIdx) => rIdx !== idx))
+                          }
+                          aria-label={`حذف ماده اولیه ${idx + 1}`}
+                          className="p-1 rounded text-rose-600 hover:bg-rose-500/12 disabled:opacity-30 cursor-pointer shrink-0"
+                        >
+                          <Icon name="delete" className="w-[15px] h-[15px]" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={comp.sku}
+                          onChange={(e) =>
+                            setBomComponents((prev) =>
+                              prev.map((row, rIdx) => (rIdx === idx ? { ...row, sku: e.target.value } : row))
+                            )
+                          }
+                          placeholder="کد ماده"
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={comp.name}
+                          onChange={(e) =>
+                            setBomComponents((prev) =>
+                              prev.map((row, rIdx) => (rIdx === idx ? { ...row, name: e.target.value } : row))
+                            )
+                          }
+                          placeholder="نام ماده اولیه..."
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                        />
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.01"
+                          value={comp.qtyPerBatch}
+                          onChange={(e) =>
+                            setBomComponents((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx ? { ...row, qtyPerBatch: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder="مقدار"
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                ثبت فرمول BOM
+                {editingBomId ? 'ذخیره تغییرات BOM' : 'ثبت فرمول BOM'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -1023,6 +1549,29 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     >
                       ثبت وصول قسط ({formatMoney(ins.monthlyAmountIrr, currencyUnit)})
                     </button>
+                    {onUpdateInstallmentPlan && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingInstId(ins.id);
+                          setInstCustomer(ins.customerName);
+                          setInstTotal(String(ins.totalAmountIrr));
+                          setInstDown(String(ins.downPaymentIrr));
+                          setInstMonths(String(ins.installmentsCount));
+                        }}
+                        className="px-2 py-1.5 rounded-lg bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        ویرایش
+                      </button>
+                    )}
+                    {onDeleteInstallmentPlan && (
+                      <HoldToConfirmButton
+                        label="حذف"
+                        holdLabel="حذف..."
+                        onConfirm={() => onDeleteInstallmentPlan(ins.id)}
+                        className="px-2 py-1.5 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                      />
+                    )}
                   </div>
                 </div>
               ))}
@@ -1036,22 +1585,53 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 const total = Math.max(10_000_000, Number(instTotal) || 300_000_000);
                 const down = Math.min(total, Math.max(0, Number(instDown) || 0));
                 const count = Math.max(1, Number(instMonths) || 6);
-                onAddInstallmentPlan({
-                  id: `inst-${Date.now()}`,
-                  contractNumber: `INS-${activeFiscalYearCode}-${String(Date.now()).slice(-3)}`,
-                  customerName: instCustomer.trim(),
-                  totalAmountIrr: total,
-                  downPaymentIrr: down,
-                  installmentsCount: count,
-                  paidCount: 0,
-                  monthlyAmountIrr: Math.round((total - down) / count),
-                  nextDueDate: getTodayShamsi(),
-                });
+                if (editingInstId && onUpdateInstallmentPlan) {
+                  const existing = installments.find((ins) => ins.id === editingInstId);
+                  if (existing) {
+                    onUpdateInstallmentPlan({
+                      ...existing,
+                      customerName: instCustomer.trim(),
+                      totalAmountIrr: total,
+                      downPaymentIrr: down,
+                      installmentsCount: count,
+                      monthlyAmountIrr: Math.round((total - down) / count),
+                    });
+                  }
+                  setEditingInstId(null);
+                } else {
+                  onAddInstallmentPlan({
+                    id: `inst-${Date.now()}`,
+                    contractNumber: `INS-${activeFiscalYearCode}-${String(Date.now()).slice(-3)}`,
+                    customerName: instCustomer.trim(),
+                    totalAmountIrr: total,
+                    downPaymentIrr: down,
+                    installmentsCount: count,
+                    paidCount: 0,
+                    monthlyAmountIrr: Math.round((total - down) / count),
+                    nextDueDate: getTodayShamsi(),
+                  });
+                }
                 setInstCustomer('');
               }}
               className="bg-light-surface-container-lowest/36 dark:bg-dark-surface-container-lowest/36 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
-              <div className="font-title text-[14px] font-bold">+ تعریف قرارداد اقساطی</div>
+              <div className="flex items-center justify-between">
+                <div className="font-title text-[14px] font-bold">
+                  {editingInstId ? 'ویرایش قرارداد اقساطی' : '+ تعریف قرارداد اقساطی'}
+                </div>
+                {editingInstId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingInstId(null);
+                      setInstCustomer('');
+                    }}
+                    className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                )}
+              </div>
               <input type="text" value={instCustomer} onChange={(e) => setInstCustomer(e.target.value)} placeholder="نام مشتری..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <AmountInput
                 value={instTotal}
@@ -1070,7 +1650,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               />
               <input type="number" value={instMonths} onChange={(e) => setInstMonths(e.target.value)} placeholder="تعداد اقساط" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <button type="submit" className="min-h-[44px] md:min-h-[38px] py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                ثبت قرارداد اقساط
+                {editingInstId ? 'ذخیره تغییرات قرارداد' : 'ثبت قرارداد اقساط'}
               </button>
               <KbdHint keys="Enter ↵" className="text-center justify-center" />
             </form>
@@ -1079,6 +1659,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
         {/* Printable Warehouse Slip Modal */}
         {printSlip && (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
             role="dialog"
@@ -1087,7 +1668,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px] print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:p-2 print:rounded-none"
+              className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px] print:shadow-none print:border-0 print:max-h-none print:overflow-visible print:p-2 print:rounded-none"
             >
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
                 <div>
@@ -1122,10 +1703,12 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               </div>
             </div>
           </div>
+          </ModalPortal>
         )}
 
         {/* Printable Installment Contract Modal */}
         {printInstallment && (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
             role="dialog"
@@ -1203,6 +1786,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               </div>
             </div>
           </div>
+          </ModalPortal>
         )}
       </section>
     );
@@ -1318,10 +1902,13 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </label>
             <button
               type="button"
-              onClick={() => onNotify('تنظیمات استودیو برند ذخیره و در موتور چاپ اعمال شد.')}
+              onClick={() => {
+                onUpdateInvoiceSettings({ ...invoiceSettings });
+                onNotify('تنظیمات استودیو برند ذخیره و در موتور چاپ اعمال شد.');
+              }}
               className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
             >
-              تایید و اعمال برندینگ
+              تایید و اعمال برندینگ (ذخیره خودکار فعال)
             </button>
           </div>
         </div>

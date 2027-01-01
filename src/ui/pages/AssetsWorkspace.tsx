@@ -1,5 +1,6 @@
 import { Icon } from '../components/Icon';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ModalPortal } from '../components/ModalPortal';
 import {
   formatMoney,
   getTodayShamsi,
@@ -33,6 +34,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   BH_SPRING,
   BH_TRANSITION_VIEW,
+  HoldToConfirmButton,
   TactileCopyButton,
   useMotionAllowed,
 } from '../components/MotionPrimitives';
@@ -83,6 +85,7 @@ interface AssetsWorkspaceProps {
     meta?: { amountIrr: number; linkedInvoiceNumber?: string }
   ) => void;
   onUpdateCheque?: (cheque: ChequeItem) => void;
+  onDeleteUnusedCheque?: (chequeId: string) => void;
   onAddCheque: (cheque: ChequeItem) => void;
   onBatchAddCheques: (cheques: ChequeItem[]) => void;
   onAddBankTx: (tx: BankTransaction) => void;
@@ -93,6 +96,9 @@ interface AssetsWorkspaceProps {
   companyName?: string;
   onNotify?: (msg: string) => void;
   onDisposeAsset?: (payload: { assetId: string; disposalKind: 'sale' | 'scrap'; proceedsIrr: number }) => void;
+  onAddAsset?: (asset: FixedAsset) => void;
+  onUpdateAsset?: (asset: FixedAsset) => void;
+  onDeleteAsset?: (assetId: string) => void;
   onBulkImportAssets?: (assets: FixedAsset[]) => void;
   fiscalYear?: string;
   isPeriodLocked?: boolean;
@@ -117,6 +123,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onUpdateChequeStatus,
   onEndorseCheque,
   onUpdateCheque,
+  onDeleteUnusedCheque,
   onAddCheque,
   onBatchAddCheques,
   onAddBankTx,
@@ -127,6 +134,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   companyName = 'بیلیون حساب',
   onNotify,
   onDisposeAsset,
+  onAddAsset,
+  onUpdateAsset,
+  onDeleteAsset,
   onBulkImportAssets,
   fiscalYear = '1404',
   isPeriodLocked = false,
@@ -221,9 +231,30 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [inspectedChequeId, setInspectedChequeId] = useState<string | null>(null);
   const [editSayadiId, setEditSayadiId] = useState('');
   const [editChequeNote, setEditChequeNote] = useState('');
+  const [editChkNumber, setEditChkNumber] = useState('');
+  const [editChkParty, setEditChkParty] = useState('');
+  const [editChkBank, setEditChkBank] = useState('');
+  const [editChkBranch, setEditChkBranch] = useState('');
+  const [editChkDueDate, setEditChkDueDate] = useState('');
+  const [editChkAmount, setEditChkAmount] = useState('');
   const [editReplacesChequeId, setEditReplacesChequeId] = useState('');
   const [editReplacedByChequeId, setEditReplacedByChequeId] = useState('');
   const [editSayadiErr, setEditSayadiErr] = useState('');
+
+  const openChequeInspector = (c: ChequeItem) => {
+    setInspectedChequeId(c.id);
+    setEditSayadiId(c.sayadiId ?? '');
+    setEditChequeNote(c.notes ?? c.reason ?? '');
+    setEditChkNumber(c.chequeNumber);
+    setEditChkParty(c.party);
+    setEditChkBank(c.bank);
+    setEditChkBranch(c.branchName ?? '');
+    setEditChkDueDate(c.dueDate);
+    setEditChkAmount(String(c.amount));
+    setEditReplacesChequeId(c.replacesChequeId ?? '');
+    setEditReplacedByChequeId(c.replacedByChequeId ?? '');
+    setEditSayadiErr('');
+  };
 
   const [smsOpen, setSmsOpen] = useState(false);
   const [smsInput, setSmsInput] = useState(
@@ -231,12 +262,17 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   );
 
   const [shiftOpen, setShiftOpen] = useState(false);
+  const [cashAccountsList, setCashAccountsList] = useState(() => loadStoredCashAccounts());
+  useEffect(() => {
+    const syncAccounts = () => setCashAccountsList(loadStoredCashAccounts());
+    window.addEventListener('bh-cash-accounts-changed', syncAccounts);
+    return () => window.removeEventListener('bh-cash-accounts-changed', syncAccounts);
+  }, []);
   const cashboxBookBalanceIrr = useMemo(() => {
-    const accountsList = loadStoredCashAccounts();
-    const balances = computeCashAccountBalances(accountsList, journals);
+    const balances = computeCashAccountBalances(cashAccountsList, journals);
     const mainCash = balances.find((b) => b.account.code === '10101') ?? balances.find((b) => b.account.kind === 'cashbox');
     return mainCash ? mainCash.balanceIrr : 22_500_000;
-  }, [journals]);
+  }, [cashAccountsList, journals]);
   const [shiftCountedCash, setShiftCountedCash] = useState(() => String(cashboxBookBalanceIrr));
   const [transferOpen, setTransferOpen] = useState(false);
   const [confirmDiscardCheque, setConfirmDiscardCheque] = useState(false);
@@ -244,6 +280,16 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [disposeAsset, setDisposeAsset] = useState<FixedAsset | null>(null);
   const [disposalKind, setDisposalKind] = useState<'sale' | 'scrap'>('sale');
   const [disposalProceeds, setDisposalProceeds] = useState('0');
+  const [assetFormOpen, setAssetFormOpen] = useState(false);
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [afCode, setAfCode] = useState('');
+  const [afName, setAfName] = useState('');
+  const [afCategory, setAfCategory] = useState<FixedAsset['category']>('ماشین‌آلات انبار');
+  const [afCost, setAfCost] = useState('150000000');
+  const [afMethod, setAfMethod] = useState<FixedAsset['method']>('خط مستقیم');
+  const [afLife, setAfLife] = useState('5');
+  const [afDate, setAfDate] = useState(() => getTodayShamsi());
+  const [afErr, setAfErr] = useState('');
 
   useEffect(() => {
     if (!addChequeOpen) {
@@ -519,7 +565,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </div>
 
             {/* Mobile Sticky Search & Filter Bar */}
-            <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+            <div className="sm:hidden sticky top-[calc(var(--bh-header-height,56px)+var(--bh-header-top-gap,0px)+6px)] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/45 dark:bg-dark-surface-container-low/45 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
               <div className="relative flex-1 min-w-0">
                 <Icon name="search" className="w-[16px] h-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true" />
                 <input
@@ -755,17 +801,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          setInspectedChequeId(c.id);
-                          setEditSayadiId(c.sayadiId ?? '');
-                          setEditChequeNote(c.notes ?? c.reason ?? '');
-                          setEditReplacesChequeId(c.replacesChequeId ?? '');
-                          setEditReplacedByChequeId(c.replacedByChequeId ?? '');
-                          setEditSayadiErr('');
-                        }}
+                        onClick={() => openChequeInspector(c)}
                         className="flex-1 py-2 px-2 rounded-lg bg-light-tertiary/12 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer"
                       >
-                        جزئیات
+                        جزئیات / ویرایش
                       </button>
                       <button
                         type="button"
@@ -787,13 +826,33 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         c.status !== 'پاس شده' &&
                         c.status !== 'باطل شده' &&
                         c.status !== 'خرج شده' && (
-                        <button
-                          type="button"
-                          onClick={() => onUpdateChequeStatus(c.id, 'پاس شده')}
-                          className="py-2 px-3 rounded-lg bg-success text-white text-[11px] font-semibold cursor-pointer"
-                        >
-                          پاس
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateChequeStatus(c.id, 'پاس شده')}
+                            className="py-2 px-3 rounded-lg bg-success text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            پاس
+                          </button>
+                          {c.status !== 'برگشتی' && c.type === 'دریافتنی' && (
+                            <button
+                              type="button"
+                              onClick={() => setEndorseTarget(c)}
+                              className="py-2 px-2.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold cursor-pointer"
+                            >
+                              خرج‌کرد
+                            </button>
+                          )}
+                          {c.status !== 'برگشتی' && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateChequeStatus(c.id, 'برگشتی')}
+                              className="py-2 px-2.5 rounded-lg bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                            >
+                              برگشت
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -859,14 +918,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => {
-                                setInspectedChequeId(c.id);
-                                setEditSayadiId(c.sayadiId ?? '');
-                                setEditChequeNote(c.notes ?? c.reason ?? '');
-                                setEditReplacesChequeId(c.replacesChequeId ?? '');
-                                setEditReplacedByChequeId(c.replacedByChequeId ?? '');
-                                setEditSayadiErr('');
-                              }}
+                              onClick={() => openChequeInspector(c)}
                               title="جزئیات و ویرایش سریع چک"
                               className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                             >
@@ -1024,6 +1076,39 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           permissions={permissions}
           onRunMonthlyDepreciation={onRunMonthlyDepreciation}
           onOpenAssetExcel={onBulkImportAssets ? () => setAssetExcelOpen(true) : undefined}
+          onOpenAddAsset={
+            onAddAsset
+              ? () => {
+                  setEditingAssetId(null);
+                  setAfCode(`AST-${String(101 + assets.length)}`);
+                  setAfName('');
+                  setAfCategory('ماشین‌آلات انبار');
+                  setAfCost('150000000');
+                  setAfMethod('خط مستقیم');
+                  setAfLife('5');
+                  setAfDate(getTodayShamsi());
+                  setAfErr('');
+                  setAssetFormOpen(true);
+                }
+              : undefined
+          }
+          onEditAsset={
+            onUpdateAsset
+              ? (a) => {
+                  setEditingAssetId(a.id);
+                  setAfCode(a.code);
+                  setAfName(a.name);
+                  setAfCategory(a.category);
+                  setAfCost(String(a.cost));
+                  setAfMethod(a.method);
+                  setAfLife(String(a.usefulLifeYears));
+                  setAfDate(a.acquisitionDate);
+                  setAfErr('');
+                  setAssetFormOpen(true);
+                }
+              : undefined
+          }
+          onDeleteAsset={onDeleteAsset ? (a) => onDeleteAsset(a.id) : undefined}
           onPrintLabel={(a) => setLabelAsset(a)}
           onOpenDispose={
             onDisposeAsset
@@ -1040,6 +1125,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       </AnimatePresence>
       {/* Add Sayadi Cheque Modal */}
       {addChequeOpen && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={requestCloseAddCheque}>
           <form
             data-enter-nav="true"
@@ -1128,17 +1214,43 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" required value={chkNum} onChange={(e) => setChkNum(e.target.value)} placeholder="سریال چک (مثلاً CHK-4491)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" dir="ltr" inputMode="numeric" maxLength={20} value={chkSayadi} onChange={(e) => { setChkSayadi(e.target.value); setChkFormErr(''); }} placeholder="شناسه ۱۶ رقمی صیاد (اختیاری)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <input type="text" required value={chkParty} onChange={(e) => setChkParty(e.target.value)} placeholder="نام صادرکننده / ذینفع" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              <input type="text" required list="assets-parties-list" value={chkParty} onChange={(e) => setChkParty(e.target.value)} placeholder="نام صادرکننده / ذینفع" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <select value={chkType} onChange={(e) => setChkType(e.target.value as 'دریافتنی' | 'پرداختنی')} className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
                 <option value="دریافتنی">چک دریافتنی (مشتری)</option>
                 <option value="پرداختنی">چک پرداختنی (تامین‌کننده)</option>
               </select>
-              <input type="text" value={chkBank} onChange={(e) => setChkBank(e.target.value)} placeholder="نام بانک" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              <input type="text" list="assets-banks-list" value={chkBank} onChange={(e) => setChkBank(e.target.value)} placeholder="نام بانک" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={chkBranch} onChange={(e) => setChkBranch(e.target.value)} placeholder="نام شعبه" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={chkIssueDate} onChange={(e) => setChkIssueDate(e.target.value)} placeholder="تاریخ صدور" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={chkDueDate} onChange={(e) => setChkDueDate(e.target.value)} placeholder="تاریخ سررسید" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <AmountInput ariaLabel="مبلغ چک (ریال)" showWords value={chkAmount} onValueChange={setChkAmount} placeholder="مبلغ چک (ریال)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={chkReason} onChange={(e) => setChkReason(e.target.value)} placeholder="بابت (توضیحات)" className="px-2.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              <datalist id="assets-parties-list">
+                {parties.map((p) => (
+                  <option key={p.id} value={p.name} />
+                ))}
+              </datalist>
+              <datalist id="assets-banks-list">
+                {Array.from(
+                  new Set([
+                    'بانک ملت',
+                    'بانک ملی',
+                    'بانک تجارت',
+                    'بانک صادرات',
+                    'بانک سپه',
+                    'بانک سامان',
+                    'بانک پارسیان',
+                    'بانک پاسارگاد',
+                    'بانک کشاورزی',
+                    'بانک مسکن',
+                    ...cashAccountsList
+                      .map((a) => a.bankName || a.title)
+                      .filter(Boolean),
+                  ])
+                ).map((bn) => (
+                  <option key={bn} value={bn} />
+                ))}
+              </datalist>
             </div>
             {chkFormErr && (
               <div className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold">
@@ -1156,10 +1268,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
 
       {/* Batch Cheque Wizard Modal */}
       {batchChequeOpen && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setBatchChequeOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <BottomSheetGrabHandle />
@@ -1262,6 +1376,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Cheque Detail & Quick-Edit Slide-Over Drawer */}
@@ -1269,6 +1384,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         const chk = cheques.find((x) => x.id === inspectedChequeId);
         if (!chk) return null;
         return (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[90] flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
             role="dialog"
@@ -1298,9 +1414,84 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   <div className="font-bold text-[14px] tabular-nums">{chk.dueDate}</div>
                 </div>
               </div>
-              {onUpdateCheque && (
+              {onUpdateCheque && (() => {
+                const isFinalStatus = chk.status === 'پاس شده' || chk.status === 'باطل شده' || chk.status === 'خرج شده';
+                return (
                 <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant space-y-2">
-                  <div className="font-bold text-[11.5px]">ویرایش سریع شناسه صیاد و یادداشت</div>
+                  <div className="font-bold text-[11.5px]">
+                    {isFinalStatus ? 'ویرایش سریع شناسه صیاد و یادداشت' : 'ویرایش مشخصات، صیاد و یادداشت چک'}
+                  </div>
+                  {!isFinalStatus && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <label className="flex flex-col gap-0.5 text-[10.5px]">
+                        <span className="text-light-on-surface-variant">سریال چک</span>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={editChkNumber}
+                          onChange={(e) => setEditChkNumber(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px]"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5 text-[10.5px]">
+                        <span className="text-light-on-surface-variant">سررسید (شمسی)</span>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={editChkDueDate}
+                          onChange={(e) => {
+                            setEditChkDueDate(e.target.value);
+                            setEditSayadiErr('');
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px]"
+                        />
+                      </label>
+                      <label className="sm:col-span-2 flex flex-col gap-0.5 text-[10.5px]">
+                        <span className="text-light-on-surface-variant">صادرکننده / ذینفع</span>
+                        <input
+                          type="text"
+                          list="assets-parties-list"
+                          value={editChkParty}
+                          onChange={(e) => {
+                            setEditChkParty(e.target.value);
+                            setEditSayadiErr('');
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5 text-[10.5px]">
+                        <span className="text-light-on-surface-variant">بانک</span>
+                        <input
+                          type="text"
+                          list="assets-banks-list"
+                          value={editChkBank}
+                          onChange={(e) => setEditChkBank(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5 text-[10.5px]">
+                        <span className="text-light-on-surface-variant">شعبه</span>
+                        <input
+                          type="text"
+                          value={editChkBranch}
+                          onChange={(e) => setEditChkBranch(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                        />
+                      </label>
+                      <label className="sm:col-span-2 flex flex-col gap-0.5 text-[10.5px]">
+                        <span className="text-light-on-surface-variant">مبلغ چک (ریال)</span>
+                        <AmountInput
+                          ariaLabel="مبلغ چک به ریال"
+                          value={editChkAmount}
+                          onValueChange={(v) => {
+                            setEditChkAmount(v);
+                            setEditSayadiErr('');
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                        />
+                      </label>
+                    </div>
+                  )}
                   <input
                     type="text"
                     dir="ltr"
@@ -1381,8 +1572,29 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         );
                         return;
                       }
+                      const parsedAmt = Math.round(Number(editChkAmount) || chk.amount);
+                      if (!isFinalStatus) {
+                        if (!editChkParty.trim()) {
+                          setEditSayadiErr('نام طرف‌حساب چک نمی‌تواند خالی باشد.');
+                          return;
+                        }
+                        if (!isValidShamsiDate(editChkDueDate.trim())) {
+                          setEditSayadiErr('تاریخ سررسید چک معتبر نیست.');
+                          return;
+                        }
+                        if (parsedAmt <= 0) {
+                          setEditSayadiErr('مبلغ چک باید بزرگ‌تر از صفر باشد.');
+                          return;
+                        }
+                      }
                       onUpdateCheque({
                         ...chk,
+                        chequeNumber: !isFinalStatus && editChkNumber.trim() ? editChkNumber.trim() : chk.chequeNumber,
+                        party: !isFinalStatus ? editChkParty.trim() : chk.party,
+                        bank: !isFinalStatus && editChkBank.trim() ? editChkBank.trim() : chk.bank,
+                        branchName: !isFinalStatus ? (editChkBranch.trim() || undefined) : chk.branchName,
+                        dueDate: !isFinalStatus ? editChkDueDate.trim() : chk.dueDate,
+                        amount: !isFinalStatus ? parsedAmt : chk.amount,
                         sayadiId: normalizedSayadi,
                         notes: editChequeNote.trim(),
                         reason: editChequeNote.trim() || chk.reason,
@@ -1392,10 +1604,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     }}
                     className="w-full py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
                   >
-                    ذخیره اطلاعات تکمیلی چک
+                    ذخیره اطلاعات چک
                   </button>
                 </div>
-              )}
+                );
+              })()}
               {permissions.canManageTreasury && (
                 <div className="space-y-1.5">
                   <div className="font-bold text-[11.5px]">تغییر سریع وضعیت چرخه حیات چک</div>
@@ -1427,6 +1640,33 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                       ))}
                     </div>
                   )}
+                  {chk.status !== 'پاس شده' && chk.status !== 'باطل شده' && chk.status !== 'خرج شده' && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant/60">
+                      <HoldToConfirmButton
+                        label="ابطال چک"
+                        holdLabel="نگه دارید..."
+                        icon="warning"
+                        tone="warning"
+                        title="وضعیت چک را به «باطل شده» (نهایی) تغییر می‌دهد."
+                        onConfirm={() => onUpdateChequeStatus(chk.id, 'باطل شده')}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold"
+                      />
+                      {onDeleteUnusedCheque && !chk.linkedInvoiceNumber && (chk.remainingAmount === undefined || chk.remainingAmount === chk.amount) && (
+                        <HoldToConfirmButton
+                          label="حذف چک ثبت‌اشتباه"
+                          holdLabel="نگه دارید..."
+                          icon="delete"
+                          tone="danger"
+                          title="فقط چک‌های استفاده‌نشده و بدون اتصال به فاکتور قابل حذف هستند."
+                          onConfirm={() => {
+                            onDeleteUnusedCheque(chk.id);
+                            setInspectedChequeId(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold"
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
               <button
@@ -1441,6 +1681,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               </button>
             </aside>
           </div>
+          </ModalPortal>
         );
       })()}
 
@@ -1471,6 +1712,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
 
       {/* Printable Fixed Asset Property Label Modal */}
       {labelAsset && (
+        <ModalPortal>
         <div
           className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
           role="dialog"
@@ -1531,6 +1773,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Fixed Asset Sale / Scrap Disposal Modal */}
@@ -1539,6 +1782,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         const proceeds = disposalKind === 'sale' ? Math.max(0, Math.round(Number(disposalProceeds) || 0)) : 0;
         const gainLoss = proceeds - bv;
         return (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm"
             role="dialog"
@@ -1640,6 +1884,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               </div>
             </form>
           </div>
+          </ModalPortal>
         );
       })()}
       <EndorseChequeModal
@@ -1680,6 +1925,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         const smsHref = `sms:${cleanDigits}?body=${encodeURIComponent(reminderText)}`;
 
         return (
+          <ModalPortal>
           <div
             className="fixed inset-0 z-[90] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
             role="dialog"
@@ -1769,6 +2015,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               </div>
             </div>
           </div>
+          </ModalPortal>
         );
       })()}
       {onBulkImportAssets && (
@@ -1812,6 +2059,186 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           onPostJournal={onPostRevaluationJournal}
           onNotify={onNotify}
         />
+      )}
+      {assetFormOpen && (
+        <ModalPortal>
+        <div
+          className="fixed inset-0 z-[95] flex items-end md:items-center justify-center md:p-4 bg-slate-950/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setAssetFormOpen(false)}
+        >
+          <form
+            data-enter-nav="true"
+            onKeyDown={(e) => handleFormEnterKeyDown(e)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAfErr('');
+              const costVal = Number(afCost);
+              const lifeVal = Number(afLife);
+              if (!afCode.trim() || !afName.trim()) {
+                setAfErr('کد اموال و عنوان دارایی الزامی است.');
+                return;
+              }
+              if (!Number.isFinite(costVal) || costVal <= 0) {
+                setAfErr('بهای تمام‌شده باید بزرگ‌تر از صفر باشد.');
+                return;
+              }
+              if (!Number.isFinite(lifeVal) || lifeVal < 1) {
+                setAfErr('عمر مفید باید حداقل ۱ سال باشد.');
+                return;
+              }
+              if (editingAssetId) {
+                const existing = assets.find((x) => x.id === editingAssetId);
+                if (existing && onUpdateAsset) {
+                  onUpdateAsset({
+                    ...existing,
+                    code: afCode.trim(),
+                    name: afName.trim(),
+                    category: afCategory,
+                    cost: Math.round(costVal),
+                    method: afMethod,
+                    usefulLifeYears: Math.round(lifeVal),
+                    acquisitionDate: afDate.trim() || existing.acquisitionDate,
+                  });
+                }
+              } else if (onAddAsset) {
+                onAddAsset({
+                  id: `ast-${Date.now()}`,
+                  code: afCode.trim(),
+                  name: afName.trim(),
+                  category: afCategory,
+                  acquisitionDate: afDate.trim() || getTodayShamsi(),
+                  cost: Math.round(costVal),
+                  accumulatedDepreciation: 0,
+                  usefulLifeYears: Math.round(lifeVal),
+                  method: afMethod,
+                  status: 'فعال',
+                });
+              }
+              setAssetFormOpen(false);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
+          >
+            <BottomSheetGrabHandle />
+            <div className="flex items-center justify-between">
+              <h2 className="font-title text-[15px] font-bold">
+                {editingAssetId ? 'ویرایش دارایی ثابت' : 'ثبت دارایی ثابت جدید'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAssetFormOpen(false)}
+                className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-light-surface-container cursor-pointer"
+                aria-label="بستن"
+              >
+                <Icon name="close" className="w-[17px] h-[17px]" />
+              </button>
+            </div>
+            {afErr && (
+              <div className="p-2 rounded-lg bg-rose-500/12 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11.5px] font-semibold">
+                {afErr}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">کد اموال</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={afCode}
+                  onChange={(e) => setAfCode(e.target.value)}
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">تاریخ خرید</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={afDate}
+                  onChange={(e) => setAfDate(e.target.value)}
+                  placeholder="1404/01/15"
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">عنوان دارایی</span>
+              <input
+                type="text"
+                value={afName}
+                onChange={(e) => setAfName(e.target.value)}
+                placeholder="مثلاً لیفتراک برقی انبار"
+                className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">گروه دارایی</span>
+              <select
+                value={afCategory}
+                onChange={(e) => setAfCategory(e.target.value as FixedAsset['category'])}
+                className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              >
+                <option value="ماشین‌آلات انبار">ماشین‌آلات انبار</option>
+                <option value="ساختمان و سوله">ساختمان و سوله</option>
+                <option value="تجهیزات IT">تجهیزات IT</option>
+                <option value="ناوگان حمل‌ونقل">ناوگان حمل‌ونقل</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">بهای تمام‌شده (ریال)</span>
+              <AmountInput
+                ariaLabel="بهای تمام‌شده دارایی"
+                showWords
+                value={afCost}
+                onValueChange={setAfCost}
+                className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+              />
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">روش استهلاک</span>
+                <select
+                  value={afMethod}
+                  onChange={(e) => setAfMethod(e.target.value as FixedAsset['method'])}
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  <option value="خط مستقیم">خط مستقیم</option>
+                  <option value="نزولی">نزولی</option>
+                  <option value="نزولی مضاعف">نزولی مضاعف</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">عمر مفید (سال)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={afLife}
+                  onChange={(e) => setAfLife(e.target.value)}
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant/70">
+              <button
+                type="button"
+                onClick={() => setAssetFormOpen(false)}
+                className="min-h-[44px] md:min-h-[36px] px-3 py-2 rounded-lg bg-light-surface-container dark:bg-dark-surface-container cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="submit"
+                className="min-h-[44px] md:min-h-[36px] px-4 py-2 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+              >
+                {editingAssetId ? 'ذخیره تغییرات' : 'ثبت دارایی'}
+              </button>
+            </div>
+          </form>
+        </div>
+        </ModalPortal>
       )}
     </div>
   );

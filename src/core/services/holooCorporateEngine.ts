@@ -1016,3 +1016,203 @@ export function computeChequesAverageMaturity(params: {
   };
 }
 
+/* ============================================================================
+ * 9. STATUTORY SEASONAL TAX REPORT (گزارش فصلی ماده ۱۶۹ و ارزش افزوده)
+ * ============================================================================ */
+
+export type SeasonalTaxQuarterKey = 'all' | 'spring' | 'summer' | 'fall' | 'winter';
+
+export const SHAMSI_SEASON_QUARTERS: Array<{
+  id: SeasonalTaxQuarterKey;
+  label: string;
+  monthsLabel: string;
+}> = [
+  { id: 'all', label: 'کل دوره / سال', monthsLabel: 'فروردین تا اسفند' },
+  { id: 'spring', label: 'بهار (فصل اول)', monthsLabel: 'فروردین · اردیبهشت · خرداد' },
+  { id: 'summer', label: 'تابستان (فصل دوم)', monthsLabel: 'تیر · مرداد · شهریور' },
+  { id: 'fall', label: 'پاییز (فصل سوم)', monthsLabel: 'مهر · آبان · آذر' },
+  { id: 'winter', label: 'زمستان (فصل چهارم)', monthsLabel: 'دی · بهمن · اسفند' },
+];
+
+export interface SeasonalTaxPartyRow {
+  key: string;
+  partyName: string;
+  partyCode: string;
+  nationalId: string;
+  economicCode: string;
+  postalCode: string;
+  phone: string;
+  address: string;
+  direction: 'sale' | 'purchase';
+  invoiceCount: number;
+  returnCount: number;
+  grossIrr: number;
+  discountIrr: number;
+  netTaxableIrr: number;
+  vatIrr: number;
+  grandTotalIrr: number;
+  missingTaxIdentity: boolean;
+}
+
+export interface SeasonalTaxReportResult {
+  quarter: SeasonalTaxQuarterKey;
+  salesGrossIrr: number;
+  salesDiscountIrr: number;
+  salesNetTaxableIrr: number;
+  salesVatIrr: number;
+  salesGrandTotalIrr: number;
+  purchaseGrossIrr: number;
+  purchaseDiscountIrr: number;
+  purchaseNetTaxableIrr: number;
+  purchaseVatIrr: number;
+  purchaseGrandTotalIrr: number;
+  netVatPayableIrr: number;
+  saleRows: SeasonalTaxPartyRow[];
+  purchaseRows: SeasonalTaxPartyRow[];
+  missingTaxIdCount: number;
+}
+
+function getShamsiQuarterOfDate(dateStr: string): Exclude<SeasonalTaxQuarterKey, 'all'> | null {
+  try {
+    const { month } = parseShamsiParts(dateStr);
+    if (month >= 1 && month <= 3) return 'spring';
+    if (month >= 4 && month <= 6) return 'summer';
+    if (month >= 7 && month <= 9) return 'fall';
+    if (month >= 10 && month <= 12) return 'winter';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function computeSeasonalTaxReport(params: {
+  invoices: InvoiceRecord[];
+  parties: PartyRecord[];
+  quarter: SeasonalTaxQuarterKey;
+}): SeasonalTaxReportResult {
+  const { invoices, parties, quarter } = params;
+  const partyByCode = new Map<string, PartyRecord>();
+  const partyByName = new Map<string, PartyRecord>();
+  for (const p of parties) {
+    if (p.code) partyByCode.set(normalizeDigitsToAscii(p.code).trim().toLowerCase(), p);
+    if (p.name) partyByName.set(normalizeFuzzyText(p.name), p);
+  }
+
+  const saleMap = new Map<string, SeasonalTaxPartyRow>();
+  const purchaseMap = new Map<string, SeasonalTaxPartyRow>();
+
+  let salesGrossIrr = 0;
+  let salesDiscountIrr = 0;
+  let salesNetTaxableIrr = 0;
+  let salesVatIrr = 0;
+  let salesGrandTotalIrr = 0;
+
+  let purchaseGrossIrr = 0;
+  let purchaseDiscountIrr = 0;
+  let purchaseNetTaxableIrr = 0;
+  let purchaseVatIrr = 0;
+  let purchaseGrandTotalIrr = 0;
+
+  for (const inv of invoices) {
+    if (inv.status === 'ابطال‌شده' || inv.status === 'پیش‌نویس' || inv.invoiceType === 'proforma') {
+      continue;
+    }
+    if (quarter !== 'all') {
+      const q = getShamsiQuarterOfDate(inv.date);
+      if (q && q !== quarter) continue;
+    }
+
+    const isSale = inv.invoiceType === 'sale';
+    const isSaleReturn = inv.invoiceType === 'sale_return';
+    const isPurchase = inv.invoiceType === 'purchase';
+    const isPurchaseReturn = inv.invoiceType === 'purchase_return';
+    if (!isSale && !isSaleReturn && !isPurchase && !isPurchaseReturn) continue;
+
+    const sign = isSaleReturn || isPurchaseReturn ? -1 : 1;
+    const gross = Math.round(Number(inv.subtotal) || Number(inv.amount) || 0) * sign;
+    const discount = Math.round(Number(inv.discountAmount) || 0) * sign;
+    const netTaxable = (Math.round(Number(inv.subtotal) || Number(inv.amount) || 0) - Math.round(Number(inv.discountAmount) || 0)) * sign;
+    const vat = Math.round(Number(inv.vatAmount) || 0) * sign;
+    const grand = Math.round(Number(inv.amount) || 0) * sign;
+
+    const direction: 'sale' | 'purchase' = isSale || isSaleReturn ? 'sale' : 'purchase';
+    if (direction === 'sale') {
+      salesGrossIrr += gross;
+      salesDiscountIrr += discount;
+      salesNetTaxableIrr += netTaxable;
+      salesVatIrr += vat;
+      salesGrandTotalIrr += grand;
+    } else {
+      purchaseGrossIrr += gross;
+      purchaseDiscountIrr += discount;
+      purchaseNetTaxableIrr += netTaxable;
+      purchaseVatIrr += vat;
+      purchaseGrandTotalIrr += grand;
+    }
+
+    const matchedParty =
+      (inv.partyCode ? partyByCode.get(normalizeDigitsToAscii(inv.partyCode).trim().toLowerCase()) : undefined) ??
+      partyByName.get(normalizeFuzzyText(inv.partyName));
+
+    const partyName = matchedParty?.name || inv.partyName || 'طرف‌حساب متفرقه';
+    const nationalId = (matchedParty?.nationalId || inv.partyNationalId || '').trim();
+    const economicCode = (matchedParty?.economicCode || '').trim();
+    const postalCode = (matchedParty?.postalCode || '').trim();
+    const key = `${direction}::${matchedParty?.id || normalizeFuzzyText(partyName)}`;
+    const targetMap = direction === 'sale' ? saleMap : purchaseMap;
+
+    const existing = targetMap.get(key) ?? {
+      key,
+      partyName,
+      partyCode: matchedParty?.code || inv.partyCode || '—',
+      nationalId,
+      economicCode,
+      postalCode,
+      phone: matchedParty?.phone || inv.partyPhone || '',
+      address: matchedParty?.address || '',
+      direction,
+      invoiceCount: 0,
+      returnCount: 0,
+      grossIrr: 0,
+      discountIrr: 0,
+      netTaxableIrr: 0,
+      vatIrr: 0,
+      grandTotalIrr: 0,
+      missingTaxIdentity: !nationalId && !economicCode,
+    };
+
+    if (sign > 0) existing.invoiceCount += 1;
+    else existing.returnCount += 1;
+    existing.grossIrr += gross;
+    existing.discountIrr += discount;
+    existing.netTaxableIrr += netTaxable;
+    existing.vatIrr += vat;
+    existing.grandTotalIrr += grand;
+    existing.missingTaxIdentity = !existing.nationalId && !existing.economicCode;
+    targetMap.set(key, existing);
+  }
+
+  const saleRows = Array.from(saleMap.values()).sort((a, b) => b.grandTotalIrr - a.grandTotalIrr);
+  const purchaseRows = Array.from(purchaseMap.values()).sort((a, b) => b.grandTotalIrr - a.grandTotalIrr);
+  const missingTaxIdCount = [...saleRows, ...purchaseRows].filter((r) => r.missingTaxIdentity).length;
+
+  return {
+    quarter,
+    salesGrossIrr,
+    salesDiscountIrr,
+    salesNetTaxableIrr,
+    salesVatIrr,
+    salesGrandTotalIrr,
+    purchaseGrossIrr,
+    purchaseDiscountIrr,
+    purchaseNetTaxableIrr,
+    purchaseVatIrr,
+    purchaseGrandTotalIrr,
+    netVatPayableIrr: salesVatIrr - purchaseVatIrr,
+    saleRows,
+    purchaseRows,
+    missingTaxIdCount,
+  };
+}
+
+

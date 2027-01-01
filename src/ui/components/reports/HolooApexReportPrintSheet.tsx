@@ -15,6 +15,22 @@ import type {
   FinancialStatementsFromGL,
   IndirectCashFlowStatement,
 } from '../../../core/services/enterpriseParityChecks';
+import {
+  SHAMSI_SEASON_QUARTERS,
+  type SeasonalTaxReportResult,
+} from '../../../core/services/holooCorporateEngine';
+
+export interface PrintableJournalBookRow {
+  id: string;
+  docNumber: string;
+  date: string;
+  accountCode: string;
+  accountTitle: string;
+  partyOrTafsil: string;
+  description: string;
+  debit: number;
+  credit: number;
+}
 
 export type HolooApexPrintTheme = 'holoo_classic' | 'executive_minimal' | 'audit_compact';
 
@@ -87,6 +103,8 @@ export interface HolooApexReportPrintSheetProps {
     count: number;
   }>;
   consolidatedResult: ConsolidatedTrialBalanceResult;
+  journalBookRows?: PrintableJournalBookRow[];
+  seasonalTaxReport?: SeasonalTaxReportResult;
 }
 
 export const HolooApexReportPrintSheet: React.FC<HolooApexReportPrintSheetProps> = ({
@@ -115,6 +133,8 @@ export const HolooApexReportPrintSheet: React.FC<HolooApexReportPrintSheetProps>
   includePartyCheques,
   agingBuckets,
   consolidatedResult,
+  journalBookRows = [],
+  seasonalTaxReport,
 }) => {
   const isClassic = printTheme === 'holoo_classic';
   const isCompact = printTheme === 'audit_compact';
@@ -470,6 +490,139 @@ export const HolooApexReportPrintSheet: React.FC<HolooApexReportPrintSheetProps>
               </tr>
             </tbody>
           </table>
+        </div>
+      ) : reportKind === 'journal_book' ? (
+        <div className="overflow-x-auto mb-5">
+          {(() => {
+            const totalDr = journalBookRows.reduce((s, r) => s + r.debit, 0);
+            const totalCr = journalBookRows.reduce((s, r) => s + r.credit, 0);
+            const isBalanced = Math.abs(totalDr - totalCr) <= 10;
+            return (
+              <table className="w-full min-w-[660px] text-right border-collapse border border-slate-300">
+                <thead>
+                  <tr className={`${tableHeaderBg} border-b border-slate-300`}>
+                    {showRowNumbers && <th className={`${cellPad} border-e border-slate-300 w-10`}>ردیف</th>}
+                    <th className={`${cellPad} border-e border-slate-300`}>شماره سند</th>
+                    <th className={`${cellPad} border-e border-slate-300`}>تاریخ</th>
+                    <th className={`${cellPad} border-e border-slate-300`}>کد حساب</th>
+                    <th className={`${cellPad} border-e border-slate-300`}>عنوان حساب</th>
+                    <th className={`${cellPad} border-e border-slate-300`}>تفصیلی / طرف حساب</th>
+                    <th className={`${cellPad} border-e border-slate-300`}>شرح آرتیکل</th>
+                    <th className={`${cellPad} border-e border-slate-300 text-end`}>بدهکار</th>
+                    <th className={`${cellPad} text-end`}>بستانکار</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {journalBookRows.map((row, idx) => (
+                    <tr key={row.id} className="border-b border-slate-200 break-inside-avoid">
+                      {showRowNumbers && <td className={`${cellPad} border-e border-slate-200 tabular-nums`}>{toPersianDigits(idx + 1)}</td>}
+                      <td className={`${cellPad} border-e border-slate-200 font-mono`}>{toPersianDigits(row.docNumber)}</td>
+                      <td className={`${cellPad} border-e border-slate-200 tabular-nums`}>{toPersianDigits(row.date)}</td>
+                      <td className={`${cellPad} border-e border-slate-200 font-mono`}>{toPersianDigits(row.accountCode)}</td>
+                      <td className={`${cellPad} border-e border-slate-200`}>{row.accountTitle}</td>
+                      <td className={`${cellPad} border-e border-slate-200 text-slate-600`}>{row.partyOrTafsil || '—'}</td>
+                      <td className={`${cellPad} border-e border-slate-200`}>{row.description}</td>
+                      <td className={`${cellPad} border-e border-slate-200 text-end tabular-nums`}>{row.debit > 0 ? formatMoney(row.debit, currencyUnit, false) : '—'}</td>
+                      <td className={`${cellPad} text-end tabular-nums`}>{row.credit > 0 ? formatMoney(row.credit, currencyUnit, false) : '—'}</td>
+                    </tr>
+                  ))}
+                  {journalBookRows.length === 0 && (
+                    <tr>
+                      <td colSpan={showRowNumbers ? 9 : 8} className={`${cellPad} text-center text-slate-500`}>
+                        آرتیکلی در این بازه ثبت نشده است.
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="bg-slate-100 border-t-2 border-slate-700 font-bold">
+                    <td colSpan={showRowNumbers ? 7 : 6} className={`${cellPad} border-e border-slate-300`}>
+                      جمع دفتر روزنامه ({toPersianDigits(journalBookRows.length)} آرتیکل · {isBalanced ? 'متوازن' : 'نامتوازن'})
+                    </td>
+                    <td className={`${cellPad} border-e border-slate-300 text-end tabular-nums`}>{formatMoney(totalDr, currencyUnit, false)}</td>
+                    <td className={`${cellPad} text-end tabular-nums`}>{formatMoney(totalCr, currencyUnit, false)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            );
+          })()}
+        </div>
+      ) : reportKind === 'seasonal_tax' && seasonalTaxReport ? (
+        <div className="space-y-4 mb-5">
+          {(() => {
+            const quarterInfo = SHAMSI_SEASON_QUARTERS.find((q) => q.id === seasonalTaxReport.quarter);
+            return (
+              <div className="border border-slate-300 rounded p-2.5 bg-slate-50 text-[10.5px] flex flex-wrap justify-between gap-2">
+                <span>فصل گزارش: <strong>{quarterInfo?.label ?? 'کل دوره'}</strong> ({quarterInfo?.monthsLabel})</span>
+                <span>مالیات فروش: <strong className="tabular-nums">{formatMoney(seasonalTaxReport.salesVatIrr, currencyUnit, false)}</strong></span>
+                <span>مالیات خرید: <strong className="tabular-nums">{formatMoney(seasonalTaxReport.purchaseVatIrr, currencyUnit, false)}</strong></span>
+                <span>
+                  {seasonalTaxReport.netVatPayableIrr >= 0 ? 'خالص ارزش افزوده پرداختنی:' : 'خالص ارزش افزوده بستانکار:'}{' '}
+                  <strong className="tabular-nums">{formatMoney(Math.abs(seasonalTaxReport.netVatPayableIrr), currencyUnit, false)}</strong>
+                </span>
+              </div>
+            );
+          })()}
+          {[
+            { title: 'بخش اول: معاملات فصلی فروش و ارائه خدمات', rows: seasonalTaxReport.saleRows },
+            { title: 'بخش دوم: معاملات فصلی خرید و دریافت خدمات', rows: seasonalTaxReport.purchaseRows },
+          ].map((sec) => {
+            const totGross = sec.rows.reduce((s, r) => s + r.grossIrr, 0);
+            const totDisc = sec.rows.reduce((s, r) => s + r.discountIrr, 0);
+            const totTaxable = sec.rows.reduce((s, r) => s + r.netTaxableIrr, 0);
+            const totVat = sec.rows.reduce((s, r) => s + r.vatIrr, 0);
+            const totGrand = sec.rows.reduce((s, r) => s + r.grandTotalIrr, 0);
+            return (
+              <div key={sec.title} className="overflow-x-auto">
+                <div className="text-[11px] font-bold text-slate-800 mb-1.5">{sec.title}</div>
+                <table className="w-full min-w-[680px] text-right border-collapse border border-slate-300">
+                  <thead>
+                    <tr className={`${tableHeaderBg} border-b border-slate-300`}>
+                      {showRowNumbers && <th className={`${cellPad} border-e border-slate-300 w-9`}>ردیف</th>}
+                      <th className={`${cellPad} border-e border-slate-300`}>نام طرف حساب</th>
+                      <th className={`${cellPad} border-e border-slate-300`}>شناسه/کد ملی</th>
+                      <th className={`${cellPad} border-e border-slate-300`}>کد اقتصادی</th>
+                      <th className={`${cellPad} border-e border-slate-300`}>کدپستی</th>
+                      <th className={`${cellPad} border-e border-slate-300 text-end`}>مبلغ ناخالص</th>
+                      <th className={`${cellPad} border-e border-slate-300 text-end`}>تخفیف</th>
+                      <th className={`${cellPad} border-e border-slate-300 text-end`}>مشمول مالیات</th>
+                      <th className={`${cellPad} border-e border-slate-300 text-end`}>ارزش افزوده</th>
+                      <th className={`${cellPad} text-end`}>جمع کل</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sec.rows.map((r, idx) => (
+                      <tr key={r.key} className="border-b border-slate-200 break-inside-avoid">
+                        {showRowNumbers && <td className={`${cellPad} border-e border-slate-200 tabular-nums`}>{toPersianDigits(idx + 1)}</td>}
+                        <td className={`${cellPad} border-e border-slate-200 font-semibold`}>{r.partyName}</td>
+                        <td className={`${cellPad} border-e border-slate-200 font-mono`}>{r.nationalId ? toPersianDigits(r.nationalId) : '—'}</td>
+                        <td className={`${cellPad} border-e border-slate-200 font-mono`}>{r.economicCode ? toPersianDigits(r.economicCode) : '—'}</td>
+                        <td className={`${cellPad} border-e border-slate-200 font-mono`}>{r.postalCode ? toPersianDigits(r.postalCode) : '—'}</td>
+                        <td className={`${cellPad} border-e border-slate-200 text-end tabular-nums`}>{formatMoney(r.grossIrr, currencyUnit, false)}</td>
+                        <td className={`${cellPad} border-e border-slate-200 text-end tabular-nums`}>{formatMoney(r.discountIrr, currencyUnit, false)}</td>
+                        <td className={`${cellPad} border-e border-slate-200 text-end tabular-nums`}>{formatMoney(r.netTaxableIrr, currencyUnit, false)}</td>
+                        <td className={`${cellPad} border-e border-slate-200 text-end tabular-nums`}>{formatMoney(r.vatIrr, currencyUnit, false)}</td>
+                        <td className={`${cellPad} text-end tabular-nums font-bold`}>{formatMoney(r.grandTotalIrr, currencyUnit, false)}</td>
+                      </tr>
+                    ))}
+                    {sec.rows.length === 0 && (
+                      <tr>
+                        <td colSpan={showRowNumbers ? 10 : 9} className={`${cellPad} text-center text-slate-500`}>
+                          فاکتور قطعی در این بخش و فصل ثبت نشده است.
+                        </td>
+                      </tr>
+                    )}
+                    <tr className="bg-slate-100 border-t-2 border-slate-700 font-bold">
+                      <td colSpan={showRowNumbers ? 5 : 4} className={`${cellPad} border-e border-slate-300`}>جمع کل</td>
+                      <td className={`${cellPad} border-e border-slate-300 text-end tabular-nums`}>{formatMoney(totGross, currencyUnit, false)}</td>
+                      <td className={`${cellPad} border-e border-slate-300 text-end tabular-nums`}>{formatMoney(totDisc, currencyUnit, false)}</td>
+                      <td className={`${cellPad} border-e border-slate-300 text-end tabular-nums`}>{formatMoney(totTaxable, currencyUnit, false)}</td>
+                      <td className={`${cellPad} border-e border-slate-300 text-end tabular-nums`}>{formatMoney(totVat, currencyUnit, false)}</td>
+                      <td className={`${cellPad} text-end tabular-nums`}>{formatMoney(totGrand, currencyUnit, false)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="overflow-x-auto mb-5">
